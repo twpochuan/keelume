@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/*", "tests/v01-harness", "xtask"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97.1"
+
+[workspace.dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = { version = "1.0.145", features = ["preserve_order"] }
+serde_path_to_error = "0.1.20"

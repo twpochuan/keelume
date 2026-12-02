@@ -1,0 +1,19 @@
+[package]
+name = "keelume-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "keelume"
+path = "src/main.rs"
+
+[dependencies]
+keelume-app = { path = "../keelume-app" }
+serde.workspace = true
+serde_json.workspace = true
+libc = "0.2.189"
+
+[dev-dependencies]
+sha2 = "0.10.9"
+tempfile = "3.27.0"

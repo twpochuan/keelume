@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "kind": "reference_format_recipes",
+  "scope": "Offline format qualification only. Recipes are expectations, not observed fixtures or product Evidence.",
+  "python": {
+    "ordinary_tests": [
+      {"verification_id": "V-A", "node_id": "test_reference.py::test_arithmetic", "assertions": 2},
+      {"verification_id": "V-B", "node_id": "test_reference.py::test_text", "assertions": 3}
+    ],
+    "native_cases": [
+      {"id": "success", "case": "success", "selection": "all", "exit_code": 0, "expected_rows": "ordinary"},
+      {"id": "assertion-failure", "case": "assertion-failure", "selection": "all", "exit_code": 1, "expected_rows": "none"},
+      {"id": "collection-error", "case": "collection-error", "selection": "all", "exit_code": 2, "expected_rows": "none"},
+      {"id": "setup-error", "case": "setup-error", "selection": "all", "exit_code": 1, "expected_rows": "none"},
+      {"id": "teardown-error", "case": "teardown-error", "selection": "all", "exit_code": 1, "expected_rows": "none"},
+      {"id": "skip", "case": "skip", "selection": "all", "exit_code": 0, "expected_rows": "none"},
+      {"id": "xfail", "case": "xfail", "selection": "all", "exit_code": 0, "expected_rows": "none"},
+      {"id": "xpass", "case": "xpass", "selection": "all", "exit_code": 0, "expected_rows": "none"},
+      {"id": "strict-xpass", "case": "strict-xpass", "selection": "all", "exit_code": 1, "expected_rows": "none"},
+      {"id": "zero-selection", "case": "success", "selection": "none", "exit_code": 5, "expected_rows": "none"}
+    ],
+    "derived_controls": [
+      {"id": "missing-call", "source": "success", "mutation": "remove one actual call report", "expected": "adapter_refusal"},
+      {"id": "duplicate-call", "source": "success", "mutation": "duplicate one actual call report", "expected": "adapter_refusal"},
+      {"id": "unknown-event", "source": "success", "mutation": "insert an unknown report type", "expected": "adapter_refusal"},
+      {"id": "truncated-reportlog", "source": "success", "mutation": "remove the last reportlog byte and rebind transport lengths/digests", "expected": "adapter_refusal"},
+      {"id": "failure-to-passed", "source": "assertion-failure", "mutation": "replace only neutral test rows with ordinary success rows; retain original root/digests", "expected": "known_case_oracle_rejection"},
+      {"id": "skip-to-passed", "source": "skip", "mutation": "replace only neutral test rows with ordinary success rows; retain original root/digests", "expected": "known_case_oracle_rejection"}
+    ],
+    "unit_contract_coverage": [
+      "Wrong length/digest/tail and duplicate JSON keys; complete raw bytes including non-UTF8 markers",
+      "Source, version, environment, plugin argv, optimize, unknown child and outer-failure controls",
+      "Collection duplicate/deselected accounting, missing/repeated/extra/unknown phase and premature finish",
+      "Unknown ordinary node receives no assertion mapping; precise ordinary counts are source-reviewed inferences"
+    ]
+  },
+  "rust": {
+    "ordinary_tests": [
+      {"verification_id": "V-A", "binary_id": "keelume-reference-fixture", "name": "reference::arithmetic", "assertions": 2},
+      {"verification_id": "V-B", "binary_id": "keelume-reference-fixture", "name": "reference::text", "assertions": 2}
+    ],
+    "excluded_ignored": {"binary_id": "keelume-reference-fixture", "name": "reference::ignored"},
+    "native_cases": [
+      {"id": "success", "case": "success", "selection": "all", "exit_code": 0, "expected_rows": "ordinary"},
+      {"id": "failure", "case": "failure", "selection": "all", "exit_code": 1, "expected_rows": "none"}
+    ],
+    "derived_controls": [
+      {"id": "failure-to-passed", "source": "failure", "mutation": "replace only neutral test rows with ordinary success rows; retain original root/digests", "expected": "known_case_oracle_rejection"},
+      {"id": "excluded-ignored-to-passed", "source": "success", "mutation": "append a fabricated passed row for the real inventory's excluded ignored test", "expected": "known_case_oracle_rejection"}
+    ],
+    "unit_contract_coverage": [
+      "Standalone Rust contract tests own seven-event default-mode, excluded ignored execution, suite reopening and cross-binary same-name cases",
+      "Inventory/run-plan/results own exact selection, duplicate/missing/extra/wrong suite, totals, truncation and binding controls",
+      "Existing Node consumer and same-original JS/Rust replacement witnesses remain separate integration evidence"
+    ]
+  },
+  "not_claimed": [
+    "Public manifest-materialize/Submit/verification-plan/run, Evidence satisfaction, latest failure, Exact, cancellation and recovery (V03)",
+    "Installed resource identity, doctor, ownership refusal and actual installed-copy provenance (V04)",
+    "Standalone Rust contract execution, Node differential/consumer integration, architecture or performance qualification",
+    "Runtime assertion counting, authentication of arbitrary adapters, a process sandbox or cross-platform qualification"
+  ]
+}

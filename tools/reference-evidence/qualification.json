@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "kind": "reference_evidence_qualification",
+  "languages": {
+    "rust": {
+      "profile": "reference",
+      "pins": {
+        "rustc": "1.97.1",
+        "nextest": "0.9.140",
+        "format": "libtest-json-plus",
+        "format_version": "0.1"
+      },
+      "sources": [
+        {
+          "path": "rust/Cargo.toml",
+          "digest": "sha256:3c544ce071f353d98bc4b08db51e2e9629dbd375e607108422ec74c228e83ea0"
+        },
+        {
+          "path": "rust/Cargo.lock",
+          "digest": "sha256:4a0d5b00543daff4e4be2b45623eb7a51e27862ea94823717424654552540bfc"
+        },
+        {
+          "path": "rust/src/lib.rs",
+          "digest": "sha256:3f140c787a1bcfdc80e35db73d797d31ba7ec6afb12b6ed7483beddd8bbda024"
+        },
+        {
+          "path": "rust/src/main.rs",
+          "digest": "sha256:46167bf46a1b664ded4a06868cfc6a7a41ad244328367fbcb6f7065068084044"
+        },
+        {
+          "path": "rust/tests/contract.rs",
+          "digest": "sha256:91fe92a30cfbd235a02df57e7d4d55c7c58a83b1df4093a2e6f49d93372da8c2"
+        },
+        {
+          "path": "rust-fixture/Cargo.toml",
+          "digest": "sha256:e863dce52054a18b402b8c2cffbfbbe3ab28b0114aff014e8cae3c710070758e"
+        },
+        {
+          "path": "rust-fixture/Cargo.lock",
+          "digest": "sha256:8eb7cd3b45bb91d8a3353e38c3d4046970f32e81bc9c92554d3d9e510939b78b"
+        },
+        {
+          "path": "rust-fixture/src/lib.rs",
+          "digest": "sha256:66b2487fae0f3b8af5d339e0b869a98a8bf50c49ef0e9107d429145b015e7da0"
+        }
+      ],
+      "tests": [
+        {
+          "verification_id": "V-A",
+          "binary_id": "keelume-reference-fixture",
+          "name": "reference::arithmetic",
+          "assertions": 2
+        },
+        {
+          "verification_id": "V-B",
+          "binary_id": "keelume-reference-fixture",
+          "name": "reference::text",
+          "assertions": 2
+        }
+      ]
+    },
+    "python": {
+      "profile": "reference",
+      "pins": {
+        "implementation": "CPython",
+        "python": "3.12",
+        "pytest": "9.1.1",
+        "pytest_reportlog": "1.0.0"
+      },
+      "sources": [
+        {
+          "path": "python/adapter.py",
+          "digest": "sha256:f54ab3bf5dcb0b702a74996098741604572cea341df4a994630e95c8bc43e0c4"
+        },
+        {
+          "path": "python/capture.py",
+          "digest": "sha256:f8b1552e328e5e7e977dc6a10727dba65aac9e12af29411135b0b87e10f234d0"
+        },
+        {
+          "path": "python/conftest.py",
+          "digest": "sha256:e2ef543d8bc6662457d4603e1f6fe5d7f87d721eab99f4f64058b0c7b949df79"
+        },
+        {
+          "path": "python/pytest.ini",
+          "digest": "sha256:4df685669f44689b2c88a63141e0bf540968d6c1c8305ccb509fb9c796b85b8b"
+        },
+        {
+          "path": "python/requirements.lock",
+          "digest": "sha256:8a8e058e092833b2cf96aabe07f58a9c4e112cee68bf819de25d3c964b6d31ac"
+        },
+        {
+          "path": "python/test_adapter.py",
+          "digest": "sha256:72299336318b0ebfcb5629a0f209cd13dcd6c60a979c06a35fdd467082173ace"
+        },
+        {
+          "path": "python/test_reference.py",
+          "digest": "sha256:7cb05ce73ffea49e586cdca07c0774c80af3ea74c22d5667a3d2cc7fe8a665ae"
+        }
+      ],
+      "tests": [
+        {
+          "verification_id": "V-A",
+          "node_id": "test_reference.py::test_arithmetic",
+          "assertions": 2
+        },
+        {
+          "verification_id": "V-B",
+          "node_id": "test_reference.py::test_text",
+          "assertions": 3
+        }
+      ]
+    }
+  }
+}

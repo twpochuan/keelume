@@ -1,0 +1,36 @@
+[package]
+name = "keelume-v01-harness"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+keelume-cli = { path = "../../crates/keelume-cli" }
+keelume-engine = { path = "../../crates/keelume-engine" }
+keelume-git = { path = "../../crates/keelume-git" }
+keelume-model = { path = "../../crates/keelume-model" }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+tempfile = "3.23.0"
+
+[[test]]
+name = "historical_replay_contract"
+path = "tests/historical_replay_contract.rs"
+
+[[test]]
+name = "cumulative_attempt_review_contract"
+path = "tests/cumulative_attempt_review_contract.rs"
+
+[[test]]
+name = "efficiency_gate_contract"
+path = "tests/efficiency_gate_contract.rs"
+
+[[test]]
+name = "installed_v01_pilot_contract"
+path = "tests/installed_v01_pilot_contract.rs"
+
+[[bin]]
+name = "v01_pipeline"
+path = "src/bin/v01_pipeline.rs"

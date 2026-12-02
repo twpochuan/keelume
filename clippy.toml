@@ -1,0 +1,9 @@
+# Applied to keelume-model and keelume-engine by the shared check entry point.
+# This finite guard covers observed APIs, not arbitrary transitive side effects.
+disallowed-methods = [
+  { path = "std::fs::read_to_string", reason = "pure core must receive file contents explicitly" },
+  { path = "std::fs::canonicalize", reason = "pure core must receive filesystem identity facts explicitly" },
+  { path = "std::process::Command::new", reason = "pure core must not construct external process commands" },
+  { path = "std::env::var", reason = "pure core must receive environment values explicitly" },
+  { path = "std::time::SystemTime::now", reason = "pure core must receive time explicitly" },
+]

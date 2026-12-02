@@ -1,0 +1,23 @@
+[package]
+name = "keelume-app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+keelume-engine = { path = "../keelume-engine" }
+keelume-git = { path = "../keelume-git" }
+keelume-model = { path = "../keelume-model" }
+keelume-store = { path = "../keelume-store" }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+libc = "0.2.189"
+toml = "0.9.8"
+toml_edit = "0.24.1"
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+sha2 = { version = "0.10.9", features = ["asm"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

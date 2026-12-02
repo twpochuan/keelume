@@ -1,0 +1,44 @@
+[package]
+name = "keelume-engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+keelume-model = { path = "../keelume-model" }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+thiserror = "2.0.18"
+
+[[test]]
+name = "compiler_contract"
+path = "src/compile/tests/compiler_contract.rs"
+
+[[test]]
+name = "impact_contract"
+path = "src/compile/tests/impact_contract.rs"
+
+[[test]]
+name = "query_projection_contract"
+path = "src/query/tests/query_projection_contract.rs"
+
+[[test]]
+name = "coverage_contract"
+path = "src/planning/coverage/tests/coverage_contract.rs"
+
+[[test]]
+name = "coverage_negative_contract"
+path = "src/planning/coverage/tests/coverage_negative_contract.rs"
+
+[[test]]
+name = "progressive_frontier_contract"
+path = "src/planning/coverage/tests/progressive_frontier_contract.rs"
+
+[[test]]
+name = "coverage_delta_contract"
+path = "src/planning/coverage/tests/coverage_delta_contract.rs"
+
+[[test]]
+name = "coverage_scale_contract"
+path = "src/planning/coverage/tests/coverage_scale_contract.rs"

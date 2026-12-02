@@ -1,0 +1,48 @@
+{
+  "source": {
+    "repository": "synthetic-review-examples",
+    "commit": "afb303af84ccb6d5bbc83b045d69c41bec78f9cd"
+  },
+  "artifacts": [
+    {
+      "path": "examples/tasks/ExampleA/reviews/001.md",
+      "sha256": "982265a7b71956d0e4d81b1a1a31383a4db3e66f6f03a44f3e798b167cd35979"
+    },
+    {
+      "path": "examples/tasks/ExampleA/spec-reviews/001.md",
+      "sha256": "8e53947acdec7b0afff4f2626322b6f49d360f043f73198bd9d6f6ae456958e7"
+    },
+    {
+      "path": "examples/tasks/ExampleA/spec-reviews/002.md",
+      "sha256": "de49e18b8f8b31ad17c34fae90412fd7278734e57698fc53f2b4b69b9c625b4b"
+    },
+    {
+      "path": "examples/tasks/ExampleB/reviews/001.md",
+      "sha256": "4f34855222a591a5273480a67326801fd1761ac6129b7759a0321c9ab2c118d3"
+    },
+    {
+      "path": "examples/tasks/ExampleB/reviews/002.md",
+      "sha256": "539d9b9190682f92528229b764382a7994efbc892f394a0d5213559687bf8b74"
+    },
+    {
+      "path": "examples/tasks/ExampleB/spec-reviews/001.md",
+      "sha256": "be6d29dd8aa8c224a25c240c6b691a98be9533c3d97db03e2f88963536eee746"
+    },
+    {
+      "path": "examples/tasks/ExampleC/reviews/001.md",
+      "sha256": "13ee76cf3f6f1b346524f2a72bb5470863a1affa725afa3c073a934cfbfd3dad"
+    },
+    {
+      "path": "examples/tasks/ExampleC/reviews/002.md",
+      "sha256": "1fe0eeb228402132d3ec5b117eb50150257ce505b0b858131cec7bf5ae51ec72"
+    },
+    {
+      "path": "examples/tasks/ExampleC/spec-reviews/001.md",
+      "sha256": "ac4ea9f7c4869112ec3817631a56bab9303194c8c6456d0f54d5ead03d4a3640"
+    },
+    {
+      "path": "examples/tasks/ExampleC/spec-reviews/002.md",
+      "sha256": "53c61ed0fd626323ea7c4de4eee4a94d8e34851dd8e0a072d064ceb72471ea08"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+schema_version = 3
+
+# Implementation-relative literal directories; fixed only by new candidate preparation.
+[workset]
+auxiliary_directories = []

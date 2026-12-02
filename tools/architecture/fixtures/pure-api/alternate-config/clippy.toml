@@ -1,0 +1,2 @@
+# Deliberately permissive counterexample, never the product policy.
+disallowed-methods = []

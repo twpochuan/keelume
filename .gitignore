@@ -1,0 +1,6 @@
+# Build outputs belong in an external CARGO_TARGET_DIR, never in source history.
+/target/
+
+# Rebuildable CodeGraph indexes and runtime data.
+/.codegraph/
+/.codegraph-*/

@@ -1,0 +1,5 @@
+# Project managed runner also supplies these flags explicitly.
+[profile.default]
+retries = 0
+fail-fast = false
+default-filter = "all()"

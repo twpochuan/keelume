@@ -1,0 +1,12 @@
+&[
+    "add",
+    "-A",
+    "-f",
+    "--",
+    ".keelume/project.md",
+    ".keelume/plans",
+    ".keelume/work_packages",
+    ".keelume/current-v3",
+    ".keelume/content-v1",
+    ".keelume/segments-v1",
+]

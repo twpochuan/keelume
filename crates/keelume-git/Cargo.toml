@@ -1,0 +1,17 @@
+[package]
+name = "keelume-git"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+keelume-model = { path = "../keelume-model" }
+libc = "0.2.189"
+serde.workspace = true
+sha1 = "0.10.6"
+sha2 = "0.10.9"
+thiserror = "2.0.17"
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3.23.0"
