@@ -2,28 +2,29 @@
 
 **Plans change. Commitments hold.**
 
-[![Rust Core](https://img.shields.io/badge/core-Rust%20%28local%2C%20zero%20network%29-dea584.svg)](#how-its-built) [![Works with: Codex | Claude Code | Antigravity](https://img.shields.io/badge/works%20with-Codex%20%7C%20Claude%20Code%20%7C%20Antigravity-6f42c1.svg)](#how-its-built) [![Zero Telemetry](https://img.shields.io/badge/telemetry-none-2ea44f.svg)](#faq) [![Platform: macOS ARM64 · Linux planned](https://img.shields.io/badge/platform-macOS%20ARM64%20%E2%80%A2%20Linux%20planned-0969da.svg)](#status-and-limits) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Rust Core](https://img.shields.io/badge/core-Rust%20%28local%2C%20zero%20network%29-dea584.svg)](#how-its-built) [![Works with: Codex | Claude Code | Antigravity | your own harness](https://img.shields.io/badge/works%20with-Codex%20%7C%20Claude%20Code%20%7C%20Antigravity%20%7C%20your%20own%20harness-6f42c1.svg)](#how-its-built) [![Zero Telemetry](https://img.shields.io/badge/telemetry-none-2ea44f.svg)](#faq) [![Platform: macOS ARM64 · Linux planned](https://img.shields.io/badge/platform-macOS%20ARM64%20%E2%80%A2%20Linux%20planned-0969da.svg)](#status-and-limits) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Git tracks what changed in your code. Keelume checks which approved commitments still hold when the plan changes.
+**Shipping v1 with a coding agent is fast. Changing v1 into v5 without quietly breaking what already works is where things fall apart.**
 
-Keelume is a local, deterministic Rust CLI for coding-agent workflows. It does not rely on prompt instructions or another LLM to judge compliance: scope limits, commitment diffs, plan-change impact and commit-bound verification are checked in code, and invalid operations are refused with explicit error codes.
+After a few sessions, context compactions, and requirement pivots:
+- An old requirement disappears across small edits without anyone agreeing to drop it.
+- An agent reports *"Done — all tests pass"* even though a required test was skipped or ran on an earlier commit.
+- A "quick fix" modifies files outside the task, or builds on assumptions from a plan that already changed.
+- Switching sessions, models, or harnesses leaves the next agent guessing what was actually approved and whether yesterday's interrupted save landed.
 
-You talk to your agent; the agent operates Keelume's versioned CLI and JSON contract and brings you the decisions that require human approval. Because committed governance records live in `.keelume/` inside Git — with no host plugins, hooks, or accounts — you can use **Codex**, **Claude Code**, **Antigravity**, or another agent that can run Keelume locally and access the authorized workspace. A new operator reads the active commitments from the same authorized Project and acquires applicable write authority to continue, while session transfer and host orchestration stay external.
+`AGENTS.md` and spec files are polite reminders — once the plan moves, the agent can still summarize them away.
 
-**When it fits:** Skip Keelume for throwaway v0 prototypes where speed matters more than preserving behavior. Turn it on once v1 has users or data you cannot break while iterating toward v2 and beyond — APIs, file formats, billing rules, migrations, or game save formats.
+**Git tracks what changed in your code. Keelume checks which approved commitments still hold when the plan changes.** It is a local, zero-network Rust CLI that keeps committed governance records in Git (`.keelume/`), recomputes what still applies after a plan revision, checks edit scope on governed writes and saves, and binds verification results to the exact submitted commit.
+
+You talk to your agent; the agent operates Keelume's versioned CLI and JSON contract and brings you commitment changes and releases to approve. With no host plugins, hooks, or accounts, it works with **Codex**, **Claude Code**, **Antigravity**, or your own harness (any agent that can run Keelume locally and access the authorized workspace). A new operator reads the active commitments from the same authorized Project and acquires applicable write authority to continue, while session transfer and host orchestration stay external.
+
+**When to skip it:** Do not use Keelume for throwaway v0 prototypes where speed matters more than preserving behavior. Turn it on once v1 has users or data you cannot break while iterating toward v2 and beyond — APIs, file formats, billing rules, migrations, or game save formats.
 
 [Example](#when-the-plan-changes) · [What it checks](#what-keelume-checks-in-code) · [How it's built](#how-its-built) · [Comparison](#comparison-with-existing-tools) · [Get started](#get-started) · [Status and limits](#status-and-limits) · [FAQ](#faq)
 
 ---
 
 ## When the plan changes
-
-`AGENTS.md`, spec files and prompt skills help an agent start in the right direction, but across ten sessions, context compactions and requirement changes, teams run into the same failure modes:
-
-- A constraint from an earlier round is dropped over a series of small edits without anyone explicitly approving the removal.
-- An agent edits files outside the task it was working on.
-- A test suite exits `0` even though a required test was skipped or ran against an earlier commit.
-- A new session (or a different agent) cannot tell whether an interrupted Save or commit from yesterday actually landed.
 
 Instead of relying on conversation memory, Keelume checks the repository record in local Rust and returns deterministic outcomes:
 
@@ -157,7 +158,7 @@ Keelume installs into a private directory you choose outside any repository and 
 
 ### 1. Install a local edition and initialize a test repo
 
-Prepare a scratch Git repository that **already has at least one commit** (initializing an empty `git init` repo with no commits fails with `unborn_head`). Open that target repository in **Codex**, **Claude Code**, or **Antigravity** and paste:
+Prepare a scratch Git repository that **already has at least one commit** (initializing an empty `git init` repo with no commits fails with `unborn_head`). Open that target repository in **Codex**, **Claude Code**, **Antigravity**, or your own harness and paste:
 
 ```text
 Read <full path to README.md in the Keelume release checkout> and follow
