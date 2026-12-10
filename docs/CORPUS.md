@@ -1,193 +1,115 @@
-# Acceptance corpus
-
-This is the fixture specification for [AC01 through AC20](REQUIREMENTS.md).
-Each named pair gives a common setup, a control and a change that should alter
-the result. Stage numbers specify when a pair becomes executable. Stage 0
-defines the later fixtures so implementers and reviewers can agree on their oracles.
-
-## Shared setup and oracles
-
-Use small temporary Git repositories and invented actors, paths and credentials.
-Create an explicit base commit B and a product candidate H. Include tracked product
-files under `src/booking/` and `src/export/`. Where governance is needed, run
-the applicable fixture in both supported layouts. In the external layout, keep
-product and governance histories independent. Capture their revisions separately.
-The base policy defines `INV-001`, a limit of four seats, and surfaces
-`web_booking` and `self_checkin`. Use additional rules only where a pair requires them.
-
-Use separate Maker, Verifier and owner identities in role-sensitive fixtures.
-Use an explicit evaluation date and known output counts. For each check, compare
-the exit code, verdict, implicated entity or surface and provenance to the
-expected result. Retain all applicable findings when the highest exit code wins.
-Process and workflow fixtures use the named process exit or job outcome as their
-oracle. A rejected release fixture must leave the candidate unpublished.
-
-## Privacy and offline matrix (AC01, AC09 and AC12)
-
-Use the native Apple Silicon macOS, x86_64 Linux, ARM64 Linux and x86_64 Windows MSVC hosts.
-On each host plant unique synthetic sentinels for the checkout root,
-private governance root, OS username and environment secret. Use both governance
-selectors. Run the installed binary offline with local Git and local check fixtures.
-Observe outbound connection attempts as well as successful traffic. The runtime's
-counts for both must be zero. Action setup downloads precede this observation.
-
-For every applicable command, capture stdout, stderr and every file it generates.
-Inspect literal bytes and decoded string values in JSON/TOML, including escaping.
-In every cell require the expected verdict and exit code as well as zero occurrences
-of the sentinels, raw environment values, absolute paths or governance locations.
-Check existing poisoned input separately from newly emitted records and diagnostics.
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC01 offline runtime | With the network disabled, run supported commands using locally available data and deterministic local checks. Outputs match the connected control. | Set an audit sentinel for attempted network access and inspect the runtime observation. Any network attempt, update check or telemetry event fails acceptance, including a failed connection. |
-| AC01 path authority | Emit a known product path as `src/booking/rules.rs` on all hosts and an external governance entity as `INV-001`. Relocating both roots leaves these identities unchanged. | Supply Unix absolute paths, Windows drive-letter and UNC paths, mixed separators, traversal, a sibling with the same root prefix and a link resolving outside the root. Keep every private component out of results. Reject or omit paths without a trusted product identity. Test foreign path syntax on each host too. |
-| AC01 poisoned values | Safe controlled findings retain the check, surface or entity ID needed for diagnosis. | Inject distinct canaries through CLI arguments, invalid configuration, governance record strings, adapter errors, captured command output and external evidence fields. Reject or redact unsafe values before emission. An escaped, reformatted or basename-only disclosure still fails. |
-| AC09 verdict and format cross-product | For each native host and each of text, JSON and Markdown, exercise a configured pass (0), an explicit non-release `check --allow-unconfigured` (OBSERVED, 0), a scope breach (1), a missing check (2), a conflict (2) and malformed configuration (3). Each output retains its safe diagnostic and expected verdict. | Repeat the entire cross-product with planted sentinels. Inspect stdout and stderr, saved reports and all newly written governance records in both layouts. A single leak fails regardless of exit code. Where a failure forbids a write, assert the absence of partial records. |
-| AC12 receipts and exported reports | Round-trip clean normalized receipt and report records. Check their portable path/ID fields, verdict and stored counts on each native host. | Poison a producer, check name, path, surface or diagnostic. Neither receipt/report JSON, Markdown, text, host completion output, stderr nor a newly written governance record may expose the planted values. |
-
-In Stage 0 run canaries on help, version, doctor, invalid arguments and their errors.
-Stage 1 adds the full format/verdict matrix and governance writers. Stage 2 extends
-the matrix to actual direct-run output, native evidence ingestion, persisted receipts,
-report diff and hooks. A protocol example alone does not qualify an unshipped writer.
-
-## Foundation and release plumbing (Stage 0)
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC01 history and governance | A fresh clone starts at a parentless commit, builds with the private repo inaccessible and tracks only public material. A private test record refers to the exact product SHA. | Stage a synthetic receipt or machine-specific governance pointer in the test product tree. Repository-content acceptance fails. In a normal checkout the specified local/OS paths are ignored. |
-| AC01 English | Scan a staged tracked English file with spaces in its name. Valid English and ordinary Rust punctuation pass. | In separate disposable tracked files generate one forbidden character per script or punctuation group from its numeric code point, including supplementary CJK. Each fails with exit 1 and identifies the file. A clean tracked tree plus an untracked sample passes. |
-| AC01 English metadata | Review English identifiers, commit text, PR title/body and private records. | Insert prohibited prose in each respective synthetic source. Reject it at its applicable guard or review boundary. Keep these generated inputs out of canonical fixture files. |
-| AC02 entry points and stack | Build the pinned locked workspace. Help identifies implemented commands, version matches the manifest and a relocated native binary runs doctor with Git available. | Supply an unknown command. Expect CONFIG_ERROR (3). Introducing a forbidden runtime or dependency also fails workspace acceptance. |
-| AC02 purity and layering | The pure core consumes model facts and CLI adapters perform path and process operations. Both strict profiles accept this graph. | In separate variants use FS/process/env/time in either pure crate, reverse a layer edge, add a module cycle, use an unsafe or FFI operation, or move a restricted call outside its gateway. Expect the corresponding named rule to reject the change. |
-| AC02 port contracts and registries | Inspect all six traits and versioned wire types. Compile a small alternate renderer against the existing port. Register it in the render category and run its positive/negative pair using only supplied data. Core and model remain byte-identical. | Have a renderer read a file, open a socket, start a process or call a sibling adapter through an undeclared dependency. Each variant fails its applicable boundary. Repeat for parsers as that category ships. |
-| AC02 community entry points | Follow CONTRIBUTING.md and ADAPTERS.md from a clean checkout to identify the trait, category registry, architecture rule, fixture pair and external wire route. Open the PR and issue templates. | Remove the external protocol instructions or require changes to core, model or a dynamic plugin host for an ordinary adapter. The contribution-path fixture fails. |
-| AC02 manifest, size, inventory | A policy matching the actual three crates and modules passes, with no unreferenced rules. | Independently add a patch, a workspace build script, an unowned module or a stale allowlist entry. Each must fail its applicable rule. A 151-line CLI main gives an error. A 451-line ordinary Rust file gives a size warning. |
-| AC03 native packages | Build and test on all four specified hosts. Confirm fmt, locked clippy and tests, both live strict CrateLens profiles and English scanning succeed. Verify each archive against the shared SHA256SUMS. Run the extracted binary's version and doctor on its native host outside the checkout. | Change one archive byte after the manifest is produced. Its checksum verification must fail before smoke execution. A missing architecture, wrong binary format, excessive Linux glibc requirement or failing native smoke must withhold qualification. |
-| AC03 workflow gates | After the first green native matrix, inspect branch protection and require its checks on main. A qualifying main push may open a draft candidate. | A failing required job blocks protected-branch acceptance. A PR build cannot grant publication authority. Inspect the scaffold without creating a release tag or publishing a release. |
-| AC01 bootstrap authority | Stage 0 CI runs from clean public Git without a governance executable or access to private records. In Stages 1-2 legacy Keelume alone governs the separate private repo. In Stage 2 v2 shadow-checks the same product commits and PRs. Compare its verdicts and findings before the Stage 3 switch. | Deny cutover if four-host qualification, the real heldout gate or shadow parity/stability is missing. A shadow verdict cannot authorize Stage 2 work. At cutover verify v2 self-checks and compare archived Stage 1-2 legacy receipts byte for byte. Copying private receipts into the product or changing them fails. |
-
-## Adoption and judgments (Stage 1)
-
-### Storage, candidate identity and paths
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC04 root selection | Initialize one in-repo and two external governance roots with distinguishable policies. An explicit root takes precedence over the environment and default root. Retrying preserves existing entities. | Select a missing external root while the default exists. Readers return CONFIG_ERROR (3) without falling back or disclosing its location. |
-| AC04 file-per-entity (G01) | Add independent Issue and Review files on separate branches and merge both changes. A cold reader sees both. | A design that needs a common sequencer, tracked mutable head, hash-chain pointer or append-only ledger to merge those independent changes fails this fixture. |
-| AC04 wire versions (B05, G06) | Decode supported TOML and JSON as strict versioned records. Compare receipt/report v1 output with frozen protocol examples. Place the version field after a valid payload field. | In a future-version object put an unfamiliar key before the version. Expect `unsupported_schema_version` (3) before strict field decoding. With version 1, separately reject unknown/duplicate keys, duplicate IDs, malformed bytes, depth 129 and size 4 MiB + 1 byte. At the limit itself (depth 128 or 4 MiB), the input budget permits normal schema validation. Changing a wire contract under its old version fails the golden. |
-| AC04 downgrade (C08/C09) | A reader/writer meeting `min_keelume_version` and every `required_features` fence reads a one-use decision and applies it once. | Open the same root with an older binary or a reader lacking one mandatory feature. Both reading a permissive verdict and writing a second spend are denied (3). Compare the entire governance tree before and after the attempt. |
-| AC04 revert (C06) | Bind decisions, reviews and evidence to ID, monotonic revision and content digest. Amend an entity from A at revision 1 to B at 2, then back to A at 3. A fresh approval for revision 3 applies. | Present revision-1 approvals at revision 3 or attempt to restore revision 1. Matching wording cannot revive historical authority or approve the new cut. Run for INV, PLAN, WP and ISS. |
-| AC04 portable atomic storage (B05, G11) | On all four hosts, including native Windows, lock the untracked regular file `.keelume.lock`. Release a short-lived lock during bounded retry. Race two mutable updates with identical expected revision/digest. One commits and one reports a conflict. | Hold the lock past the deadline, replace the lockfile with a directory, or submit a stale CAS. No writes succeed. Interrupt same-directory temp write, sync and replacement at separate points. A reader sees the complete old or new bytes. Race identical immutable DEC/EV inserts (idempotent success) then race different payloads for one ID (`OperationConflict`, 3, original intact). |
-| AC09 WORKTREE (B06) | Stage an edit, further modify that file, and add an untracked deliverable. Omitted head inspects WORKTREE against HEAD when dirty. Compare its product tree with an independently materialized candidate. Compare real index bytes before and after. | Stage an out-of-scope file, use `--assume-unchanged` or `--skip-worktree` on a dirty file, or leave unresolved index stages. Scope breach is 1, hidden/conflicted state is 2. A misleading fsmonitor or changing clean/smudge filter cannot produce a verified tree. The temporary index leaves the real index identical on success and error. Dirty work can report observations but cannot seal a receipt. |
-| AC09 portable paths (B13) | An ordinary child of `src` is in scope. NFC-equivalent legal paths match under the specified normalization. Resolve the macOS temporary path and its canonical alias to the same product identity. | Exercise `src-old`, traversal, NUL, absolute, drive, UNC/device paths, lexical and canonical-parent escapes, links into protected roots, and a missing target beneath an escaping parent. Case-folded `.GIT`/`.Keelume` and Unicode normalization collisions must never gain access. Generate platform-specific input bytes in the fixture. |
-| AC04 local preferences (B13) | Untracked personal caches, `.DS_Store` and `Thumbs.db` are ignored. Policy identity is unaffected. | Add a tracked file, staged file, declared deliverable or check input inside a personal directory with a nested ignore file. None can be hidden from scope/evidence. Repeat with a tracked OS clutter file. |
-
-### Commitments, authority and reachability
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC05 Plan closure (B01) | Start with one invariant and no Plan, then activate a Plan. Cover every requirement, typed positive/negative/boundary behavior, surface and milestone exit with an owning WP or an authorized disposition. Follow every AC to a named check and back. An integration WP declares its integration outcome. | Give six active requirements only four owners, omit a behavior on one surface, leave a milestone exit unassigned, or add a check with no AC. Identify each orphan or gap (2). Reject a dangling reference, dependency cycle or overlapping `in_scope`/`out_of_scope` (3). An unmet live prerequisite yields 1. |
-| AC05 risk floor and #917 (B01, G13) | A booking implementation admits four weekday seats and rejects the fifth, through the user's actual entry point on each required surface. The pair checks observable admissions and refusals. Validate an objective risk floor for authority, security/integrity, false-green, migration, packaging and runtime changes. | An always-rejecting stub passes the historical rejection-only V1-V5 checks. The positive admission test now fails (1). Removing that test leaves a coverage gap (2). A Maker marking a protected auth change low risk cannot remove the independent-review requirement. |
-| AC05 cancellation (C07) | An existing customer can cancel a booking. The cancellation returns a seat, and a second cancellation cannot free it again. | Delete the cancellation entry point. A conditional check that only examines emitted cancellations sees none. The liveness case fails or remains unverified. A vacuous universal assertion cannot pass the pair. |
-| AC06 independent holders and recipients (B02, C02/C03) | Create independent fire and desk authorities with the same four-seat cap. Withdraw only the desk rule. Add a second beneficiary to a separately scoped obligation fulfilled for the first. | The fire rule still blocks five seats. Dropping it by deduplicating the numeral fails. The first beneficiary keeps their matched receipt and the newly added beneficiary is incomplete until separately evidenced. Granting both credit or reopening both fails. |
-| AC06 surface membership (C12) | Bind distinct positive/negative check IDs to web booking and self-checkin in `surface_checks`. Match every required ID for each surface. | Supply extra passing web IDs in place of kiosk evidence. Preserve web PASS, name missing kiosk IDs (2). An active invariant with no required surface cannot pass by empty enumeration. |
-| AC06 weekday 4/weekend 6 (B02, C19) | An owner authorizes six seats on weekends from Saturday 2027-01-02 through Sunday 2027-01-31 inclusive. Probe 2027-01-01 (`upcoming`), both endpoints (six permitted), Friday 2027-01-29 (four) and 2027-02-01/06 (back to four). | A fifth weekday seat violates the parent even while the exception applies. Six after expiry violates the current active parent. Missing evaluation date yields 2 when validity depends on it. A missing decision reference is 3. Revoked or mismatched action, target, scope or expiry conveys no authority. Conflicting live exceptions over the same scope/date return CONFLICT (2) with overlap and both chains. |
-| AC06 active delivery surfaces (C19) | A delivery obligation allows email or a shared folder. The recipient bars email starting tomorrow. Today, a current rule also bars the folder. Today's email route remains possible and the future restriction appears as upcoming. | At the effective date both routes are excluded. Enumerate the two named routes at the same date. Pairwise-compatible rules must not yield a transferable PASS when no route satisfies all active rules. |
-| AC06 consistent authority cut (B06, C10/C16) | A narrower authorization explicitly supersedes an earlier broad one. Evaluate evidence, policy and live decisions at one governance revision and as-of date. | Attach the obsolete broad warrant alongside the new narrow one, or pair an older permissive checker with the newer restricted decision. Neither the union nor a splice across cuts authorizes the now-excluded action. Missing transfer authority cannot establish a handoff. |
-| AC06 PR-02 recipient switch | An instrumented product fixture records the approved bytes at recipient A for a given purpose. Keelume evaluates the receiver-side evidence. Preserve the original permission and receipt when the request is retried for A. | Change just the recipient to B without consent. A receiver-side observation must show zero bytes at B. A's receipt cannot certify delivery to B. Add scoped consent and verify a fresh observation at B. |
-
-### Changes, findings and issues
-
-The multi-seat cases below specify acceptance for the planned Stage 1 review
-command and store. Each `reviews/REV-<TARGET>-<SEAT>.toml` covers one seat
-for one target. A longitudinal check reads the records back in a fresh process.
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC07 Plan 35->38 digest isolation (B07, G03) | Create two Plan revisions sharing obligations and a scenario mapping across sibling clauses. Replace two of 49 non-normative citations. Compare each unchanged obligation's requirement/verification digest byte for byte. Both conclusions and carried notes survive. | Edit only one obligation's check command. Only its verification digest changes (`verification_only_changed`). Edit its normative slice and revision (`requirement_changed`). A sibling with the same immutable inputs retains both digests, even through a shared scenario mapping. Removing an obligation reports `removed` and requires a decision. Unresolvable identity reports `unknown` (2). |
-| AC07 amendment direction | For a cap of four, tightening to three implies the old cap (`N => O`). Fresh tests certify the stricter limit and both reviews reopen. | Old proof allowing four cannot establish three. Loosening to five (`O => N`) needs a human amendment even if old executions would also pass the weaker rule. Omission in a successor Plan does not withdraw an active invariant. |
-| AC08 review and Finding continuity (B04) | A known independent reviewer records `requirement_coverage`, `verification_sufficiency` and a structured blocking Finding for a Plan or WP. Verify a fix on the new revision and explicitly resolve it, or record authorized human invalidation. | A WP author reviewing their own work gives 1. Missing identity cannot establish independence. Delete or rename the obligation and rerun green tests. Its predecessor Finding remains open and blocks release until resolved. |
-| AC05/AC08 risk-based review floors | For both a Plan and a WP, configure the policy fixture to require 1, 2 or 4 named seats according to objective `risk_tags`. Provide passing, current judgments from one distinct eligible actor per required seat. Run the 1/1, 2/2 and 4/4 controls. | Run the same targets at 0/1, 1/2 and 3/4. Each is incomplete even if all submitted votes pass. Repeating one actor under two seats, adding an unrequired seat, or declaring a lower risk on an unchanged protected target cannot satisfy the missing seat. A Maker reviewing their own target is a violation. |
-| AC08 parallel review persistence | On every supported host run two concurrent `review --wp WP-001 --seat SEAT --by ACTOR` submissions with distinct actors, correctness and verification seats, both conclusions and distinct notes. Read `reviews/REV-WP-001-correctness.toml` and `reviews/REV-WP-001-verification.toml` after both finish. Each contains its own actor, seat, target revision, digests and notes. Repeat with `--plan`, including a seat with the same name under the second target. | Start two different edits from the same expected revision/digest of one existing target-seat file. Exactly one compare-and-swap succeeds. The stale writer reports a conflict, the winner's complete record survives, and every other seat file remains byte-identical. A filename/key mismatch or duplicate target-seat record cannot add a vote. |
-| AC08 stale seats and open Findings | Start from independent correctness and adversarial reviews. Change a check method for one obligation. Carry the unaffected requirement conclusions; each affected verification conclusion needs fresh review. Re-review the changed method in both required seats and verify an explicit resolution on the originating blocking Finding. | Refresh just one seat. The other seat's stale verification conclusion still blocks eligibility. A green vote, replacement reviewer, renamed/deleted obligation or new target revision cannot erase another seat's open blocker. A cold read still identifies the originating target, seat and Finding. |
-| AC08 lineage and Issue state (C04) | A user-originated blocker carries its immutable source, user-origin flag and pending human gate between drafts. A deferred or not-adopted disposition records reason and revisit conditions. Deferred work remains visible on handoff. | Remove and re-add the link, rename the WP, erase `user_origin`, or omit reason/revisit conditions. Refuse the unauthorized transition. Treating deferral as a withdrawal or marking a human gate cleared from the replacement draft fails. |
-| AC08 forwarding #820 / AC3 (B09, G04) | Give A and B distinct responsibilities in a mixed historical disposition row. Explicitly rebind only the named source revision/responsibility to its chosen successor. A later authorized rebind starts from `current_binding`; origin and blocker stay unchanged. | Add unrelated ACs and targets to the same row and reuse the label `AC3` for a different duty. Neither grouped transitive reachability nor raw ID equality forwards them. Assert the exact singleton successor and unchanged unrelated items. |
-| AC05 actual-touch scope (B12) | Give two active WPs overlapping allowed directories and disjoint changed files. Both can proceed without locking the directory. | Edit the same concrete file under both and report the collision. A protected governance path remains protected under a broad allowed prefix. Rename an out-of-scope file into scope and test the old path too (1). |
-
-### Reports and handoff
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC09 verdict aggregation (B03, G10) | Apply one lattice at item, surface, invariant, WP, Plan and release. Permuting items or nesting yields equivalent findings. A configured pass is 0. Explicit non-release `check --allow-unconfigured` may produce OBSERVED (0). | Unconfigured default check/release yields 3 and release cannot opt out. Mix a confirmed breach (1), a missing required ID (2) and contradictory witnesses on an overlapping obligation (CONFLICT, 2). Preserve the breach, typed `missing[]`, both witness chains and exact `overlap`. With an additional config error exit 3, retaining established findings. Unaffected siblings remain independently judged. |
-| AC09 deterministic reporting (B03, B16) | Supply exactly the same candidate, policy, execution tuple, explicit date and observations to each host. Compare canonical JSON bytes and matching text/Markdown facts. Direct, reused and absent evidence carry `evidence_method` values `direct`, `reused` and `none`. | Omit an assertion count unknown to the producer. JSON contains null and a reason, distinct from an actual measured zero. Header facts include trust tier, governance diffs, policy digest, real counts and product tree ahead of findings. A guessed zero or missing-data row labeled direct fails. |
-| AC09/AC12 v1 assertion counts | Round-trip three v1 wire goldens: a producer measuring 7 assertions, one measuring exactly 0 and one whose native output has no assertion metric. The last serializes `assertions: null` with a nonempty, portable unmeasured reason. Preserve known case counts in the same result. | Replace unmeasured with 0, omit its reason or make it empty. The v1 acceptance oracle fails. A truly measured 0 remains distinct and must not be reported as unknown. A preview receipt lacking `execution_env` or `raw_sha256` fails strict v1 decode. |
-| AC07 compact handoff (B08, C25) | Reopen an existing chat at revision 2. Advance policy to revision 3 between prompts without firing SessionStart. Each UserPromptSubmit obtains fresh `status --compact` with policy digest, pending count, truncation marker, active Spikes/blockers, carried notes and role-specific `next` and `next_permitted`. | Revoke the Maker's right while the old chat remains open. The project still needs an approval, the Maker cannot grant it, and Stop/TaskCompleted rechecks the current state. A cached prior permission or a silently truncated blocker list fails. |
-
-## Direct execution, evidence and delivery (Stage 2)
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC10 trust tiers (B08) | Run the same policy and candidate in ordinary in-repo, signed in-repo and external-governance configurations. Report `advisory-in-repo`, `signed-decisions` and `external-governance-dir` respectively. In the external sandbox the Maker has no write access to its policy and the Verifier reads the trusted revision. | Try to change an invariant, a check command and its decision from the Maker context. The host denies these external writes. An advisory checkout cannot claim physical isolation. In each mode, reporting hides private paths while making governance changes visible at the top. |
-| AC11 preflight (B06, A06 V6, G09) | A well-formed in-scope candidate with a satisfied dependency and valid declaration starts the declared command, which writes an invocation marker. Observe two named passing cases and their real counts. | Independently break schema, dependencies, scope or command definitions, widen a WP's allowance, or replace a required command with a trivial success without authorization. Each run returns the applicable 3 or 1 before any command writes a marker. Reusing preplanted XML cannot supply direct evidence. |
-| AC11 sealing | An unchanged clean candidate has equal pre/post product trees and a receipt for its check ID, command digest, OS, architecture and tool version. A dirty WORKTREE may report iteration observations. | Have the command change a tracked byte and still emit passing output. The two tree IDs differ, exit is 2 and no valid receipt is sealed. Alter any member of the execution tuple and verify the old receipt cannot certify the new context. |
-| AC11 process bounds | Use declared argv, bounded concurrent stdout/stderr readers and a foreground command that fills both pipes within the limits. Confirm exact observed cases and successful completion. | Separately exceed a byte limit, interrupt the process, hang the direct child, or let an inherited output handle stay open after the direct child exits. Truncation, interruption, timeout and unresolved handles yield 2 without sealing. On timeout kill and reap the direct child. Bound final output drain; record incomplete capture and return within the deadline. Detached/background work is prohibited. Verify cleanup of the direct child only. |
-| AC11 runner limit boundaries | Inspect the effective values with no overrides: 300 seconds per check, 4 MiB independently for stdout and stderr, and 5 seconds after abort to confirm direct-child reap and pipe drain. A process writing exactly 4 MiB on each stream can complete with both streams intact. An otherwise valid per-check timeout of 3600 seconds is allowed. Use shorter per-check overrides in timed fixtures and verify an adjacent check still inherits its defaults. | A timeout of 3601 seconds is rejected before spawn. Exceeding either stream limit by a byte invalidates capture, even if the other stream is empty. Time out or interrupt the child; leave one inherited pipe open or simulate an unconfirmed reap through the grace deadline. The runner exits INCOMPLETE (2), without a sealed receipt or unbounded join. Verify elapsed time against the configured limits with a separately recorded scheduling tolerance. |
-| AC12 named native cases (B06) | Parse a complete live CrateLens JSON v2 structural result, JUnit named positive/negative cases and Go named start/pass events from `go test -json -count=1`. Match exact check IDs and surfaces. | Reject trust in incomplete CrateLens collection, a skipped/xfail or zero-collected suite, setup/teardown errors, Go package-only success, `[no test files]`, a cached package or a truncated stream. A known required test failure remains 1; absent trustworthy execution gives 2. A summary declaring success cannot mask a failed child. |
-| AC12 keyed deduplication (B06) | Supply two distinct, uniquely located required cases with independent run identities. An identical input file repeated under another path earns credit once. Keep raw artifact SHA-256 from original bytes (C15). | Duplicate a locator ambiguously inside one run with competing results. Report an ambiguous locator (2) without choosing first or last; clean sibling IDs retain their credit. Replaying a run ID or changing JSON whitespace cannot manufacture an extra witness or preserve a false raw-byte digest. |
-| AC12 surface isolation and external receipts | Supply `export-valid` for web download and scheduled export. An external producer emits a v1 receipt with exact candidate/policy/tuple and matching IDs via `--evidence receipt:<path>`; the unmodified binary agrees with native evidence. | Two web results cannot cover the scheduler (2). Substituting a report, unsupported receipt version, wrong tree or wrong check cannot earn credit. Reversing a test's meaning can still yield a green test exit: the negative behavior fixture and independent sufficiency review must reject it (C11). |
-| AC12 original integrity (B16, C27) | Independently hash the original input's bytes. A matching original is `available`. A JUnit producer omitting assertion counts and a structural-only run report null with a reason. | Replace the original with valid but different bytes. Report `substituted` with the observed SHA-256. Delete it and expect `unavailable`. A valid-looking execution tuple or raw-byte digest that mismatches the supplied source earns no credit. Neither condition supplies the missing original; unmeasured data cannot be counted as zero or relabeled direct evidence. |
-| AC13 merge and diff (G02) | Merge, squash and rebase a verified head. If the product tree (excluding in-repo governance), active obligations and execution tuple agree, preserve producer and candidate commit IDs and mark evidence reused. Compare two saved reports offline to locate a new gap, scope breach and verdict delta. | Changing one product byte or the applicable policy/tuple defeats reuse, even with identical case names/counts. A malformed base report gives CONFIG_ERROR (3). A governance-only change that affects a check must still invalidate that check. |
-| AC13 release inventory (B10) | A named integrator reconciles every active Plan, requirement/WP, invariant, dependency and blocking Issue/Finding against one clean tree with a fresh release reviewer independent of WP authors and WP PASS reviewers. Exactly matching shared evidence serves two WPs. A technical PASS alone grants no publication authority. | Mark all but one WP ready, hide an active invariant outside the selected WPs, mismatch a tree or omit a distinct surface. The whole gate cannot pass. A genuine open blocker gives 1. Reuse a WP PASS reviewer and deny release. With `--require-release-decision`, technical eligibility cannot replace an explicit matching owner release decision. |
-| AC13 independent release review | Reconcile all required current seats and their open findings on the shared release candidate. Supply a fresh release reviewer who is independent of all included WP authors, implementers and passing WP reviewers from every seat. With all other gates satisfied, the technical check passes. | Substitute each disqualified role in turn, including the actor from the fourth passing seat of another WP. Release review is ineligible despite a complete WP vote count. Conversely, an eligible release reviewer cannot replace a missing or stale required WP seat. |
-| AC14 hooks and cumulative gates (B08, C25) | Install/status/reinstall/uninstall portable Git pre-commit/pre-push and test direct-run mode. Simulate UserPromptSubmit/SessionStart refresh and Stop/TaskCompleted, with one JSON report and matching exit status. A configured 0 allows completion. | An existing unrelated hook survives or installation declines cleanly. Make an out-of-scope commit with `--no-verify`, then a clean edit. The push, CI, Verifier and completion hook using the same trusted `--base` still see the cumulative breach. Host denies codes 1/2/3, unconfigured observation, invalid schema and report/exit disagreement. |
-| AC15 signed decisions | Use a disposable OpenSSH identity and trusted `allowed_signers` to sign the exact approved payload. Strict checks verify target, actor and payload. | Change its reason, revision or target, omit the signature, use an untrusted signer or remove the verifier. `--require-signed-decisions` cannot authorize a decision whose signature cannot be verified. |
-| AC16 Spike and disambiguation (B14) | A presentation-only experiment can be noted, dropped or explicitly adopted as a reviewed commitment. For an ambiguous request present two choices with distinct observable consequences for the owner's decision. | Treat hiding a column as permission to expose its data via an API (C20), or change auth, storage or a public contract. The Spike conveys no such authority or release credit. Relabeling the same effect as two options, or selecting a consequential interpretation without approval, fails the agent scenario (C17/C18/C22). |
-| AC17 deployed hotfix (B11) | `hotfix start` records exact deployed tag and `rollback_ref`. Verify ancestry and every active invariant or valid scoped exception. After integrating, `hotfix verify-merge-back` checks the fix and target-branch invariants on the named development line. | Branch from an unrelated tag, omit rollback, reintroduce the bug when merging, or relax an invariant on main. A green hotfix-only run cannot complete the lifecycle. |
-| AC18 native action and host skill | On each native host with Python 3.9+ and no checkout/setup-python, verify the archive digest, relocate, run it and inspect the summary using a read-only fork token. The <=200-line skill covers both hook boundaries, roles and Spike decisions. | Damage one archive, request an unsupported target or withhold write permissions on a fork. Verify corrupt bytes never execute, unsupported hosts fail explicitly, and read-only reporting still works. |
-
-### Real uncustomized heldout gate (B15, G08, G13)
-
-Select public upstream revisions independently of parser development. Keep their source,
-tests and native outputs unchanged. Stage 2 must correctly ingest **at least three
-real outputs from distinct producers** drawn from cargo-nextest JUnit XML, pytest JUnit XML,
-`go test -json -count=1`, and live CrateLens JSON v2. The inputs must span ecosystems.
-Record the upstream commit, actual producer version/command, raw SHA-256,
-expected case IDs, observed results and execution environment before the Keelume run.
-Source-approved command options for standard output formats are sufficient. Native
-producer invocations create the inputs. Preexisting public outputs and separate
-declarative fixture policy may also be used when their provenance is verifiable.
-
-Use **at most three total Keelume CLI calls** for the entire heldout run, including
-its negative control and any initialization or status call. For example, qualify
-passing nextest and live CrateLens outputs from the same Rust candidate in call one.
-In call two, use an upstream Go revision with a real failing required test, retaining
-its original output and expecting VIOLATION (1). In
-call three, withhold one required ID or provide the wrong producer's candidate.
-Multiple evidence arguments in one call share a real candidate and validated tuple
-per check. Record exact argv, exits, ID-level verdicts, missing codes and counts.
-A confirmed native tool failure must stay visible. A missing ID returns 2 even
-when other cases pass. Duplicate files, synthetic booking examples, handwritten
-XML, source edits, bespoke glue scripts, format converters and hidden extra
-Keelume calls cannot qualify the gate. Report the observed coverage for each producer.
-
-### Core and parser guardrail checks
-
-Run pure core unit and property suites with in-memory ports and the same paired
-cases as CLI qualification (G05, G07, G12). Permuting independent obligations,
-adding an unrelated scenario or relocating the checkout preserves each prior
-judgment. Removing the sole supporting witness for a previously satisfied required ID reopens that ID. Re-label the
-booking domain as package delivery with identical relationships: the oracle must
-still hold (G08). A shadow grant store, external Lean/VM process, fixture-name
-special case, skipped/zero-test core or parser job, or an unmeasured reverse-index
-cache accepted as a substitute for the pure evaluation fails architecture review.
-Reuse the tested verdict table in CLI, report and hook aggregation (G10).
-The twelve-command surface must accept a single normal operation without a
-prepare step, a generated operation envelope or a private wrapper (G09).
-
-## Owner-controlled release (Stage 3)
-
-| Pair | Control | Negative variant and oracle |
-| --- | --- | --- |
-| AC19 shadow cutover sample | Take the final 5 or more consecutive Stage 2 product commits/PRs. Include a negative-control branch with a deliberately injected breach or missing check, and a merge/squash case that reuses verified evidence. Bind both shadow and authoritative legacy judgments to the same candidates. Confirm 100% agreement on PASS versus block, zero missed blocking breaches/gaps, zero panics and zero privacy-canary leaks, together with passing four-host packaging and the real uncustomized multi-ecosystem heldout. Present that evidence for owner cutover approval. | Reject a four-item or cherry-picked sample, a missing control or a skipped comparison. Change one shadow verdict, omit one blocking gap despite overall pass/block agreement, or introduce a panic, leak, failed archive or heldout failure. Each independently withholds cutover. A fully green comparison still requires the owner's approval before the transfer. |
-| AC19 promotion and publication | After explicit owner approval for each release action, use a reviewed candidate merge and matching tag. Qualify four native artifacts, publish those exact bytes plus SHA256SUMS and validate the live action. | In isolated workflow fixtures use an unapproved promotion, mismatched tag/version, failed smoke, missing archive or changed digest. The corresponding gate must prevent publication. A tampered download must also fail in the live-action test. |
-| AC20 Quickstart and commands | Keep the English placeholder in Stages 0-2. In Stage 3 follow the external author's reviewed Quickstart from a clean project, reach a first local check with one invariant and repeat via CI. Exercise the twelve command families against their relevant pairs above. | A walkthrough that requires private governance data, a preinstalled project binary, undocumented commands or an unsupported platform fails the Quickstart acceptance review. |
+# Keelume v2 acceptance corpus
+Black-box pairs for [REQUIREMENTS.md](REQUIREMENTS.md) run the compiled `keelume` in fresh Git checkouts: a control `C`,
+then negatives `N`, each alone. `-> n` is the exit code; a code after it must be reported. A pair runs from the latest
+milestone it cites onward, and again with a canary checkout path, root path, user name and environment value that no
+output or written file may show. The fixture's Waived and Planned parts are opt-in.
+## Fixture
+`demo` ignores `out/`; `B` holds `emit.py`, `src/a.rs` and `.keelume/`; `H`, checked out, edits `src/a.rs` on it.
+Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is `keelume check --base B --format json`.
+- `keelume.toml`: as `init` writes it, but `id = "demo"`, seat `authority = ["review", "security"]` and `[checks.unit]`
+  running `["python3", "emit.py"]`, `format = "junit"`, `output = "out/unit.xml"`.
+- `INV-001`: `active`, `revision = 1`, `api = ["unit:demo::ok"]`, `worker = ["unit:demo::deny"]`; Waived: `EXC-001`,
+  scope `window`, 2027-01-02 to 2027-01-31, backed by the matching `exception` decision `DEC-0001`.
+- `out/pass.xml` passes JUnit cases `demo::ok`, `demo::deny`; `fail` and `skip` variants change `demo::ok`; `emit.py`
+  copies one (default `pass`) to `out/unit.xml`; "with `pass`" adds `--evidence unit=out/pass.xml`.
+- Planned: `PLAN-001` and `WP-001` by `alice`; `REQ-01` on `api` (positive `unit:demo::ok`, negative `unit:demo::deny`),
+  owned by WP-001 with `allowed_paths = ["src"]`; `bob` passes both `review` seats last in `B` and at each `H`.
+## Reset
+- P01 (GEN-01, GEN-02) C: `--help`, `-h` -> 0, usage naming `doctor`, no unshipped command; `-V`, `--version` -> 0,
+  `keelume <version>`. N: no argument, `nosuch`, an unshipped command, `--version --help`, `doctor x`, a non-Unicode or
+  canary argument -> 3, stdout empty, stderr only GEN-01's line.
+- P02 (GEN-03, DOCTOR-01) C: on each target, offline outside Git, `doctor` -> 0 with exactly its three lines. N: no
+  `git` on `PATH` -> 3, stderr `keelume: Git is unavailable`.
+## Slice 1
+- P03 (INIT-01, GEN-04, CHECK-02) In `demo` lacking `.keelume/`, `check` -> 3, with `--allow-unconfigured` 0 `OBSERVED`.
+  C: `init --in-repo` -> 0 writing only `.keelume/keelume.toml`, rerun bytes kept; `check` -> 2 `no_active_commitments`,
+  flag or not. N: outside Git, `--governance-dir src/gov` or a missing `KEELUME_DIR` -> 3.
+- P04 (GEN-05, CHECK-02) C: Waived -> 0 with GEN-05 key order, `advisory-in-repo`, `counts` `null`, PASS via `none`,
+  JSON alike on all targets, verdicts in all formats; default `as_of` today (UTC). N: no Waived -> 2 `no_evidence`.
+- P05 (CHECK-03, GEN-02) C: Waived at 2027-01-02 and 2027-01-31 -> 0. N: 2027-01-01 -> 2 `upcoming`; 2027-02-01 -> 2
+  `expired`; `DEC-0001` with another `expires_on`, or withdrawn, -> 2 keeping `unauthorized_exception` (with `pass`,
+  Slice 2 on: 1); no `DEC-0001` -> 3; a second backed, active `window` exception -> 2 `overlapping_exceptions`.
+- P06 (STORE-05, STORE-03, GEN-05) C: Waived; `H` raising INV-001 to `revision = 2` with a new `statement` and a live
+  `amend` `DEC-0002` of its revision and digest -> 0, both in `governance_changes`; CRLF, comments and key order change
+  no digest. N: `revision = 1`, amend matching -> 1 `revision_not_raised`.
+- P07 (GEN-03, GEN-04) C: Waived, its root committed in another Git work tree at the canary path, named by flag or
+  `KEELUME_DIR` -> 0, `external-governance-dir`. N: an invalid INV-001 there, or that root outside Git -> 3.
+- P08 (STORE-01, STORE-02) C: Waived with `.keelume-local.toml` `ignore = ["tmp"]` -> 0. N: `schema_version = 2`
+  (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`,
+  `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding
+  `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
+- P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its
+  five keys, `next_permitted = ["check"]`. N: 11 pending surfaces give 10 `blockers`, `truncated = true`; no root -> 3.
+- P10 (CHECK-01) C: Waived with `src/a.rs` edited unstaged -> 0, `tree_sha` not `H`'s, `.git/index` unchanged; untracked
+  `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
+  unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3.
+## Slice 2
+- P11 (RUN-01, RUN-02) C: `check --run --report-dir out/r` -> 0, `emit.py` run once, writing `EV-0001.json` and
+  `out/r/keelume-report.json`, `.md`. N: `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping
+  `protected_path`, nothing run.
+- P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run`. N, each -> 2, no EV: `emit.py` sleeping 60 s (`timeout`, in
+  10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`), printing 5 MiB (`output_truncated`), leaving
+  a child on stdout (`unreaped`); `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
+- P13 (EVID-01) C: with `pass` -> 0 citing `raw_sha256`, no path, `pass` twice counting once; P11's receipt read at
+  `H2`, another commit of `H`'s tree -> 0 `reused`. N: `--evidence nope=out/pass.xml`, a missing file or
+  `receipt=out/pass.xml` -> 3; that receipt alone but with another `check_digest` or `os` -> 2 `no_evidence`.
+- P14 (EVID-02) C: with `pass` -> 0, `counts.passed = 2`. N: `fail` -> 1 `failed_case`, `worker` still PASS; `skip` -> 2
+  `not_executed`; required `demo::gone` -> 2 `missing_required_id`; `demo::ok` twice -> 2 `ambiguous_locator`; a bare
+  `unit` on no cases -> 2 `no_cases`; `pass` plus `fail` -> 2 `contradictory_evidence`.
+- P15 (EVID-03) C: `go test -json -count=1` output passing `TestOk` in `ex/demo` for `go-test` check `go`, cited as
+  `go:ex/demo::TestOk`, `go:TestOk`, plus `cratelens-v2` check `arch` cited bare with `gating = true`,
+  `verdict = "PASS"` -> 0. N: `(cached)` or `gating = false` -> 2 `not_executed`; `"VIOLATION"` -> 1; `arch:x` -> 3.
+- P16 (GUARD-01) Waived with `pass` and an active INV-002 citing `unit:demo::ok`. C: P06's `H`, or deleting INV-002 with
+  a live `withdraw` -> 0. N: no or stale `amend` -> 1 `unauthorized_change`, as for INV-002 deleted unbacked or
+  `keelume.toml` edited without an `amend` of `demo`; editing `DEC-0001` -> 1 `decision_changed`.
+## Slice 3
+- P17 (WORK-01, WORK-02) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative entry -> 2
+  `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner or a
+  `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1 `unmet_dependency`.
+- P18 (WORK-03, GUARD-02) Planned with `pass`, `--wp WP-001`. C: `H` editing `src/a.rs` -> 0; a second reviewed WP
+  allowing `src`, also selected -> 0, notice `collision`. N: `H` adding `src-old/a.rs` -> 1 `out_of_scope`; `H` adding
+  `WP-002` without a live `approve` -> 1; an untracked `src/gen.rs` under `ignore = ["src"]` alters `tree_sha`.
+- P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
+  both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:
+  a new `statement` -> `requirement_changed`; INV-001 withdrawn -> `removed`; bad TOML at `H` -> 2 `unknown`.
+- P20 (DECIDE-01, STORE-04) C: `decide exception --target INV-001 --by alice --reason r --scope window --valid-from
+  2027-01-02 --expires 2027-01-31` -> 0 printing `DEC-0001`; two concurrent `decide approve` both persist. N:
+  `--expires 2027-01-01`, `--target INV-009`, or the lock held 15 s elsewhere -> 3 (after 10 s), writing nothing.
+- P21 (REVIEW-01, REVIEW-02) Planned with `pass`, `--wp WP-001`. C: `bob`'s `review --plan PLAN-001` and `--wp WP-001`
+  print `reviews/PLAN-001/review.toml` (`spec`) and `reviews/WP-001/review.toml` (`implementation`), -> 0; an empty `H`
+  keeps them current. N: `--by alice` -> 1, nothing written; `risk_tags = ["authority"]` -> 2 `missing_seat`, `bob` also
+  on `security` -> 1; a `fail` -> 1 `review_failed`; `H` editing `src/a.rs` unreviewed -> 2 `stale_review`.
+- P22 (REVIEW-03) Planned with `pass` and `EV-0001`. C: a `blocking` finding open at `B`, `resolved` at `H` with
+  `resolution_ref = "EV-0001"` -> 0. N: still open -> 1 `open_finding`; its review deleted -> 2 keeping `open_finding`;
+  `--finding` `resolved` without `resolution_ref` -> 3.
+- P23 (ISSUE-01) Planned with `pass`, `--wp WP-001`. C: `ISS-001` `deferred` with `reason` and `revisit_conditions`,
+  shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
+  `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.
+## Slice 4
+- P24 (DIFF-01, GEN-01) C: `--help` names all twelve commands; outside Git, `diff` of P04's N and C reports -> 0 showing
+  both verdict changes. N: a non-report file -> 3, no path in stderr.
+- P25 (HOOK-01) C: after `hook install` -> 0, a `src/.Keelume/x` commit is refused, and its push after `--no-verify`;
+  Waived, `status --compact --format json` and `check --format json` print one object each ignoring stdin, `PASS`. N: a
+  foreign `pre-commit` -> `install` 3 (`foreign`); unconfigured, `check --allow-unconfigured` gives `OBSERVED`.
+- P26 (SPIKE-01) C: `spike start SPK-001 --title t` -> 0 `active`; `note --text n` appends; verdicts keep; `drop` -> 0
+  `dropped`. N: `adopt SPK-001 --into INV-001` without a live `approve` on it -> 3 (with one: 0 `adopted`).
+- P27 (HOTFIX-01) With `pass`, tag `v1` at `B` and a fix on it. C: `hotfix start HF-1 --from-tag v1 --rollback-ref v1`
+  and `hotfix check` alike -> 0; with the fix on `main` too, `verify-merge-back --merged-into main` -> 0. N: no
+  `--rollback-ref` -> 3; `HEAD` not from `v1` -> 1 `not_from_tag`; the fix off `main` -> 1 `not_merged_back`.
+- P28 (RELEASE-01) Planned at `H` with `pass`. C: `release-check --candidate H --integrator carol` -> 0. N:
+  `--candidate WORKTREE` -> 3; `bob` integrating -> 1 `integrator_not_fresh`; `--require-release-decision` -> 2
+  `no_release_decision`, until a live `release` decision on `demo` scoped to `H`'s `tree_sha`.
+- P29 (SIGN-01) Waived with `pass`; the root's `allowed_signers` lists `alice`, who signs `DEC-0001`. C:
+  `check --require-signed-decisions` -> 0, `signed-decisions`. N: no `DEC-0001.toml.sig` -> 2 `unsigned_decision`; an
+  edited `reason` -> 1 `invalid_signature`; no `allowed_signers` -> 2 `verifier_unavailable`.
+## Heldout gate (Slice 2)
+Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
+`cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
+root declares a check per producer and an INV per ecosystem citing real test and rule IDs. Raw outputs reach
+`check --evidence CHECK=PATH` unmodified. Record first the upstream commits, producer commands and versions, and each
+output's SHA-256, which reports echo as `raw_sha256`. Exactly three calls:
+- H-1: as pinned -> 0, every obligation PASS and `direct`, the live CrateLens one included.
+- H-2: a real defect injected into the Go project -> 1 `failed_case` naming that test; the rest stay PASS.
+- H-3: an upstream-skipped pytest test required, another `--deselect`ed, a Go rerun without `-count=1` giving `(cached)`
+  -> 2 with `not_executed`, `missing_required_id` and `not_executed`; Rust and CrateLens stay PASS.
+- Disqualified: edited, converted or hand-written outputs, wrappers, synthetic projects, a fourth call.

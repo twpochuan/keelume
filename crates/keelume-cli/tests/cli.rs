@@ -1,0 +1,131 @@
+//! End-to-end checks of the compiled `keelume` binary.
+
+use std::{
+    ffi::OsStr,
+    fs,
+    process::{Command, Output},
+};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const INVALID_ARGUMENTS: &str = "keelume: invalid arguments; see 'keelume --help'\n";
+
+const TARGET: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    "aarch64-apple-darwin"
+} else if cfg!(all(
+    target_os = "linux",
+    target_arch = "x86_64",
+    target_env = "gnu"
+)) {
+    "x86_64-unknown-linux-gnu"
+} else if cfg!(all(
+    target_os = "linux",
+    target_arch = "aarch64",
+    target_env = "gnu"
+)) {
+    "aarch64-unknown-linux-gnu"
+} else if cfg!(all(
+    target_os = "windows",
+    target_arch = "x86_64",
+    target_env = "msvc"
+)) {
+    "x86_64-pc-windows-msvc"
+} else {
+    "a platform without a native Keelume release"
+};
+
+/// Runs the binary and returns its exit code, stdout and stderr.
+fn keelume<A: AsRef<OsStr>>(
+    args: &[A],
+    configure: impl FnOnce(&mut Command),
+) -> (i32, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_keelume"));
+    command.args(args);
+    configure(&mut command);
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = command.output().expect("the binary starts");
+    let text = |bytes| String::from_utf8(bytes).expect("the output is UTF-8");
+    (
+        status.code().expect("the binary exits by itself"),
+        text(stdout),
+        text(stderr),
+    )
+}
+
+fn run(args: &[&str]) -> (i32, String, String) {
+    keelume(args, |_| {})
+}
+
+#[test]
+fn help_lists_the_implemented_commands() {
+    let (code, stdout, stderr) = run(&["--help"]);
+    assert_eq!((code, stderr.as_str()), (0, ""));
+    assert!(stdout.starts_with("Keelume checks project commitments"));
+    assert!(stdout.contains("\nUsage: keelume <COMMAND>\n"));
+    assert!(stdout.contains("\n  doctor "));
+    assert_eq!(run(&["-h"]), (0, stdout, String::new()));
+}
+
+#[test]
+fn version_names_the_workspace_version() {
+    let expected = (0, format!("keelume {VERSION}\n"), String::new());
+    assert_eq!(run(&["--version"]), expected);
+    assert_eq!(run(&["-V"]), expected);
+}
+
+#[test]
+fn doctor_reports_the_version_the_native_target_and_git() {
+    let (code, stdout, stderr) = run(&["doctor"]);
+    assert_eq!((code, stderr.as_str()), (0, ""));
+    let lines: Vec<&str> = stdout.lines().collect();
+    let [version, target, git] = lines.as_slice() else {
+        panic!("doctor prints exactly three lines, got {stdout:?}");
+    };
+    assert_eq!(*version, format!("Version: {VERSION}"));
+    assert_eq!(*target, format!("Target: {TARGET}"));
+    let number = git
+        .strip_prefix("Git: ")
+        .expect("the third line reports Git");
+    assert!(number.starts_with(|c: char| c.is_ascii_digit()));
+    assert!(number.chars().all(|c| c.is_ascii_digit() || c == '.'));
+}
+
+#[test]
+fn doctor_fails_as_a_configuration_error_without_git() {
+    let empty = concat!(env!("CARGO_TARGET_TMPDIR"), "/path-without-git");
+    fs::create_dir_all(empty).expect("the scratch directory is writable");
+    let outcome = keelume(&["doctor"], |command| {
+        command.env("PATH", empty);
+    });
+    assert_eq!(
+        outcome,
+        (3, String::new(), "keelume: Git is unavailable\n".to_owned())
+    );
+}
+
+#[test]
+fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
+    let invocations: [&[&str]; 7] = [
+        &[],
+        &["launch-canary"],
+        &["doctor", "extra-canary"],
+        &["--help", "extra-canary"],
+        &["--version", "--help"],
+        &["--governance-dir", "/private/canary"],
+        &["DOCTOR"],
+    ];
+    for args in invocations {
+        let expected = (3, String::new(), INVALID_ARGUMENTS.to_owned());
+        assert_eq!(run(args), expected, "arguments: {args:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_unicode_is_a_configuration_error() {
+    use std::os::unix::ffi::OsStrExt;
+    let outcome = keelume(&[OsStr::from_bytes(b"\xff")], |_| {});
+    assert_eq!(outcome, (3, String::new(), INVALID_ARGUMENTS.to_owned()));
+}
