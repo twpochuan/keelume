@@ -1,6 +1,6 @@
 //! Adapter contracts. Implementations own their configuration and working directory.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 use keelume_model::wire::{CheckResult, EvidenceReceipt, Report};
 
 pub struct Candidate {
@@ -32,7 +32,7 @@ pub enum ParsedEvidence {
         producer_candidate: Option<Candidate>,
         results: Vec<CheckResult>,
     },
-    Receipt(EvidenceReceipt),
+    Receipt(Box<EvidenceReceipt>),
 }
 
 pub trait EvidenceParser {
@@ -54,5 +54,10 @@ pub trait SignatureVerifier {
 }
 
 pub trait ReportRenderer {
+    /// Governance-only formats may decline to format the CLI health diagnostic.
+    fn render_doctor(&self, _target: &str) -> Result<String, String> {
+        Err("doctor diagnostics are unavailable in this format".into())
+    }
+
     fn render(&self, report: &Report) -> Result<String, String>;
 }

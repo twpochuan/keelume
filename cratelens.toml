@@ -1,3 +1,13 @@
+# Review alongside the G01-G13 acceptance pairs in docs/CORPUS.md.
+# G01: file-per-entity storage. G02: bind evidence to product tree and environment.
+# G03: isolate obligation digests. G04: forward issues only through explicit rebinds.
+# G05: one decision engine. G06: version-first wire decode, version fence and goldens.
+# G07: pure Rust judgments. G08: keep domain SQL and bytecode out of the core.
+# G09: twelve commands with preflight. G10: one fail-closed verdict precedence.
+# G11: no unsafe, FFI or nonportable locking. G12: real unit tests and measured caches.
+# G13: paired checks and real uncustomized multi-ecosystem evidence.
+# The rules below check compiler-visible boundaries. CI, fixtures and review
+# enforce the behavioral and release requirements that depend on observed results.
 version = 1
 
 [scenarios.dev]
@@ -81,11 +91,13 @@ severity = "error"
 
 [modules.keelume_model.allow_internal]
 "" = []
-"wire" = []
-"wire::tests" = ["wire"]
+"wire" = ["wire::decode"]
+"wire::decode" = []
+"wire::tests" = ["wire", "wire::decode"]
 [modules.keelume_model.allow_external]
 "" = []
 "wire" = []
+"wire::decode" = []
 "wire::tests" = []
 
 [modules.keelume_core.allow_internal]
@@ -106,7 +118,7 @@ severity = "error"
 "adapters::vcs::git" = ["adapters"]
 "paths" = []
 [modules.keelume_cli.allow_external]
-"" = ["keelume_core", "keelume_core::ports", "keelume_model", "keelume_model::wire"]
+"" = ["keelume_core", "keelume_core::ports", "keelume_model"]
 "adapters" = []
 "adapters::render" = ["keelume_core::ports"]
 "adapters::render::text" = ["keelume_core::ports", "keelume_model::wire"]

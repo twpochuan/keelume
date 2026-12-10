@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "policy_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "tree_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "execution_env": {
+    "check_id": "booking",
+    "command_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "os": "linux",
+    "arch": "x86_64",
+    "tool_version": "1.0.0"
+  },
+  "raw_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "producer": "sample-runner",
+  "run_id": "run-1",
+  "results": [
+    {
+      "surface": "web",
+      "locator": "booking::limit",
+      "outcome": "pass",
+      "counts": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": null
+      }
+    }
+  ]
+}

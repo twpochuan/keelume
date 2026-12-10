@@ -4,53 +4,24 @@ Use the receipt protocol to bring evidence from an existing tool into Keelume. U
 
 ## Protocols for external tools
 
-The model defines the version 1 wire types in [wire.rs](../crates/keelume-model/src/wire.rs). The examples show their JSON representation. The Stage 0 binary provides `--help`, `--version`, and `doctor`. Evidence intake and gating arrive in Stage 2.
+The Stage 0 workspace freezes two version 1 JSON contracts. Its CLI ships help, version and `doctor`. External evidence intake and gating ship in Stage 2. The JSON files linked below are complete examples exercised by the model tests.
 
-A producer reads actual tool output, identifies the product commit, product tree and policy evaluated, and emits a `keelume-receipt`. Here is a passing result for one required test on the web surface. The illustrative digests stand for identities from the run.
+| Direction | Tested example | What the example establishes |
+| --- | --- | --- |
+| Tool to Keelume | [Receipt v1](../crates/keelume-model/tests/golden/receipt-v1.json) | One run observed `booking::limit` on the web surface of a specific product tree. |
+| Keelume to a consumer | [Report v1](../crates/keelume-model/tests/golden/report-v1.json) | The web observation survives a merge with the same tree and execution tuple. The kiosk still lacks its own required ID. The aggregate is `INCOMPLETE` (2). |
 
-```json
-{
-  "schema_version": 1,
-  "policy_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "tree_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "producer": "example-test-runner",
-  "results": [
-    {
-      "check_id": "booking::weekday_cap_enforced",
-      "surface": "web_booking",
-      "outcome": "pass",
-      "counts": {"passed": 1, "failed": 0, "skipped": 0}
-    }
-  ]
-}
-```
+**Writing a receipt.** Retain the producer commit, product tree, policy digest, run ID and SHA-256 of the exact original bytes. Record the execution tuple in `execution_env` using the check ID, command digest, OS, architecture and tool version. Each result names its surface and observed locator. Use `null` for a missing measurement and numeric zero for a measured zero. In Stage 2 use `keelume check --evidence receipt:receipt.json --format json` to ingest a receipt. Counts alone cannot identify a required case or discharge a second surface.
 
-The Stage 2 consumer will accept `keelume check --evidence receipt:receipt.json --format json`. Use `null` counts for a structural observation with no test population. A run that collected zero tests has measured zero counts. A missing surface, stale policy, skipped required case, or mismatch with the product tree leaves coverage incomplete. A reusable receipt must retain the original producer commit when a merge or squash preserves the product tree.
+**Reading a report.** Inspect the trust tier, governance changes, policy digest, counts and product tree first. Inspect each obligation's required IDs, evidence method (`none`, `direct` or `reused`), evidence references, typed gaps and any conflict. A conflict carries both witness chains and their overlap. An unaffected sibling keeps its result. The process exits 0 for a verified pass, 1 for a violation, 2 for incomplete or conflicting evidence, and 3 for a configuration error. A non-release `check` may return `OBSERVED` with exit 0 only when explicitly called with `--allow-unconfigured` for unconfigured observation. A gating consumer requires `PASS`. A successful `doctor` is an informational platform probe.
 
-A consumer reads a `keelume-report` from stdout and checks the process exit code. This example still needs evidence for scheduled exports.
-
-```json
-{
-  "schema_version": 1,
-  "policy_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "tree_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-  "counts": {"passed": 1, "failed": 0, "skipped": 0},
-  "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "base": "main",
-  "head": "HEAD",
-  "verdict": "INCOMPLETE",
-  "findings": [{"code": "missing_surface", "message": "Scheduled export has no evidence."}]
-}
-```
-
-Code 0 covers `PASS` and the non-gating `OBSERVED` verdict. Codes 1, 2, and 3 mean `VIOLATION`, `INCOMPLETE`, and `CONFIG_ERROR`, in order of increasing precedence. A completion hook that requires enforcement should accept only a configured passing check. Decode version 1 strictly and report an unsupported schema version. An incompatible wire change requires a new version.
+**Decoding at the boundary.** Pass original UTF-8 JSON bytes to `EvidenceReceipt::from_json` or `Report::from_json`. A generic map can discard duplicate keys before the decoder sees them. Both entry points bound the raw input to 4 MiB and 128 container levels, inspect the top-level numeric `schema_version` before interpreting version-specific fields, and reject duplicate keys and unknown v1 fields. The post-audit examples establish the public v1 baseline. An input copied from the earlier development preview lacks the required provenance. Regenerate it from the original tool output and run metadata. Future incompatible wire changes require a new schema version.
 
 Keelume runs offline with zero telemetry. Identify product files by forward-slash workspace-relative paths and governance records by logical ID. Apply this to successful output, malformed-input diagnostics, receipts, and governance writes. Keep OS accounts, absolute paths, governance-root settings and environment values out of serialized data. External tool output can contain all of these. Extract validated fields, supply safe diagnostics, and keep raw logs and host-specific errors out of findings. The CLI path adapter owns normalization before a value reaches a renderer or writer.
 
 ## Built-in adapters
 
-The six traits live in `keelume_core::ports`. The CLI selects a registered implementation and owns the I/O around pure operations. Stage 0 wires Git and text rendering into `doctor`. Other built-ins below belong to the later stages identified in the requirements.
+The six traits live in `keelume_core::ports`. The CLI selects a registered implementation and owns the I/O around pure operations. Stage 0 wires the Git probe and text rendering into the CLI composition root. Other built-ins below belong to the later stages identified in the requirements.
 
 | Port | CLI category | Built-ins and responsibility |
 | --- | --- | --- |

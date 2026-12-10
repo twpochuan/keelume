@@ -16,7 +16,10 @@ Git repository. Identify a verified product revision there by its exact Git comm
 Builds, CI and distribution must work from a public checkout alone.
 Ignore `.keelume/`, `.keelume-local*`, `.cpb/`, `.codegraph/`, `/target/` and OS clutter.
 Keep private checkout paths and record contents out of product history and archives.
-Use lightweight private records through Stage 1 readiness, then self-host with v2.
+Stage 0 uses Git and GitHub Actions. Prepare the separate private repository for
+Stage 1 handoff. Legacy Keelume governs Stages 1 and 2 there, with Plans, WPs,
+independent four-seat review and verification receipts. Production builds, public
+CI and release workflows run without this repository or a governance installation.
 
 The Keelume runtime works fully offline with zero telemetry. It initiates no network
 connections and sends no usage data. CI distribution downloads occur outside the CLI.
@@ -56,7 +59,8 @@ implementations. The CLI composes concrete implementations by category.
 | `ReportRenderer` | `adapters::render` | `text`, `json` and `markdown` render supplied facts without I/O. |
 
 Stage 0 provides the traits, versioned model types, Git adapter and renderer
-skeletons. Add a built-in implementation as a file of at most 450 lines, one
+skeletons, a version-first wire decoder, and nonzero Rust unit tests in both pure crates.
+Add a built-in implementation as a file of at most 450 lines, one
 category registry entry and one positive/negative fixture pair. Preserve existing
 core/model contracts when extending a category. Update the module allowlist
 to match the new dependency edges. Dynamic loading via dlopen, a WASM VM and
@@ -99,251 +103,361 @@ Protect `main` with required passing CI after the initial green Stage 0 push.
 Provide draft version PR and tag-triggered release workflows from Stage 0.
 Record the commit and run URLs privately. Stage 0 ends at owner review.
 
-## Stage 1. Model, judgments and local CLI
+## Stage 1. Commitments, judgments and local operation
 
-### AC04. Progressive adoption and storage
+### AC04. Versioned governance records and portable writes (B05)
 
-`init` supports a committed in-repository `.keelume/` or a separate governance
-root. Resolve an explicit `--governance-dir DIR` ahead of `KEELUME_DIR` and the
-default repository location. An explicitly selected missing root is a configuration
-error for readers. Initialization must preserve existing records on retry.
-An untracked `.keelume-local.toml` describes machine-local auxiliary paths.
-Local settings must never authorize shared product changes or redefine obligations.
+`init` accepts an in-repo `.keelume/` or a separate governance Git repository.
+An explicit `--governance-dir` takes precedence over `KEELUME_DIR` and the project default.
+Preserve existing data on retry. Read the project fence before evaluating or writing.
+One invariant suffices to start. Use one file per entity with the following responsibilities.
 
-Use one file per entity, versioned records and strict fields. Reject unknown fields,
-duplicate IDs, invalid relationships and unsupported schema versions. Writers leave
-readers a complete old or new record and avoid losing concurrent updates.
-Canonical SHA-256 semantic digests must agree across native hosts for equivalent data.
-
-| Record | Content |
+| Record in governance root | Normative content |
 | --- | --- |
-| `keelume.toml` | Schema version 1, project identity, default surfaces and declared check commands. |
-| `invariants/INV-*.toml` | Statement, beneficiaries, surfaces, required checks, status and scoped exceptions. |
-| `plans/PLAN-*.toml` | Goal, milestones, requirement IDs and active state. |
-| `work/WP-*.toml` | Plan binding, owned obligations, dependencies, allowed paths, surfaces and required checks. |
-| `issues/ISS-*.toml` | Immutable origin, current binding, disposition and blocking state. |
-| `decisions/DEC-*.toml` | Authorized actor, target, action, reason and applicable expiry. |
-| `reviews/REV-*.toml` | WP, verifier, two conclusions and their respective semantic digests. |
-| `spikes/SPK-*.toml` | Exploration, observations, active/adopted/dropped state and adoption reference if applicable. |
-| `evidence/EV-*.json` | Optional normalized receipt with candidate provenance, policy identity and results. |
+| `keelume.toml` | Project identity, `schema_version`, `min_keelume_version`, `required_features`, surfaces and named `[checks.*]` definitions. |
+| `invariants/INV-*.toml` | Revision, authority, beneficiaries, statement, status, surfaces, `[surface_checks]` and exceptions. |
+| `plans/PLAN-*.toml` | Revision, goals, requirements with typed behaviors and surface checks, milestone exits and status. |
+| `work/WP-*.toml` | Revision, Plan, owners, dependencies, in/out scope, allowed paths, behaviors, surfaces, acceptance criteria, risk and authors. |
+| `issues/ISS-*.toml` | Revision, original and current responsibility, user origin, disposition, rationale and revisit conditions. |
+| `decisions/DEC-*.toml` | Immutable actor, action, target revision and digest, reason, expiry or responsibility mapping where applicable. |
+| `reviews/REV-*.toml` | Plan/WP target and revision, independent reviewer, two conclusions with their digests, findings and carried notes. |
+| `spikes/SPK-*.toml` | Isolated observations, active/adopted/dropped state and adoption reference. |
+| `evidence/EV-*.json` | Immutable normalized receipt binding producer, obligations, policy, commit, product tree, execution tuple, source digests and results. |
 
-### AC05. Plans, WPs and persistent invariants
+Use two-phase version-first decoding. Enforce hard size and depth budgets of 4 MiB and
+128 levels. Inspect `schema_version` before applying strict version-specific fields.
+An unsupported version yields `unsupported_schema_version` (3), including when the
+payload has fields unknown to this binary. Reject duplicate TOML/JSON keys, unknown
+fields in a supported schema, duplicate IDs and dangling references. Enforce the
+minimum binary version and required features for reads and writes (C08/C09).
+Advance the wire version for schema changes and retain golden snapshots.
 
-A project containing only its configuration and one active invariant is valid.
-Each Plan may decompose requirements across multiple WPs. `depends_on` describes
-prerequisites. A cycle is a configuration error. An unmet prerequisite is a violation.
-A WP's ownership and path scopes apply to its proposed change. Report the path
-and affected WP when a change exceeds scope, including the old path of a rename.
-A Plan can add commitments. Omitting an active invariant in a new Plan leaves
-that invariant binding across Plans. A WP cannot privately relax a project rule.
+Mutable INV/PLAN/WP/ISS records have strictly increasing `revision: u64`. DEC, REV
+and EV bindings identify `(entity_id, revision, content_digest)`. An A -> B -> A edit
+advances revision and cannot resurrect an earlier approval (C06). Persist updates
+under a dedicated untracked regular `.keelume.lock` file with bounded retry/backoff
+on each host. Under lock, compare `expected_revision` and `expected_digest`.
+Write a same-directory temporary file, call `sync_data()`, then atomically replace.
+Create immutable records with `OpenOptions::create_new(true)`. An identical retry
+succeeds idempotently. A different payload at that ID yields `OperationConflict` (3).
+Partial or concurrent writes must preserve a complete, readable prior or new record.
 
-### AC06. Authorized decisions and exceptions
+### AC05. Zero-orphan Plan closure and actual WP scope (B01, B12)
 
-`decide` records an authorized amendment, withdrawal, exception, approval or
-release against an identified target with actor and reason. Record the particular
-change authorized so a decision cannot silently authorize a different weakening.
-Changing or deleting a frozen invariant, requirement, acceptance check or
-verification command needs a matching owner decision. Keep prior provenance.
-A scoped exception binds a decision, reason and expiry date. A six-seat weekend
-exception leaves the four-seat weekday limit in force. Evaluate dates using the
-explicit evaluation date supplied to the core. An exception applies through its
-expiry date. On the next date the original rule applies throughout its scope.
-Missing date evidence for a time-dependent conclusion cannot produce a pass.
+Once a PLAN is active, trace each Requirement -> Behavior -> Surface -> AC -> Check
+in both directions and each requirement, behavior and milestone exit to an active WP
+or an explicit authorized deferral/withdrawal. Behaviors have `positive`, `negative`
+or `boundary` kind. Every WP owns a requirement or declares an `integration_outcome`.
+Each AC names its requirement IDs and has paired positive and negative checks. The
+checks must detect both a removed entry point (C07) and an always-rejecting stub (#917).
+An unowned requirement/behavior is INCOMPLETE. Dangling REQ/BEH references and cycles
+in `depends_on` are CONFIG_ERROR. An unmet declared prerequisite is VIOLATION.
 
-### AC07. Cold handoff and obligation-level impact
+Require disjoint `in_scope` and `out_of_scope`. Overlap is CONFIG_ERROR.
+`allowed_paths` bounds the actual touched paths including both sides of renames.
+Check protected paths before allowed paths. Concurrent WPs may declare overlapping
+ceilings. Flag actual file collisions during multi-WP and release checks.
+Validate the objective `risk_tags` floor against touched paths and invariant classes
+(authority, security_integrity, false_green, migration, packaging, runtime).
+Self-declared low risk cannot waive the required independent review.
 
-`status` identifies active invariants, Plans/WPs, dependencies, open obligations,
-blocking Issues, active Spikes and concrete missing inputs from stored data.
-A fresh agent can locate the work and next needed evidence without chat history.
-`impact` compares obligations by stable identity and canonical semantic digests.
-Classify each as `unchanged`, `changed`, `removed` or `unknown`. Show affected
-obligations and retain valid review of unaffected ones when a Plan changes.
-Unknown impact yields INCOMPLETE. A formatting-only edit preserves the digest.
+### AC06. Persistent per-surface invariants, decisions and exceptions (B02)
 
-### AC08. Independent review and issue continuity
+A new Plan inherits every active project invariant, including omitted ones. Keep
+distinct authority holders with identical thresholds independent (C02). Require a
+non-empty inventory of surfaces with explicit per-surface `[surface_checks]`.
+A global rule needs an explicit global surface/check. Bind each result to its
+invariant, surface and obligation digest. A new beneficiary or surface opens its
+own evidence gap. Retain fulfillment on unaffected obligations (C03, C12).
 
-`review` records independent `requirement_coverage` and
-`verification_sufficiency` conclusions with their corresponding inputs.
-Changing only the test method makes the verification conclusion stale while
-preserving the requirement conclusion. Refresh each affected conclusion before release.
-An Issue has an immutable `origin_ref`. A matching authorized decision may
-forward its `current_binding` to another WP while preserving its original evidence.
-Forwarding leaves an unresolved blocker open. Report unauthorized forwarding,
-origin replacement and outstanding blockers as violations.
+`decide` records a targeted authorized action, actor, reason, revision and digest.
+Cross-check every exception with a live unrevoked exception DEC for the same target,
+scope and dates. Apply inclusive `valid_from <= as_of <= expires_on`. Pin the actual
+evaluation date. A missing date for a temporal judgment yields INCOMPLETE.
+Before a future-effective rule starts, emit a non-blocking `upcoming` notice (C19).
+After expiry, enforce the current parent rule. A weekend six-seat exception cannot
+raise the weekday four-seat cap. Conflicting overlapping authorizations yield CONFLICT.
+Evaluate evidence, exceptions and decisions at one governance revision and date.
+Explicitly supersede or revoke older authority at that cut. Never combine parts of an
+older broad authorization with a newer narrow one (C10, C16).
 
-### AC09. Git candidates, local scope and deterministic reports
+### AC07. Cold/warm handoff and obligation digest isolation (B07, B08)
 
-Use Git to identify commits, inspect changed paths and calculate the product
-`tree_sha`. Exclude configured in-repository governance from the product tree.
-A local check defaults to `WORKTREE`, including index and working-tree changes
-and relevant new product files. A dirty checkout defaults its base to `HEAD`.
-An explicit base anchors the cumulative change even across intervening commits.
-The report identifies the evaluated base, head and source of candidate identity.
-Local iteration permits a dirty candidate. Recorded receipts and release checks
-require a clean committed candidate. Report the missing condition otherwise.
+`status` recovers active invariants, Plans/WPs, blockers, missing inputs, deferred
+work, carried-review knowledge and active Spikes without chat history. Bounded
+`status --compact --role maker|verifier|owner` includes `policy_digest`,
+`pending_count`, `truncated`, `next`, role-specific `next_permitted` and blockers.
 
-Use text, canonical `keelume-report` JSON (`schema_version = 1`) and Markdown.
-The stable output protocol is one report on stdout with the matching process
-exit code. A consumer can decode it independently of the Rust libraries.
-Pin the product `tree_sha`, policy/invariant digest and observed test counts before detailed findings.
-Show commitment and scope changes first among findings. Report unavailable
-counts explicitly. Identical inputs must produce stable cross-platform JSON.
-Use these verdicts for the strongest applicable finding and retain lesser findings.
+`requirement_digest(O)` is canonical SHA-256 over exactly `O.id`, `O.revision`,
+`O.statement`, `O.beneficiaries`, `O.surfaces` and `active_exceptions_for(O)`.
+`verification_digest(O)` covers exactly `O.id`, `O.surface_checks`,
+`check_commands_for(O)` and `acceptance_criteria_for(O)`. Use the revision of the
+normative obligation slice. Bumping its Plan container or changing a sibling/test
+must not change that slice's revision or propagate a second-hop dependency.
 
-| Exit | Verdict | Typical evidence |
+| Impact classification | Effect |
+| --- | --- |
+| `unchanged` | Carry both conclusions, notes and findings. |
+| `verification_only_changed` | Carry requirement coverage and reopen verification sufficiency. |
+| `requirement_changed` | Reopen both conclusions. Strengthening (N => O only) invalidates old PASS for N. Weakening (O => N only) needs a matching human DEC even when old evidence implies the weaker requirement. |
+| `removed` | Require a human DEC for removal and preserve pending findings. |
+| `unknown` | Report INCOMPLETE when implication or identity cannot be established. |
+
+Compute each change independently. No whole-Plan or whole-document hash, unrelated
+reference, sibling scenario or check command can invalidate requirement coverage
+in the Plan 35->38 regression. Frozen-baseline changes remain subject to AC10.
+
+### AC08. Review independence, findings and human gates (B04, B09)
+
+A Plan/WP review binds its revision and separate `requirement_coverage` and
+`verification_sufficiency` decisions. Require `Maker != Verifier` against recorded
+authors/implementers. Matching actors yield VIOLATION. Unknown identities block credit.
+Embed `[[findings]]` with id, severity (blocking/major/minor), obligation, status
+(open/resolved/invalidated) and resolution reference. Carry open findings through
+renames, removals and supersession. Closing a blocker needs a verified fix and
+independent re-review or explicit human invalidation. Green tests alone cannot close it.
+
+An Issue's `origin_ref` and `user_origin` are immutable. Advance `current_binding`
+only by explicit fine-grained DEC `rebinds = [{ from, to }]` between identified
+responsibilities. Evaluate the current binding after forwarding. Raw `AC3` equality
+and transitive closure over unrelated grouped entries (#820) confer no authority.
+Dispositions are open, resolved, deferred, not_adopted and withdrawn. Deferred and
+not_adopted require a reason and `revisit_conditions`. Deferred work resurfaces at
+handoff. Withdrawn work is closed by authority. Preserve unresolved blockers and
+human gates through the Issue/Decision lineage even across removed/re-added links
+or rewritten Plans and WPs (C04). Forwarding alone leaves a blocker open.
+
+### AC09. Candidate identity, paths and unified judgments (B03, B06, B13, B16)
+
+Default local checks to `WORKTREE` including the index, unstaged edits and relevant
+new product files. A dirty candidate defaults its base to HEAD. An explicit base
+covers the cumulative change. Compute the product `tree_sha` in an isolated temporary
+`GIT_INDEX_FILE`, preserving the actual index. Exclude configured in-repo governance.
+Inspect tracked flags and unmerged stages with `git ls-files -v` and `git ls-files --unmerged`.
+The shorthand `ls-files -v --unmerged` alone lists only unmerged paths. Reject
+assume-unchanged, skip-worktree or unmerged entries as INCOMPLETE. Disable fsmonitor
+(`-c core.fsmonitor=false`). Guard clean/smudge filters and resolve symlink/submodule
+identity without silently hashing different bytes. A formal receipt or release check
+requires a clean committed candidate. Dirty execution produces iteration reports only.
+
+Apply component-boundary matching (`src` excludes `src-old`). Reject NUL, traversal,
+absolute, drive, UNC and device prefixes in logical paths. Inspect lexical,
+canonical-parent and target paths for escapes and aliases to protected directories.
+Use pure-Rust NFC normalization and case folding to protect reserved names on every
+host, including `.GIT`, `.Keelume` and decomposed spellings. Normalize the macOS
+`/var` alias consistently. Untracked `.keelume-local.toml`/personal ignores and nested
+ignore rules cannot mask tracked or staged files, declared deliverables or check
+inputs. Ignore untracked `.DS_Store` and `Thumbs.db` noise.
+
+Apply this single five-valued lattice at item, surface, invariant, WP, Plan and release
+levels. Keep sibling obligations isolated, typed `missing[]` gaps and all confirmed
+breaches. A CONFLICT retains both opposing witness chains and their exact `overlap`.
+Set `evidence_method` to `none`, `direct` or `reused` from the actual evidence.
+Use `null` and a reason for unmeasured values. Use zero only for measured zero.
+
+| Exit | Verdict | Examples |
 | --- | --- | --- |
-| 3 | CONFIG_ERROR | Invalid config, missing explicit governance root, invalid CLI arguments or malformed base report. |
-| 2 | INCOMPLETE | Missing, contradictory or untrusted evidence, skipped required test, uncovered surface or unknown impact. |
-| 1 | VIOLATION | Confirmed scope or commitment breach, failing required check, open blocker or unmet prerequisite. |
-| 0 | PASS / OBSERVED | All required obligations satisfied / explicitly unconfigured or non-gating observation. |
+| 3 | CONFIG_ERROR | Unsupported or invalid schema/config, operation conflict, missing root, invalid arguments. |
+| 2 | INCOMPLETE / CONFLICT | Missing/untrusted evidence or uncertain impact / contradictory witnesses or authority. Preserve each underlying verdict. |
+| 1 | VIOLATION | Confirmed breach, failing required check, unmet dependency, unauthorized weakening, open blocker. |
+| 0 | PASS | All required keyed obligations, surfaces, reviews and evidence hold. |
 
-Stage 0 exercises the privacy boundary on its shipped outputs and diagnostics.
-Stage 1 requires the four-host privacy matrix across text, JSON and Markdown for
-PASS/OBSERVED (0), VIOLATION (1), INCOMPLETE (2) and CONFIG_ERROR (3).
-Apply it to each writer as it ships, including Stage 2 normalized receipts and hooks.
-Stage 1 ends with paired fixtures and deterministic reports on four native hosts.
-Self-hosting begins once the Stage 1 command and schema contract is ready.
+Unconfigured gating yields CONFIG_ERROR (3). An initialized project with zero active
+commitments yields INCOMPLETE (2). Only explicit non-release `check --allow-unconfigured`
+may label an unconfigured observation `OBSERVED` (0), outside the lattice. It never masks
+configured failures. Release forbids this switch. Informational help/version/doctor
+success describes the invocation only and grants no governance approval.
+Use identical verdict semantics for text, canonical schema-1 JSON, Markdown and exit
+codes. Pin trust tier, governance-file diffs, policy digest, real test counts,
+`tree_sha` and commitment/scope changes before detailed findings.
+Canonical JSON must be deterministic across hosts for the same facts.
+Exercise privacy canaries through all supported formats, verdicts (including CONFLICT)
+and failure paths on all four hosts as each report, diagnostic or writer ships.
+Stage 1 requires the paired corpus, independent review and pure Rust property tests.
 
 ## Stage 2. Direct execution, evidence and integration
 
-### AC10. Agent roles and external policy authority
+### AC10. Agent authority, commitment guard and trust tiers (B06, B08)
 
-The Maker can change the scoped product. The Verifier independently inspects
-`impact`, executes `check --run` and records `review`. The human authorizes
-`decide`, including when the agent records approval given in chat.
-For no-CI enforcement, keep the governance Git repository outside the Maker's
-writable sandbox and give the Verifier access to a trusted policy revision.
-Protect invariants, Plans, Decisions and command definitions together. Selecting
-an external path relies on the host to enforce the stated permissions.
-The digest in each report identifies the actual evaluated policy. A receipt for
-a different policy must not establish coverage under an altered policy.
+The Maker works inside WP scope. An independent Verifier runs checks and performs
+review. The human authorizes `decide`, including approvals given in chat. Guard
+`keelume.toml` `[checks.*]`, invariants, Plans, decisions, WP scope and frozen ACs.
+Replacing a check command with a trivial success or widening path scope without the
+matching DEC yields VIOLATION even if product tests pass. Show governance diffs first.
+Report the effective trust tier as `advisory-in-repo`, `signed-decisions` or
+`external-governance-dir`. An external root provides authority when host permissions
+place it outside Maker writes. A writable path alone provides no stronger assurance.
+Preserve decision signatures and policy identity across reuse. Unaffected obligation
+evidence may carry after a policy change only after reconciling its exact bindings.
 
-### AC11. Direct execution and candidate sealing
+### AC11. Direct execution, bounded return and cleanup (B06)
 
-`check --run` starts declared executable/argument vectors directly, captures
-exit status and actual output, and parses the results. Use portable process APIs.
-Calculate the product `tree_sha` before and after the run. A different tree yields
-INCOMPLETE even when all commands exit successfully. Preserve the conflicting
-identities and observed test counts. Bind results to the evaluated policy digest.
-Read evidence from that invocation. Preexisting XML and a verbal success claim
-cannot substitute for executing a check in direct-run mode.
-Dirty WORKTREE execution produces an iteration report. Seal formal evidence
-only for an unchanged clean committed product candidate.
+Before spawning any declared check, apply A06 V6 preflight to schema, commitment
+guard, protected paths and WP scope, dependencies and check definitions. Return the
+applicable verdict on invalid preflight without running any command.
+Execute the configured argument vector directly. Bind results to the pre/post product
+`tree_sha` and `(check_id, command_digest, os, arch, tool_version)`. Recheck the
+tree and policy bindings before sealing. Mid-run tree changes yield INCOMPLETE.
+Capture real output with two concurrent bounded readers, one per stream, a byte cap
+and a wall-clock deadline. Timeout, cancellation, signal interruption, truncated
+output or incomplete capture yields INCOMPLETE. No stale output can replace this run.
 
-### AC12. Native evidence intake and multi-surface coverage
+The built-in safe-Rust runner supports foreground commands only. Background or
+detached descendants are prohibited. On abort it kills and reaps its direct child
+using safe standard process APIs and enforces a bounded cleanup deadline. Its
+authority does not extend to arbitrary process trees. If inherited pipes remain
+open, a descendant's state is uncertain, or reaping cannot be confirmed in time,
+return INCOMPLETE within the bound, with a safe diagnostic and no sealed receipt.
+Never join reader threads indefinitely. Commands requiring descendant containment
+must use a portable containment-capable adapter qualified on all four hosts.
 
-Parse CrateLens JSON schema version 2, JUnit XML, Go `go test -json` event
-streams and Keelume Receipt JSON natively. Preserve source provenance, check ID,
-surface, candidate, outcome and available counts. Never invent test counts
-for a structural tool. Distinguish zero collected tests from an inapplicable count.
-Match required checks to every obligated surface. A passing web download test
-cannot cover a scheduled export job without evidence for that surface.
-Missing checks, skipped required cases, zero collected tests, contradictory
-receipts or mismatched candidates yield INCOMPLETE. Confirmed failures yield
-VIOLATION subject to verdict precedence. Aggregates must not mask failed cases.
-The stable `keelume-receipt` JSON input protocol accepts `schema_version = 1`
-through `--evidence receipt:<path>`. An external producer needs no Rust changes,
-registration or rebuild. Apply the same policy, candidate and coverage checks
-to its evidence. Detect unsupported schema versions explicitly. Require the
-correct record type for each protocol.
+### AC12. Keyed evidence, source integrity and independent observations (B06, B16)
 
-### AC13. PR evidence reuse, report comparison and combined release
+Parse CrateLens JSON v2, JUnit XML (cargo-nextest, pytest, vitest), Go event streams
+and schema-1 Keelume receipts. External producers use `--evidence receipt:<path>`
+without recompiling. External consumers read one schema-1 `keelume-report` on stdout
+and its exit code. Use exact raw-byte SHA-256 on each artifact (C15). Report external
+originals as `available`, `substituted` or `unavailable`, retaining the observed digest
+on substitution. Unobserved assertions or counts are null with a reason (C27).
+A structural check can have inapplicable test counts. If policy requires positive
+assertion counts, absent counts cannot satisfy that obligation.
 
-Record `commit_sha` and product `tree_sha` with receipts. A PR merge or squash
-can reuse evidence for a different commit if its product tree, applicable policy
-and required checks match. Report the producer commit and candidate commit.
-Reject reuse when the tree differs even if check names and counts match.
-`diff` compares two saved reports offline, identifying changes to verdict,
-commitments, scope and missing evidence. Invalid input is CONFIG_ERROR.
-`release-check` evaluates a single clean committed candidate across selected
-WPs, blocking Issues, dependencies, reviews, surfaces and the release decision.
-One integrator may reuse a matching observation across WPs with the same
-obligation. Every distinct obligation still needs supporting evidence.
+Match exact per-surface `required_ids`, check identity, policy, product tree and
+execution tuple. Credit a passing scheduled export only to that surface. Counts alone
+cannot satisfy coverage. Reject skipped, zero-collected, xfail, setup/teardown errors
+and empty Go packages as proof of pass. Execute Go with `-count=1`. Reject cached
+markers, including `(cached)`, as INCOMPLETE. A confirmed required failure is VIOLATION.
+Poison duplicate locators with `ambiguous_locator` (INCOMPLETE) and deduplicate
+identical input files and run IDs before counting independent witnesses. Contradictory
+trusted witnesses yield CONFLICT. Parsing establishes execution. Negative cases and
+verification-sufficiency review establish the test's meaning.
 
-### AC14. Cumulative local gates and host Stop hooks
+### AC13. PR reuse, offline comparison and whole-inventory release (B10)
 
-`hook install|status|uninstall` manages portable Git pre-commit and pre-push
-hooks and reports their state. Installation and removal must preserve unrelated
-user hooks. An optional `--run-checks` requests direct execution.
-Use a trusted explicit base for the cumulative diff. A later clean commit after
-`git commit --no-verify` still contains the earlier out-of-scope change relative
-to that base. Pre-push, a Verifier, CI or a host completion hook must detect it.
-A host Stop or TaskCompleted adapter invokes `check --format json`, consumes one
-versioned report on stdout and uses the process exit code from AC09. Codes 1,
-2 and 3 block completion and carry findings. Code 0 permits completion under the
-configured gating mode. A host needing enforcement must require configured checks.
+Bind producer `commit_sha`, product `tree_sha`, execution tuple and obligation digests.
+A merge, squash or rebase with an identical applicable tree and bindings may reuse
+evidence. Identify both commits and distinguish reuse from direct observation.
+Wrong tree, environment or relevant policy invalidates affected evidence only.
+`diff` compares two saved reports offline, including verdict, commitment, scope and gaps.
+Malformed base input yields CONFIG_ERROR.
+
+`release-check` requires a named `--integrator` and one shared clean candidate. Reconcile
+all active invariants, active Plans/behaviors/WPs, dependencies, issues, findings,
+surface checks and split reviews. Each distinct obligation needs evidence. Matching
+WPs may share an observation. A fresh release reviewer must be independent of WP
+authors, implementers and passing WP reviewers. Technical eligibility grants no
+publication authority. With `--require-release-decision`, require a separate matching
+human DEC with `action = "release"`. A subset of WPs cannot establish project readiness.
+
+### AC14. Cumulative Git gates and warm-chat refresh (B08)
+
+Install, inspect and uninstall portable pre-commit/pre-push hooks without erasing
+unrelated hooks. `--run-checks` requests direct execution. Use a trusted base
+across all intervening commits. Skipping a hook with `--no-verify` cannot skip the
+cumulative pre-push, independent Verifier, host or CI check.
+Wire bounded `status --compact` at both turn entry (`UserPromptSubmit`, also
+`SessionStart`) and turn end (`Stop`/`TaskCompleted`). Refresh warm chats on each
+prompt (C25). Completion consumes the check JSON/exit-code contract, requires
+verified PASS, and blocks on 1, 2, 3 or an unconfigured observation.
 
 ### AC15. Authenticated decisions
 
-`--require-signed-decisions` verifies applicable decisions using OpenSSH
-`ssh-keygen -Y verify` and trusted `allowed_signers`. Bind the signed payload
-to the decision and the authorized actor. A missing or invalid signature,
-changed payload or untrusted signer cannot authorize the proposed operation.
-Report the verification result. Do not silently downgrade a requested signature
-check when the verifier or trust information is unavailable.
+With `--require-signed-decisions`, verify decision bytes, signer and authorized actor
+using OpenSSH `ssh-keygen -Y verify` and trusted `allowed_signers`. Reject missing
+or invalid signatures, altered payloads and untrusted signers. Unavailable verifier
+or trust data yields a non-pass without downgrading the requested trust tier.
 
-### AC16. Scoped exploration and adoption
+### AC16. Spikes, boundary changes and meaningful decisions (B14)
 
-`spike start|note|adopt|drop` manages isolated exploration and observations.
-An active or dropped Spike provides no release credit and changes no invariant.
-Adoption links the observation to an explicit formal commitment. The resulting
-WP and evidence pass through ordinary review and verification.
+`spike start|note|adopt|drop` records isolated exploration. An active or dropped
+Spike grants no release credit and waives no invariant. Adoption requires an explicit
+INV/PLAN/WP commitment and DEC, then ordinary review and verification. Changes to
+data access, auth, persistence or external contracts must fail closed at the boundary.
+For ambiguous work require human disambiguation before execution. Present at least
+two choices with genuinely distinct observable consequences (C17/C18/C20/C22).
 
-### AC17. Hotfix provenance and merge-back
+### AC17. Hotfix lifecycle and rollback (B11)
 
-`hotfix start|check` identifies the deployed tag from which the change was cut.
-Keep the fix and its evidence bound to that baseline. Verify that the accepted
-fix is present on the development line before treating merge-back as complete.
-A green test solely on the hotfix branch cannot establish merge-back.
+`hotfix start` binds exact deployment tag ancestry and `rollback_ref`. `hotfix check`
+enforces the active invariant floor except for explicit unexpired DEC exceptions.
+`hotfix verify-merge-back --merged-into BRANCH` verifies the accepted commit or patch
+is present on the development line and its current invariants hold there.
 
-### AC18. Portable action and agent contract
+### AC18. Portable action, skill and real heldout gate (B15)
 
-Ship a thin root composite `action.yml` with Python 3.9+ support. Select the
-native release archive, verify SHA-256 before extraction, relocate and run it.
-The action works on a clean host without checkout or `actions/setup-python`.
-On untrusted fork PRs report through `GITHUB_STEP_SUMMARY` with read-only access.
-Keep `skills/keelume/SKILL.md` to at most 200 lines. Describe the Maker, Verifier,
-human approval boundary and host Stop/TaskCompleted JSON and exit-code contract.
-Stage 2 ends with paired enforcement fixtures and four-host clean-room action tests.
+Ship a thin root composite `action.yml` using Python 3.9+. Verify archive SHA-256
+before extraction and run the relocated binary on each native host without project
+checkout or setup-python. Use `GITHUB_STEP_SUMMARY` with read-only access on forks.
+Keep `skills/keelume/SKILL.md` <= 200 lines and cover the roles, trust, two hook
+phases, Spike boundaries and human disambiguation in AC10, AC14 and AC16.
+Qualify the semantic corpus plus >= 3 real uncustomized multi-ecosystem test outputs
+in <= 3 Keelume CLI calls with zero bespoke glue scripts. Select from cargo-nextest
+JUnit XML, pytest JUnit XML, `go test -json -count=1` and live CrateLens JSON v2.
+Observe PASS on valid evidence, VIOLATION on an injected defect and INCOMPLETE on
+missing, skipped or cached cases. Synthetic-only or positive-only runs do not qualify.
+During Stage 2, compare advisory v2 shadow self-checks on product commits and PRs
+with authoritative private legacy judgments. Record differences and parity/stability
+evidence for the owner without giving shadow verdicts release authority.
 
-## Stage 3. Release and public introduction
+## Stage 3. Governance cutover, release and public introduction
 
 ### AC19. Owner-authorized release promotion
 
-Successful default-branch CI may propose a draft release candidate PR.
-Explicit owner approval is required for merging that PR, creating a release tag
-and publishing a GitHub Release. CI success alone grants none of these actions.
-Validate that the selected tag identifies the reviewed commit and package version.
-Rerun qualification for that tag on all four AC03 hosts. Publish the exact smoked
-archive bytes and their matching `SHA256SUMS` only after every gate passes.
-Verify the live action against the published assets, including tamper rejection.
+Switch private governance to v2 only after Stage 2 passes the four-host, heldout
+and shadow parity/stability gates and the owner reviews the evidence. Preserve
+all Stage 1-2 private legacy receipts intact and verify a clean v2 self-hosting check.
+After successful default-branch CI, automation may open a draft candidate PR.
+Require explicit owner approval to merge it, create a tag and publish a release.
+Verify the tag, version and reviewed commit. Qualify that revision on all four
+hosts, then publish exactly the smoke-tested bytes plus the matching SHA256SUMS.
+Verify the live action against real release assets, including tamper rejection.
 
-### AC20. External Quickstart and public command contract
+### AC20. External Quickstart and the twelve-command contract
 
-Retain a brief English README placeholder throughout Stages 0 through 2.
-Review the externally drafted Quickstart in Stage 3. Exercise its local and CI
-examples against the published CLI and action on a clean project.
-The full command surface below is staged. Stage 0 advertises its actual skeleton.
+Keep the brief English README placeholder through Stage 2. In Stage 3 review the
+externally drafted Quickstart and verify its examples on a clean local/CI project.
+The public command families below are staged. Stage 0 ships help, version and doctor.
 
 ```text
 keelume init [--in-repo | --governance-dir DIR]
-keelume status [--governance-dir DIR] [--as-of DATE] [--format text|json|markdown]
+keelume status [--compact] [--role maker|verifier|owner] [--governance-dir DIR]
+               [--as-of DATE] [--format text|json|markdown]
 keelume impact BASE HEAD [--governance-dir DIR] [--format text|json|markdown]
-keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--run] [--evidence SPEC]...
-              [--as-of DATE] [--governance-dir DIR] [--require-signed-decisions]
-              [--report-dir DIR] [--format text|json|markdown]
+keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run]
+              [--evidence SPEC]... [--allow-unconfigured] [--require-signed-decisions]
+              [--as-of DATE] [--governance-dir DIR] [--report-dir DIR] [--format text|json|markdown]
 keelume diff BASE.json HEAD.json [--format markdown|json]
-keelume decide amend|withdraw|exception|approve|release --target ID --by ACTOR
-               --reason TEXT [--expires DATE] [--governance-dir DIR]
-keelume review --wp ID --by ACTOR --requirement-coverage pass|fail
-               --verification-sufficiency pass|fail [--notes TEXT] [--governance-dir DIR]
+keelume decide amend|withdraw|exception|approve|rebind|release --target ID --by ACTOR
+               --reason TEXT [--expires DATE] [--rebind FROM=TO]... [--governance-dir DIR]
+keelume review (--plan ID | --wp ID) --by ACTOR --requirement-coverage pass|fail
+               --verification-sufficiency pass|fail [--finding JSON]...
+               [--notes TEXT] [--governance-dir DIR]
 keelume spike start|note|adopt|drop ID [...]
-keelume hotfix start|check ID --from-tag TAG [...]
-keelume release-check --candidate REF [--run] [--evidence SPEC]... [--require-signed-decisions]
+keelume hotfix start|check|verify-merge-back ID --from-tag TAG [--rollback-ref REF]
+               [--merged-into BRANCH] [...]
+keelume release-check --candidate REF --integrator ACTOR [--run] [--evidence SPEC]...
+                      [--require-signed-decisions] [--require-release-decision]
                       [--as-of DATE] [--governance-dir DIR] [--format text|json|markdown]
 keelume hook install|status|uninstall [--governance-dir DIR] [--run-checks]
 keelume doctor
 ```
 
-Dates are ISO calendar dates (`YYYY-MM-DD`). Reserve the twelve command names
-above. New adopters must be able to reach their first check with one invariant.
+Dates use `YYYY-MM-DD`.
+
+## Anti-regression guardrails
+
+| ID | Design restriction and acceptance consequence |
+| --- | --- |
+| G01 | Store independent records. Reject global Git chains, mutable head.json/pointer.json and append-only JSONL state ledgers. |
+| G02 | Bind evidence to product tree and execution tuple as well as commit. Test reuse through a merge/squash/rebase. |
+| G03 | Hash each requirement and verification slice independently. Whole-Plan hashing and sibling back-propagation fail the isolation fixtures. |
+| G04 | Forward Issues only by explicit responsibility rebinding. Forbid raw-ID forwarding and grouped transitive closure. |
+| G05 | Maintain one obligation/evidence/decision engine. Reject parallel ledgers, state models or duplicate verification subsystems. |
+| G06 | Decode version first, bump changed wire schemas, keep golden snapshots and reject unsupported readers/writers. Forbid scattered lazy migrations. |
+| G07 | Use deterministic pure Safe Rust with exhaustive unit, property and paired corpus tests. Exclude runtime Lean sidecars and opaque-byte VMs. |
+| G08 | Keep generic core free from domain SQL, fixture/library constants and language-specific bytecode manipulation. Extend through adapters and receipts. |
+| G09 | Keep twelve command families and fail fast within each. Exclude prepare/submit ceremonies, schema proliferation and large Python host wrappers. |
+| G10 | Apply the AC09 lattice consistently. Reject unconfigured default exit zero, invented evidence methods/counts and green release observations. |
+| G11 | Exclude unsafe, libc, POSIX-only syscalls, directory locks and F_FULLFSYNC amplification. Qualify on all four native hosts. |
+| G12 | Run nonzero core and parser unit/property tests in CI. Avoid reverse-index caches until profiling justifies one. |
+| G13 | Require paired positive/negative cases and real uncustomized multi-ecosystem qualification under the AC18 call budget. |

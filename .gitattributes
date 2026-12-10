@@ -1,0 +1,2 @@
+# The wire goldens are byte-for-byte serialization contracts on every native host.
+crates/keelume-model/tests/golden/*.json text eol=lf

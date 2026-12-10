@@ -1,7 +1,6 @@
 mod adapters;
 mod paths;
 
-use keelume_model::wire::{Finding, Report, Verdict, Version1};
 use std::{
     env,
     io::{self, Write},
@@ -39,35 +38,11 @@ fn doctor() -> Result<(), &'static str> {
     let checkout = env::current_dir().map_err(|_| "cannot locate working directory")?;
     let vcs = open_vcs(&checkout);
     vcs.probe().map_err(|_| "cannot query Git")?;
-    let report = Report {
-        schema_version: Version1,
-        policy_digest: None,
-        tree_sha: None,
-        counts: None,
-        commit_sha: None,
-        base: None,
-        head: None,
-        verdict: Verdict::Observed,
-        findings: vec![
-            Finding {
-                code: "target".into(),
-                message: format!("Target: {}", target.triple()),
-            },
-            Finding {
-                code: "executable".into(),
-                message: "Executable: located".into(),
-            },
-            Finding {
-                code: "git".into(),
-                message: "Git: available".into(),
-            },
-        ],
-    };
     let renderer = adapters::render::registry("text").ok_or("missing text renderer")?;
     output(
         &renderer
-            .render(&report)
-            .map_err(|_| "cannot render report")?,
+            .render_doctor(target.triple())
+            .map_err(|_| "cannot render diagnostics")?,
     )
 }
 

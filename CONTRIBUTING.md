@@ -16,3 +16,23 @@ python3 tools/check-english.py
 ```
 
 CI also runs CrateLens in dev and release and tests installed archives on all four native hosts. Link the affected AC and give reviewers the exact command and expected result for each new fixture.
+
+## Design rules for reviewing a change
+
+| Rule | What reviewers check |
+| --- | --- |
+| G01 | Store one governance entity per file. Keep shared mutable heads, pointers and append-only ledgers out of Git. |
+| G02 | Evidence reuse requires the product tree and execution environment tuple. Retain the producer commit for provenance. |
+| G03 | Compute requirement and verification digests per obligation. Editing a sibling or a check command must preserve unaffected reviews. |
+| G04 | Move an Issue only through an explicit decision naming the qualified source and destination. Preserve its origin and blockers. |
+| G05 | Use the shared obligation, evidence and decision engine for every host and CLI path. |
+| G06 | Read the schema version before strict field decoding. Enforce the downgrade fence and keep golden wire examples. Bump the version for incompatible changes. |
+| G07 | Implement judgments in pure safe Rust and exercise them with unit, property and paired corpus tests. Avoid runtime proof or VM sidecars. |
+| G08 | Keep domain-specific constants, SQL and language-specific bytecode out of core. Extend the adapter category or use a v1 receipt. |
+| G09 | Keep twelve top-level commands. Validate before side effects inside the command. Keep host wrappers thin. |
+| G10 | Use one verdict precedence throughout. Only explicit non-release `check --allow-unconfigured` may return `OBSERVED` with exit 0. |
+| G11 | Use safe, portable Rust APIs and regular-file locks. Reject unsafe code, libc, POSIX-only assumptions, directory locking and redundant durability loops. |
+| G12 | Run real unit tests in the core and parsers. Add an index or cache only when measurements justify it. |
+| G13 | Provide positive and negative cases. Stage 2 must consume at least three real unmodified evidence sources in at most three Keelume calls with zero custom conversion scripts. |
+
+The acceptance criteria and corpus define the expected result for each rule. CrateLens checks code boundaries and CI runs the executable cases for the current stage. Describe any rule whose behavioral evidence is due in a later stage.

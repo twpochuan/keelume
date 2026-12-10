@@ -35,6 +35,8 @@ def verify(executable):
                 raise AssertionError("The CLI returned an unexpected exit code or empty output")
             if any(token.casefold() in output.casefold() for token in forbidden):
                 raise AssertionError("Private input reached a Stage 0 output channel")
+            if args == ["doctor"] and any(v in output.splitlines() for v in ("OBSERVED", "PASS")):
+                raise AssertionError("A platform diagnostic emitted a governance verdict")
 
         run({0}, ["--help"], env)
         run({0}, ["--version"], env)
