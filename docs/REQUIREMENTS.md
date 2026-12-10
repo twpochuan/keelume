@@ -120,7 +120,7 @@ One invariant suffices to start. Use one file per entity with the following resp
 | `work/WP-*.toml` | Revision, Plan, owners, dependencies, in/out scope, allowed paths, behaviors, surfaces, acceptance criteria, risk and authors. |
 | `issues/ISS-*.toml` | Revision, original and current responsibility, user origin, disposition, rationale and revisit conditions. |
 | `decisions/DEC-*.toml` | Immutable actor, action, target revision and digest, reason, expiry or responsibility mapping where applicable. |
-| `reviews/REV-*.toml` | Plan/WP target and revision, independent reviewer, two conclusions with their digests, findings and carried notes. |
+| `reviews/REV-<TARGET>-<SEAT>.toml` | One record per Plan or WP and named seat. Bind actor, target revision, two conclusions and their obligation digests, findings and carried notes. |
 | `spikes/SPK-*.toml` | Isolated observations, active/adopted/dropped state and adoption reference. |
 | `evidence/EV-*.json` | Immutable normalized receipt binding producer, obligations, policy, commit, product tree, execution tuple, source digests and results. |
 
@@ -159,7 +159,9 @@ Check protected paths before allowed paths. Concurrent WPs may declare overlappi
 ceilings. Flag actual file collisions during multi-WP and release checks.
 Validate the objective `risk_tags` floor against touched paths and invariant classes
 (authority, security_integrity, false_green, migration, packaging, runtime).
-Self-declared low risk cannot waive the required independent review.
+The project configuration maps objective `risk_tags` to a floor of 1, 2 or 4
+independent review seats for a Plan or WP. Enforce the configured floor and seat
+focuses for that target. A Maker cannot lower the floor by omitting an applicable tag.
 
 ### AC06. Persistent per-surface invariants, decisions and exceptions (B02)
 
@@ -209,12 +211,23 @@ in the Plan 35->38 regression. Frozen-baseline changes remain subject to AC10.
 
 ### AC08. Review independence, findings and human gates (B04, B09)
 
-A Plan/WP review binds its revision and separate `requirement_coverage` and
-`verification_sufficiency` decisions. Require `Maker != Verifier` against recorded
-authors/implementers. Matching actors yield VIOLATION. Unknown identities block credit.
+For each Plan or WP, `review --seat SEAT --by ACTOR` records that seat's judgment
+in its own file. For example, independent architecture and verification reviewers
+of WP-001 write `REV-WP-001-arch.toml` and `REV-WP-001-verification.toml`.
+Concurrent writes to different seats preserve both records. Give each seat a
+separate, focused review context for its assigned lens, such as correctness,
+adversarial behavior, verification or architecture. Count distinct actors in
+distinct required seats. One actor submitting under two seats earns no extra credit.
+Require `Maker != Verifier` against recorded authors/implementers. Self-review
+yields VIOLATION. Unknown identities, missing seats or stale conclusions block credit.
+
+Each seat records its own `requirement_coverage` and `verification_sufficiency`
+conclusions against the target revision and each reviewed obligation's lineage
+and digests. Determine carry-forward per seat, obligation and conclusion using AC07.
+A new pass in one seat cannot renew a stale judgment or clear a blocker in another.
 Embed `[[findings]]` with id, severity (blocking/major/minor), obligation, status
 (open/resolved/invalidated) and resolution reference. Carry open findings through
-renames, removals and supersession. Closing a blocker needs a verified fix and
+renames, removals and supersession, retaining the originating seat. Closing a blocker needs a verified fix and
 independent re-review or explicit human invalidation. Green tests alone cannot close it.
 
 An Issue's `origin_ref` and `user_origin` are immutable. Advance `current_binding`
@@ -254,6 +267,10 @@ levels. Keep sibling obligations isolated, typed `missing[]` gaps and all confir
 breaches. A CONFLICT retains both opposing witness chains and their exact `overlap`.
 Set `evidence_method` to `none`, `direct` or `reused` from the actual evidence.
 Use `null` and a reason for unmeasured values. Use zero only for measured zero.
+Stage 1 aligns the unreleased v1 model and golden receipt/report examples to carry
+`assertions: Option<u64>` in test results and an explicit reason identifying each
+unmeasured metric. Preserve the difference between missing and measured-zero
+assertions through decoding, rendering and round trips.
 
 | Exit | Verdict | Examples |
 | --- | --- | --- |
@@ -298,13 +315,16 @@ applicable verdict on invalid preflight without running any command.
 Execute the configured argument vector directly. Bind results to the pre/post product
 `tree_sha` and `(check_id, command_digest, os, arch, tool_version)`. Recheck the
 tree and policy bindings before sealing. Mid-run tree changes yield INCOMPLETE.
-Capture real output with two concurrent bounded readers, one per stream, a byte cap
-and a wall-clock deadline. Timeout, cancellation, signal interruption, truncated
+Capture real output with two concurrent bounded readers. Default to a 300s
+wall-clock timeout and cap stdout and stderr separately at 4 MiB each.
+Allow per-check overrides in `keelume.toml`. Reject a timeout above the 3600s
+hard cap in preflight. Timeout, cancellation, signal interruption, truncated
 output or incomplete capture yields INCOMPLETE. No stale output can replace this run.
 
 The built-in safe-Rust runner supports foreground commands only. Background or
 detached descendants are prohibited. On abort it kills and reaps its direct child
-using safe standard process APIs and enforces a bounded cleanup deadline. Its
+using safe standard process APIs. Default to one 5s post-abort budget for both
+direct-child reaping and pipe draining, with a per-check override in `keelume.toml`. Its
 authority does not extend to arbitrary process trees. If inherited pipes remain
 open, a descendant's state is uncertain, or reaping cannot be confirmed in time,
 return INCOMPLETE within the bound, with a safe diagnostic and no sealed receipt.
@@ -343,9 +363,11 @@ Malformed base input yields CONFIG_ERROR.
 
 `release-check` requires a named `--integrator` and one shared clean candidate. Reconcile
 all active invariants, active Plans/behaviors/WPs, dependencies, issues, findings,
-surface checks and split reviews. Each distinct obligation needs evidence. Matching
-WPs may share an observation. A fresh release reviewer must be independent of WP
-authors, implementers and passing WP reviewers. Technical eligibility grants no
+surface checks and each target's configured review floor. Require current passing
+conclusions from every required independent seat and reconcile their open findings.
+Each distinct obligation needs evidence. Matching WPs may share an observation.
+A fresh release reviewer must be independent of WP authors, implementers and
+reviewers who issued passing WP judgments in any seat. Technical eligibility grants no
 publication authority. With `--require-release-decision`, require a separate matching
 human DEC with `action = "release"`. A subset of WPs cannot establish project readiness.
 
@@ -395,16 +417,20 @@ in <= 3 Keelume CLI calls with zero bespoke glue scripts. Select from cargo-next
 JUnit XML, pytest JUnit XML, `go test -json -count=1` and live CrateLens JSON v2.
 Observe PASS on valid evidence, VIOLATION on an injected defect and INCOMPLETE on
 missing, skipped or cached cases. Synthetic-only or positive-only runs do not qualify.
-During Stage 2, compare advisory v2 shadow self-checks on product commits and PRs
-with authoritative private legacy judgments. Record differences and parity/stability
-evidence for the owner without giving shadow verdicts release authority.
+During Stage 2, compare advisory v2 shadow self-checks against authoritative legacy
+judgments. Sample at least the final five consecutive Stage 2 product commits/PRs,
+including a negative-control branch with an injected breach or missing required
+check and a merge/squash case that reuses candidate evidence. Require 100% agreement
+on PASS versus block, zero missed blocking breaches or gaps, zero panics and zero
+privacy-canary leaks. Record private results for owner approval alongside four-host
+packaging and real uncustomized multi-ecosystem heldout qualification.
 
 ## Stage 3. Governance cutover, release and public introduction
 
 ### AC19. Owner-authorized release promotion
 
 Switch private governance to v2 only after Stage 2 passes the four-host, heldout
-and shadow parity/stability gates and the owner reviews the evidence. Preserve
+and AC18 shadow parity/stability gates and the owner explicitly approves cutover. Preserve
 all Stage 1-2 private legacy receipts intact and verify a clean v2 self-hosting check.
 After successful default-branch CI, automation may open a draft candidate PR.
 Require explicit owner approval to merge it, create a tag and publish a release.
@@ -429,7 +455,7 @@ keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run
 keelume diff BASE.json HEAD.json [--format markdown|json]
 keelume decide amend|withdraw|exception|approve|rebind|release --target ID --by ACTOR
                --reason TEXT [--expires DATE] [--rebind FROM=TO]... [--governance-dir DIR]
-keelume review (--plan ID | --wp ID) --by ACTOR --requirement-coverage pass|fail
+keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
                --verification-sufficiency pass|fail [--finding JSON]...
                [--notes TEXT] [--governance-dir DIR]
 keelume spike start|note|adopt|drop ID [...]
