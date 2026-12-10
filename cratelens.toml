@@ -1,0 +1,121 @@
+version = 1
+
+[scenarios.dev]
+profile = "dev"
+
+[scenarios.release]
+profile = "release"
+
+[[rules.gateway]]
+id = "no-unsafe"
+targets = ["@unsafe", "@ffi"]
+only_from = []
+reason = "Keep product sources free of unsafe code and foreign interfaces."
+
+[[rules.gateway]]
+id = "offline-runtime"
+targets = ["std::net::**", "std::os::unix::net::**", "std::os::linux::net::**", "std::os::windows::net::**"]
+only_from = []
+reason = "Keep Keelume offline on every supported host."
+
+[[rules.forbid]]
+id = "pure-model"
+from = "keelume_model::**"
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**"]
+reason = "Represent governance data without observing host state."
+
+[[rules.forbid]]
+id = "pure-core"
+from = "keelume_core::**"
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**"]
+reason = "Evaluate facts supplied by the caller."
+
+[[rules.forbid]]
+id = "pure-renderers"
+from = "keelume_cli::adapters::render::**"
+to = [
+    "std::fs::**", "std::process::**", "std::env::**", "std::time::**",
+    "std::net::**", "std::io::**", "std::thread::**",
+    "std::path::Path::metadata", "std::path::Path::symlink_metadata",
+    "std::path::Path::read_dir", "std::path::Path::read_link",
+    "std::path::Path::exists", "std::path::Path::try_exists", "std::path::Path::is_file",
+    "std::path::Path::is_dir", "std::path::Path::is_symlink",
+]
+reason = "Render supplied data in memory. The composition root writes the output."
+
+[[rules.layers]]
+id = "crate-direction"
+scope = "crate"
+layers = [["keelume_model"], ["keelume_core"], ["keelume_cli"]]
+reason = "Only the CLI performs I/O. The core consumes the model."
+
+[[rules.acyclic]]
+id = "module-cycles"
+scope = "module"
+reason = "Keep module dependencies acyclic."
+
+[[rules.gateway]]
+id = "portable-paths"
+targets = ["std::path::Path::components", "std::path::Path::canonicalize", "std::fs::canonicalize"]
+only_from = ["keelume_cli::paths"]
+reason = "Resolve native paths inside the path adapter."
+
+[[rules.gateway]]
+id = "process-commands"
+targets = ["std::process::Command::**"]
+only_from = ["keelume_cli::adapters::vcs::git"]
+reason = "Only the Git adapter starts child processes in Stage 0."
+
+[manifest]
+forbid_patches = true
+forbid_build_scripts = ["keelume-model", "keelume-core", "keelume-cli"]
+
+[limits]
+include = ["crates/**/*.rs"]
+warn_file_lines = 450
+
+[[limits.files]]
+path = "crates/keelume-cli/src/main.rs"
+max_lines = 150
+severity = "error"
+
+[modules.keelume_model.allow_internal]
+"" = []
+"wire" = []
+"wire::tests" = ["wire"]
+[modules.keelume_model.allow_external]
+"" = []
+"wire" = []
+"wire::tests" = []
+
+[modules.keelume_core.allow_internal]
+"" = []
+"ports" = []
+"tests" = [""]
+[modules.keelume_core.allow_external]
+"" = ["keelume_model"]
+"ports" = ["keelume_model::wire"]
+"tests" = ["keelume_model"]
+
+[modules.keelume_cli.allow_internal]
+"" = ["adapters::render", "adapters::vcs", "paths"]
+"adapters" = []
+"adapters::render" = ["adapters::render::text"]
+"adapters::render::text" = ["adapters"]
+"adapters::vcs" = ["adapters::vcs::git"]
+"adapters::vcs::git" = ["adapters"]
+"paths" = []
+[modules.keelume_cli.allow_external]
+"" = ["keelume_core", "keelume_core::ports", "keelume_model", "keelume_model::wire"]
+"adapters" = []
+"adapters::render" = ["keelume_core::ports"]
+"adapters::render::text" = ["keelume_core::ports", "keelume_model::wire"]
+"adapters::vcs" = ["keelume_core::ports"]
+"adapters::vcs::git" = ["keelume_core::ports"]
+"paths" = []
+
+# Cargo compiles the public binary as a distinct crate from the CLI library.
+[modules.keelume.allow_internal]
+"" = []
+[modules.keelume.allow_external]
+"" = ["keelume_cli"]

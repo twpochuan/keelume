@@ -1,0 +1,12 @@
+.keelume/
+.keelume-local*
+.cpb/
+.codegraph/
+/target/
+/dist/
+__pycache__/
+*.pyc
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini

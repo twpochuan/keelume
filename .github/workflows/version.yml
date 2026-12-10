@@ -1,0 +1,44 @@
+name: Version candidate
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  draft:
+    name: Propose a draft version PR
+    # Opt in with a repository variable such as KEELUME_CANDIDATE_VERSION=2.0.0.
+    # GitHub Actions must also be permitted to create pull requests in this repository.
+    if: >-
+      vars.KEELUME_CANDIDATE_VERSION != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
+    runs-on: ubuntu-22.04
+    concurrency:
+      group: version-candidate
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Propose the version for owner review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+          CANDIDATE_VERSION: ${{ vars.KEELUME_CANDIDATE_VERSION }}
+        run: python tools/promote-release.py

@@ -1,0 +1,80 @@
+name: Publish release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Verify owner approval for this tag
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # The owner approves publication by pushing a new annotated tag whose
+      # subject is exactly "Publish Keelume vX.Y.Z" for the workspace version.
+      - name: Check the owner, approval, version and main history
+        env:
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG_OBJECT: ${{ github.event.after }}
+          NEW_TAG: ${{ github.event.created && !github.event.deleted && !github.event.forced }}
+        run: python tools/release-guard.py
+
+  qualify:
+    name: Qualify tagged distribution
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish the four qualified archives
+    needs: qualify
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.qualify.outputs.bundle-id }}
+          path: qualified
+          merge-multiple: true
+      - name: Confirm that the approved remote tag still selects this checkout
+        env:
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG_OBJECT: ${{ github.event.after }}
+          NEW_TAG: ${{ github.event.created && !github.event.deleted && !github.event.forced }}
+        run: python tools/release-guard.py
+      - name: Publish the same immutable bundle used by the smoke jobs
+        working-directory: qualified/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --strict --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes \
+            *.tar.gz *.zip SHA256SUMS

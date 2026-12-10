@@ -1,0 +1,18 @@
+[package]
+name = "keelume-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "keelume"
+path = "src/main.rs"
+
+[dependencies]
+keelume-core = { path = "../keelume-core" }
+keelume-model = { path = "../keelume-model" }
+
+[lints]
+workspace = true

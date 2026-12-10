@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      bundle-id:
+        description: Immutable distribution tested by all four smoke jobs.
+        value: ${{ jobs.distribution.outputs.bundle-id }}
+
+permissions:
+  contents: read
+
+jobs:
+  english:
+    name: English-only
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python tools/check-english.py
+      - run: python -B -m unittest discover -s tests -p test_english.py
+      - name: Check locked dependencies and product languages
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess
+          import tomllib
+          packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
+          forbidden = {"libc", "libsqlite3-sys"}
+          if any(package["name"] in forbidden for package in packages):
+              raise SystemExit("The workspace contains a forbidden locked dependency")
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          if any(Path(name).suffix.lower() in {".js", ".mjs", ".cjs", ".jsx"} for name in tracked):
+              raise SystemExit("JavaScript sources are outside the product stack")
+
+  native:
+    name: Build and check / ${{ matrix.host }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: &native-matrix
+        include:
+          - runner: ubuntu-22.04
+            host: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            host: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            host: aarch64-apple-darwin
+          - runner: windows-2022
+            host: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Enforce architecture for dev and release
+        uses: twpochuan/cratelens@v0.1.0
+        with:
+          release: v0.1.0
+          toolchain: 1.97.1
+          strict-waivers: 'true'
+          scenario: |
+            dev
+            release
+      - name: Build and package the native release binary
+        run: python tools/distribution.py build ${{ matrix.host }} target/distribution
+      - name: Check offline CLI diagnostics with private canaries
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.host }}
+        run: |
+          binary=keelume
+          if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
+          python tests/test_cli_privacy.py "target/$NATIVE_TARGET/release/$binary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.host }}
+          path: target/distribution/
+          if-no-files-found: error
+          overwrite: true
+
+  distribution:
+    name: Assemble SHA256SUMS
+    needs: native
+    runs-on: ubuntu-22.04
+    outputs:
+      bundle-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-*
+          path: candidates
+          merge-multiple: true
+      - id: version
+        run: echo "version=$(python tools/distribution.py version)" >> "$GITHUB_OUTPUT"
+      - run: python tools/distribution.py assemble candidates dist
+      - id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualified-distribution
+          path: |
+            dist/
+            tools/distribution.py
+          if-no-files-found: error
+          overwrite: true
+
+  smoke:
+    name: Archive smoke / ${{ matrix.host }}
+    needs: distribution
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: *native-matrix
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.distribution.outputs.bundle-id }}
+          merge-multiple: true
+      - name: Qualify the checksum, relocated binary and doctor outside the checkout
+        env:
+          EXPECTED_VERSION: ${{ needs.distribution.outputs.version }}
+          EXPECTED_HOST: ${{ matrix.host }}
+        shell: bash
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" tools/distribution.py smoke "$EXPECTED_HOST" "$EXPECTED_VERSION" dist
