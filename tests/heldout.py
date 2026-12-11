@@ -88,7 +88,6 @@ def compose(work):
     """One repository with every project's pinned tree, unchanged, the root as `.keelume/` and a
     side branch `h3` whose one more commit adds the H-3 invariant. Returns the commits and the
     product tree, which is the expected `tree_sha` of a clean checkout of either."""
-    work.mkdir(parents=True)
     git(work, "init", "-q", "-b", "heldout")
     for prefix, url, _, commit, tree in PROJECTS:
         git(work, "fetch", "-q", "--depth=1", "--no-tags", url, commit)
@@ -168,6 +167,7 @@ def preconditions(work, outputs):
 def produce(top):
     check_fixture(FIXTURE)
     work = top / "work"
+    work.mkdir(parents=True)
     for name in CONFIGS:  # the root names each as ../<name>
         shutil.copyfile(FIXTURE / name, top / name)
     composed = compose(work)
