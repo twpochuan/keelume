@@ -1,0 +1,22 @@
+# The governance root of the Keelume repository itself. tests/test_dogfood.py copies it into
+# a fresh checkout as `.keelume/` and runs the compiled binary on it.
+schema_version = 1
+id = "keelume"
+min_keelume_version = "2.0.0-dev.0"
+
+[review_seats]
+default = ["maintainer"]
+architecture = ["maintainer", "architect"]
+
+# The Rust tests, through the JUnit report of cargo-nextest's `ci` profile.
+[checks.tests]
+command = ["cargo", "nextest", "run", "--workspace", "--locked", "--profile", "ci"]
+format = "junit"
+output = "target/nextest/ci/junit.xml"
+timeout_seconds = 1800
+
+# The architecture policy in `cratelens.toml`. CrateLens prints its report on stdout.
+[checks.architecture]
+command = ["cratelens", "check", "--strict-waivers", "--format", "json"]
+format = "cratelens-v2"
+timeout_seconds = 900

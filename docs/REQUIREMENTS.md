@@ -65,17 +65,17 @@ evidence/EV-NNNN.json  id check_id check_digest commit_sha tree_sha execution_en
   `policy_digest`, `counts` (measured `passed`, `failed`, `skipped`, or `null`), `tree_sha`, `as_of`, `verdict`,
   `obligations` (`<INV or REQ>/<surface>`, with `verdict`, `evidence_method`, `evidence`, `missing` `{code, id}` gaps,
   CONFLICT `witnesses`, `overlap`), `findings` (`{verdict, code, subject}`) and `notices` (`{code, subject}`).
-- STORE-01 (Slice 1) Readers exit 3, naming the file, on a file over 4 MiB, `schema_version` not 1
-  (`unsupported_schema_version`, before other faults), malformed TOML or JSON, an unknown, missing, duplicate or
-  mistyped field, an `id` unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a
-  duplicate ID, a dangling reference (bar decision targets), an INV or requirement without a surface, an empty check
-  list, or a `min_keelume_version` above the binary's (SemVer order).
+- STORE-01 (Slice 1) Readers exit 3, naming the file, on a file over 4 MiB, malformed TOML or JSON, `schema_version` not
+  1 (`unsupported_schema_version`, before later faults), an unknown, missing, duplicate or mistyped field, an `id`
+  unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a duplicate ID, a dangling
+  reference (bar decision targets), an INV or requirement without a surface, an empty `command`, `default` seat list or
+  check list, or a `min_keelume_version` above the binary's (SemVer order).
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative, free
   of empty, `.`, `..`, `.git` and `.keelume` components (ASCII case-insensitive after NFC) and of symbolic links out of
   the work tree, else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
 - STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records.
-- STORE-04 (Slice 1) Writers lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and replace files atomically;
+- STORE-04 (Slice 2) Writers lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and replace files atomically;
   concurrent writes all persist. `DEC-NNNN` and `EV-NNNN` take the next free number from `0001`, never rewritten.
 - STORE-05 (Slice 1) An INV's `revision` never falls from the root's base to head side and rises with any change but to
   check lists or `[[exceptions]]`, else VIOLATION `revision_not_raised`.
@@ -89,10 +89,11 @@ evidence/EV-NNNN.json  id check_id check_digest commit_sha tree_sha execution_en
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at
   both refs. A bad ref exits 3; assume-unchanged, skip-worktree or unmerged entries are INCOMPLETE `hidden_index_entry`.
-- CHECK-02 (Slice 1) Unconfigured (no root named, no `.keelume/`), `check` exits 3, or 0 with verdict `OBSERVED` and
-  `policy_digest` `null` under `--allow-unconfigured`, inert with a root. Without an active INV: INCOMPLETE
-  `no_active_commitments`. Each active INV surface is an obligation `<INV>/<surface>`: PASS when all entries are
-  credited (EVID-02), else INCOMPLETE with a `missing` gap per other entry (`no_evidence` for a check without input).
+- CHECK-02 (Slice 1) Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
+  `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured`, inert with a root; `.keelume/` on the base side
+  alone exits 3. Without an active INV: INCOMPLETE `no_active_commitments`. Each active INV surface is an obligation
+  `<INV>/<surface>`: PASS when all entries are credited (EVID-02), else INCOMPLETE with a `missing` gap per other entry
+  (`no_evidence` for a check without input).
 - CHECK-03 (Slice 1) An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
   `scope` and dates (else VIOLATION `unauthorized_exception`); decisions are live unless a `withdraw` targets them. At
   `as_of` it is `upcoming` or `expired` (notices) or `active` (`valid_from` to `expires_on` inclusive). An active,

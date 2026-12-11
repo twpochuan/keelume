@@ -1,5 +1,8 @@
 //! Canonical Keelume data shared by the core and the CLI. This crate performs no I/O.
 
+pub mod records;
+pub mod report;
+
 /// A platform that has a native Keelume release archive.
 pub enum NativeTarget {
     MacArm64,

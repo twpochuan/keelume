@@ -21,6 +21,10 @@ class EnglishPolicyTest(unittest.TestCase):
         self.git("config", "user.name", "Policy Test")
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "commit.gpgsign", "false")
+        # A commit would start background maintenance, which may still hold files when the
+        # temporary directory is deleted.
+        self.git("config", "maintenance.auto", "false")
+        self.git("config", "gc.auto", "0")
         self.source = self.repo / "example.txt"
         self.source.write_text("Plain English.\n", encoding="utf-8")
         self.git("add", "--", self.source.name)

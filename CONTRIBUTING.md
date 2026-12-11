@@ -17,9 +17,12 @@ python3 tools/check-budgets.py
 python3 -B -m unittest discover -s tests
 cargo build --release --locked
 python3 tests/test_cli_privacy.py target/release/keelume
+python3 tests/test_dogfood.py target/release/keelume
 ```
 
-CI runs them too: the English and budget checks once on Linux, the rest on each of the four native hosts. It packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.0 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
+On Windows, run the Python commands with `python` instead of `python3`, and give the privacy and dogfood scripts `target/release/keelume.exe`.
+
+CI runs them too. The English job runs the English and budget checks and the Python unit tests once on Linux, and each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.1 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
 
 ```sh
 cratelens check --strict-waivers --scenario dev --scenario release
@@ -31,17 +34,17 @@ These six rules keep the product small. CI checks the mechanical parts of the fi
 
 | Guardrail | What it requires |
 | --- | --- |
-| Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports most unreachable items as errors. It counts tests and implementations of traits from other crates, derives included, as uses, and it does not check fields or enum variants, so review rejects what only those keep alive. A unit test does not justify keeping an item that no command uses. The rule relies on `publish = false` in every package. |
+| Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports unreachable items as errors. It sets `include_tests = false`, so a test keeps nothing alive, and an implementation of a trait from another crate, derives included, counts only when its type is reachable. It does not check fields or enum variants, so review covers those. The rule relies on `publish = false` in every package. |
 | Budgets | `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap or extend the list. |
 | Black-box specifications | `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Every requirement can be tested by running the compiled binary. Leave out domain stories and Rust signatures. |
 | Vertical slices | A pull request delivers working commands with end-to-end tests against the compiled binary and focused unit tests. A library-only pull request is out of scope. |
-| Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the hand-written fixture in `tests/fixtures/dogfood/`. Each TOML file there stays within 35 lines and no check list appears twice. |
+| Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the hand-written fixture in `tests/fixtures/dogfood/`, Keelume's own governance root, with `tests/test_dogfood.py`. Each TOML file there stays within 35 lines and no check list appears twice. The script checks both rules, runs `status` and `check` on a fresh checkout and pins the `policy_digest`, so every host must agree on it; a change to a fixture record updates that constant too. |
 | Owner review | One pull request per milestone. Report the production and test code line counts, file count, green four-host CI run and live command output, then wait for approval. |
 
 | Milestone | Production code lines | Production files |
 | --- | --- | --- |
 | Reset | 450 | 12 |
-| Slice 1 | 1,350 | 18 |
+| Slice 1 | 1,500 | 18 |
 | Slice 2 | 2,600 | 30 |
 | Slice 3 | 3,900 | 42 |
 | Slice 4, complete v2.0 | 5,250 | 55 |
@@ -56,7 +59,7 @@ Direct dependencies are limited to `ALLOWED_DEPENDENCIES` in the budget guard. T
 
 ## Architecture
 
-The workspace has three crates. `keelume-model` holds canonical data. `keelume-core` judges facts that its caller supplies. Neither touches files, processes, the environment, the clock or the network. `keelume-cli` owns all I/O, parses arguments and composes the adapters. The core declares each port as a trait in `keelume_core::ports`, and the CLI implements it in a module of the matching category under `keelume_cli::adapters`, such as `adapters::vcs::git`.
+The workspace has three crates. `keelume-model` holds canonical data. `keelume-core` judges facts that its caller supplies. Neither touches files, processes, the environment, the clock or the network. `keelume-cli` owns all I/O, parses arguments and composes the adapters. The CLI gathers facts through its adapters, grouped by category under `keelume_cli::adapters`, such as `adapters::vcs::git`, and hands them to the core as plain values. A trait in `keelume_core::ports` is for the rare judgment that must itself ask the host a question; do not add one that only wraps an adapter.
 
 Use safe Rust and the standard library on the pinned toolchain. The product excludes unsafe code, `libc`, JavaScript, SQLite, runtime Lean and any plugin runtime. It supports `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`, and it never opens a network connection.
 

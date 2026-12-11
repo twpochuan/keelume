@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 keelume-core = { path = "../keelume-core" }
 keelume-model = { path = "../keelume-model" }
+serde = "1.0.230"
+serde_json = "1.0.157"
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 
 [lints]
 workspace = true

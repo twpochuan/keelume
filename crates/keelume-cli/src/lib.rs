@@ -1,12 +1,25 @@
 //! The `keelume` command line: argument dispatch and the composition root for adapters.
 
 mod adapters;
+mod args;
 
-use adapters::{render::text, vcs::git::Git};
+use adapters::{
+    render::{report, text},
+    store::{decode, files},
+    vcs::git::{self, Git},
+};
+use args::{Command, Format};
+use keelume_core::{
+    check::{self, Facts},
+    root::{Root, civil_date},
+};
+use keelume_model::report::{Report, Verdict};
 use std::{
     env,
     io::{self, Write},
+    path::{Path, PathBuf},
     process::ExitCode,
+    time::SystemTime,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -17,32 +30,53 @@ Keelume checks project commitments, change scope and verification evidence.
 Usage: keelume <COMMAND>
 
 Commands:
+  init           Create the governance root with only keelume.toml
+                 [--in-repo | --governance-dir DIR]
+  status         List record digests, exception states and pending items of the root
+                 [--compact] [--role maker|verifier|owner] [--as-of DATE]
+                 [--format text|json|markdown] [--governance-dir DIR]
+  check          Judge a change against the active commitments of the root
+                 [--base REF] [--head REF|WORKTREE] [--allow-unconfigured] [--as-of DATE]
+                 [--format text|json|markdown] [--governance-dir DIR]
   doctor         Report the Keelume version, the native target and the Git version
 
 Options:
   -h, --help     Print help
   -V, --version  Print version";
 
-/// The exit status of `CONFIG_ERROR`: invalid arguments, an unusable host, or output that
-/// cannot be written.
+/// The `keelume.toml` that `init` writes (INIT-01).
+const INIT: &str = concat!(
+    "schema_version = 1\nid = \"project\"\nmin_keelume_version = \"",
+    env!("CARGO_PKG_VERSION"),
+    "\"\n\n[review_seats]\ndefault = [\"review\"]\n",
+);
+
+/// The exit status of `CONFIG_ERROR`: invalid arguments, an unusable host or root, or output
+/// that cannot be written.
 const CONFIG_ERROR: u8 = 3;
 
 /// Runs the command line and returns the process exit status.
 pub fn run() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
-    let result = match args.as_deref() {
-        Some(["-h" | "--help"]) => Ok(HELP.to_owned()),
-        Some(["-V" | "--version"]) => Ok(format!("keelume {VERSION}")),
-        Some(["doctor"]) => doctor(),
-        _ => Err("invalid arguments; see 'keelume --help'".to_owned()),
+    let result = match args.as_deref().and_then(args::parse) {
+        Some(Command::Help) => Ok((HELP.to_owned(), 0)),
+        Some(Command::Version) => Ok((format!("keelume {VERSION}"), 0)),
+        Some(Command::Doctor) => doctor().map(|text| (text, 0)),
+        Some(Command::Init(in_repo, governance_dir)) => init(in_repo, governance_dir),
+        Some(Command::Check(args)) => check(args),
+        Some(Command::Status(args, compact)) => status(args, compact),
+        None => Err("invalid arguments; see 'keelume --help'".to_owned()),
     };
-    let written = result.and_then(|text| {
-        writeln!(io::stdout(), "{text}").map_err(|_| "cannot write output".to_owned())
+    let written = result.and_then(|(text, code)| match writeln!(io::stdout(), "{text}") {
+        Ok(()) => Ok(code),
+        Err(_) => Err("cannot write output".to_owned()),
     });
     match written {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(message) => {
+            // One line, though a record key or file name in the reason holds a line break.
+            let message = message.replace(char::is_control, " ");
             let _ = writeln!(io::stderr(), "keelume: {message}");
             ExitCode::from(CONFIG_ERROR)
         }
@@ -60,4 +94,153 @@ fn doctor() -> Result<String, String> {
     keelume_core::doctor(env::consts::OS, env::consts::ARCH, target_env, &Git)
         .map(|host| text::doctor(VERSION, &host))
         .map_err(|error| error.to_string())
+}
+
+/// The root a command names (GEN-04): `--governance-dir`, else `KEELUME_DIR`.
+fn named(governance_dir: Option<PathBuf>) -> Option<PathBuf> {
+    governance_dir.or_else(|| env::var_os("KEELUME_DIR").map(PathBuf::from))
+}
+
+/// Checks that a named root lies outside the product work tree at `top`, in a Git work tree.
+fn locate(root: &Path, top: &Path, init: bool) -> Result<(), String> {
+    let dir = files::probe(root, init).ok_or("the named governance root does not exist")?;
+    if files::inside(root, top) {
+        return Err("the named governance root is inside the product work tree".to_owned());
+    }
+    match git::top(&dir) {
+        Ok(_) => Ok(()),
+        Err(_) => Err("the named governance root is not in a Git work tree".to_owned()),
+    }
+}
+
+fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), String> {
+    let top = git::top(Path::new("."))?;
+    let root = match named(governance_dir).filter(|_| !in_repo) {
+        Some(root) => locate(&root, &top, true).map(|()| root)?,
+        None => top.join(".keelume"),
+    };
+    match files::init(&root, INIT)? {
+        true => Ok(("Created keelume.toml".to_owned(), 0)),
+        false => Ok(("Kept the existing keelume.toml".to_owned(), 0)),
+    }
+}
+
+fn check(args: args::Check) -> Result<(String, u8), String> {
+    let (report, _) = judgment(&args)?;
+    let code = match report.verdict {
+        Verdict::Observed | Verdict::Pass => 0,
+        Verdict::Violation => 1,
+        Verdict::Incomplete | Verdict::Conflict => 2,
+    };
+    let text = match args.format {
+        Format::Json => report::json(&report),
+        Format::Text => report::text(&report, false),
+        Format::Markdown => report::text(&report, true),
+    };
+    Ok((text, code))
+}
+
+/// `status`: the judgment of `check` with its defaults, viewed whole or compact; it exits 0
+/// whatever the verdict (STATUS-01).
+fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
+    let (report, head) = judgment(&args)?;
+    let head = head.expect("a judgment that allows no unconfigured checkout has a root");
+    let view = check::status(&head, &report);
+    let text = match (compact, args.format) {
+        (true, Format::Json) => report::json(&check::compact(&view)),
+        (true, Format::Text | Format::Markdown) => report::compact(&check::compact(&view)),
+        (false, Format::Json) => report::json(&view),
+        (false, Format::Text) => report::status(&view, false),
+        (false, Format::Markdown) => report::status(&view, true),
+    };
+    Ok((text, 0))
+}
+
+/// The judgment `check` and `status` share, with the head side's root, `None` when the
+/// checkout is unconfigured (CHECK-02). Every record is decoded and validated, and the local
+/// file read, before Git builds the head tree, which writes no Git object either (GEN-02).
+fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
+    let top = git::top(Path::new("."))?;
+    let named = named(args.governance_dir.clone());
+    if let Some(root) = &named {
+        locate(root, &top, false)?;
+    }
+    let base = git::commit(&top, &args.base)?;
+    let head = args
+        .head
+        .as_ref()
+        .map(|head| git::commit(&top, head))
+        .transpose()?;
+    let (base_files, head_files) = sides(&top, named.as_deref(), &base, head.as_deref())?;
+    if head_files.is_none() && base_files.is_some() {
+        return Err("the head side has no governance root".to_owned());
+    } else if head_files.is_none() && !args.allow_unconfigured {
+        return Err("there is no governance root; run 'keelume init'".to_owned());
+    }
+    let mut roots = None;
+    if let Some(head_files) = head_files {
+        let base = decode::root(&base_files.unwrap_or_default())?;
+        let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
+        for side in base.iter().chain([&head]) {
+            side.validate(VERSION)?;
+        }
+        files::contained(&top, &head.project.path, head.outputs())?;
+        roots = Some((base, head));
+    }
+    // The local file and the index's hidden entries matter only for a `WORKTREE` head.
+    let (ignore, hidden) = match head {
+        None => (files::ignore(&top)?, git::hidden(&top)?),
+        Some(_) => (Vec::new(), Vec::new()),
+    };
+    let (tree_sha, changed) = git::tree(&top, &base, head.as_deref(), &ignore)?;
+    let facts = Facts {
+        trust_tier: match named {
+            Some(_) => "external-governance-dir",
+            None => "advisory-in-repo",
+        },
+        policy_digest: roots
+            .as_ref()
+            .map(|(_, head)| decode::digest(&head.digests())),
+        changed,
+        hidden,
+        tree_sha,
+        as_of: args.as_of.clone().unwrap_or_else(today),
+    };
+    match roots {
+        None => Ok((check::observe(facts), None)),
+        Some((base, head)) => Ok((check::judge(base.as_ref(), &head, facts), Some(head))),
+    }
+}
+
+/// The record files of the root's base and head sides, `None` for a side without a root: a
+/// checkout is unconfigured when neither side has one (CHECK-02).
+fn sides(
+    top: &Path,
+    named: Option<&Path>,
+    base: &str,
+    head: Option<&str>,
+) -> Result<(Option<git::Files>, Option<git::Files>), String> {
+    // An external root's base side is its own repository's `HEAD`, absent before its first
+    // commit, and its head side is on disk. The in-repo root is read at both commits, or on
+    // disk for `WORKTREE`.
+    let (dir, prefix, base, head) = match named {
+        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
+        None => (top, ".keelume/", Some(base.to_owned()), head),
+    };
+    let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
+    let base = base.map(|commit| at(&commit)).transpose()?.flatten();
+    let head = match head {
+        Some(commit) => at(commit)?,
+        None => {
+            let root = files::probe(&dir.join(prefix), false);
+            root.map(|root| files::records(&root)).transpose()?
+        }
+    };
+    Ok((base, head))
+}
+
+/// Today in UTC, the default `--as-of`.
+fn today() -> String {
+    let elapsed = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    civil_date(elapsed.map_or(0, |time| time.as_secs()) / 86_400)
 }

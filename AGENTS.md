@@ -12,7 +12,7 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 
 ## Guardrails
 
-1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` catches most violations, but it counts tests and trait implementations, derives included, as uses, so review rejects what only they keep alive. Do not keep code alive for a later slice.
+1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` enforces this: tests keep nothing alive, and neither does a derive or another trait implementation on an unused type. It does not check fields or enum variants, so review covers those. Do not keep code alive for a later slice.
 2. `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. Only the owner may raise a cap or extend that list, and a cap is a tripwire, not a target.
 3. `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
 4. Every pull request is a vertical slice of the command line.
@@ -22,7 +22,7 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 ## Write it plainly
 
 - Use the pinned toolchain, safe Rust and `std`. Add no unsafe code, `libc`, JavaScript, SQLite, runtime Lean or plugin runtime. Keep Keelume offline with no telemetry.
-- The model and the core stay free of I/O. Declare ports in `keelume_core::ports` and implement them by category under `keelume_cli::adapters`.
+- The model and the core stay free of I/O. The CLI gathers facts through adapters, grouped by category under `keelume_cli::adapters`, and hands them to the core as plain values. Add a trait to `keelume_core::ports` only when a judgment must itself ask the host a question.
 - Keep product-domain logic out of Keelume. It checks dates, decisions, keyed evidence, path scope, reviews and digests. Product tests verify product behavior.
 - Prefer a few lines of standard library code to a defensive framework. Do not guard against a platform quirk, hostile input or crash window unless a requirement in `docs/REQUIREMENTS.md` and a test on a real host call for it. Never add test-only hooks to production code.
 - Derive serialization plainly, validate once at the boundary, and store each fact in one place.

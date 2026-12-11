@@ -32,6 +32,7 @@ jobs:
       - name: Check size budgets, dependencies, specification caps and core vocabulary
         run: python tools/check-budgets.py
       - run: python -B -m unittest discover -s tests -p test_budgets.py
+      - run: python -B -m unittest discover -s tests -p test_dogfood.py
       - name: Check locked dependencies and product languages
         shell: python
         run: |
@@ -81,9 +82,9 @@ jobs:
               grep -E '^test result: ok\. [1-9][0-9]* passed;'
           done
       - name: Enforce architecture for dev and release
-        uses: twpochuan/cratelens@v0.1.0
+        uses: twpochuan/cratelens@v0.1.1
         with:
-          release: v0.1.0
+          release: v0.1.1
           toolchain: 1.97.1
           strict-waivers: 'true'
           scenario: |
@@ -99,6 +100,14 @@ jobs:
           binary=keelume
           if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
           python tests/test_cli_privacy.py "target/$NATIVE_TARGET/release/$binary"
+      - name: Run the release binary on the dogfood fixture
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.host }}
+        run: |
+          binary=keelume
+          if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
+          python tests/test_dogfood.py "target/$NATIVE_TARGET/release/$binary"
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ matrix.host }}
