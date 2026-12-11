@@ -29,7 +29,7 @@ jobs:
       - run: python tools/check-english.py
       - run: python -B -m unittest discover -s tests -p test_english.py
       # Branch protection requires this job by name, so it also hosts the budget guard.
-      - name: Check size budgets, specification caps and core vocabulary
+      - name: Check size budgets, dependencies, specification caps and core vocabulary
         run: python tools/check-budgets.py
       - run: python -B -m unittest discover -s tests -p test_budgets.py
       - name: Check locked dependencies and product languages

@@ -68,8 +68,8 @@ evidence/EV-NNNN.json  id check_id check_digest commit_sha tree_sha execution_en
 - STORE-01 (Slice 1) Readers exit 3, naming the file, on a file over 4 MiB, `schema_version` not 1
   (`unsupported_schema_version`, before other faults), malformed TOML or JSON, an unknown, missing, duplicate or
   mistyped field, an `id` unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a
-  duplicate ID, a dangling reference (bar decision targets), an empty check list, or a `min_keelume_version` above the
-  binary's (SemVer order).
+  duplicate ID, a dangling reference (bar decision targets), an INV or requirement without a surface, an empty check
+  list, or a `min_keelume_version` above the binary's (SemVer order).
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative, free
   of empty, `.`, `..`, `.git` and `.keelume` components (ASCII case-insensitive after NFC) and of symbolic links out of
   the work tree, else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
@@ -83,7 +83,8 @@ evidence/EV-NNNN.json  id check_id check_digest commit_sha tree_sha execution_en
   binary's version as `min_keelume_version`, `[review_seats] default = ["review"]`; exit 0, and reruns change no byte.
 - STATUS-01 (Slice 1) `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0;
   `--compact` prints `policy_digest`, `pending_count`, `blockers` (first 10 by ID), `truncated`, `next_permitted`
-  (shipped ones of `check`, plus `review` for `--role verifier`, `decide`, `release-check` for `owner`).
+  (shipped ones of `check`, plus `review` for `--role verifier`, `decide`, `release-check` for `owner`) and `next`
+  (`check`, or if shipped `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
 - CHECK-01 (Slice 1) `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at

@@ -35,11 +35,13 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P07 (GEN-03, GEN-04) C: Waived, its root committed in another Git work tree at the canary path, named by flag or
   `KEELUME_DIR` -> 0, `external-governance-dir`. N: an invalid INV-001 there, or that root outside Git -> 3.
 - P08 (STORE-01, STORE-02) C: Waived with `.keelume-local.toml` `ignore = ["tmp"]` -> 0. N: `schema_version = 2`
-  (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`,
-  `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding
-  `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
+  (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`, an empty
+  `[surface_checks]`, `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or `"out/.GIT/o.xml"` -> 3 naming the
+  file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
 - P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its
-  five keys, `next_permitted = ["check"]`. N: 11 pending surfaces give 10 `blockers`, `truncated = true`; no root -> 3.
+  six keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`,
+  `truncated = true`; no root -> 3. Slice 3 on: `DEC-0001` withdrawn gives `next = "decide"`; Planned with `EV-0001`
+  and `risk_tags = ["authority"]` gives `"review"`, without `EV-0001` `"check"`.
 - P10 (CHECK-01) C: Waived with `src/a.rs` edited unstaged -> 0, `tree_sha` not `H`'s, `.git/index` unchanged; untracked
   `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
   unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3.
@@ -63,9 +65,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   a live `withdraw` -> 0. N: no or stale `amend` -> 1 `unauthorized_change`, as for INV-002 deleted unbacked or
   `keelume.toml` edited without an `amend` of `demo`; editing `DEC-0001` -> 1 `decision_changed`.
 ## Slice 3
-- P17 (WORK-01, WORK-02) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative entry -> 2
-  `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner or a
-  `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1 `unmet_dependency`.
+- P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
+  entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
+  `REQ-01` with no surface or entry, or a `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1
+  `unmet_dependency`.
 - P18 (WORK-03, GUARD-02) Planned with `pass`, `--wp WP-001`. C: `H` editing `src/a.rs` -> 0; a second reviewed WP
   allowing `src`, also selected -> 0, notice `collision`. N: `H` adding `src-old/a.rs` -> 1 `out_of_scope`; `H` adding
   `WP-002` without a live `approve` -> 1; an untracked `src/gen.rs` under `ignore = ["src"]` alters `tree_sha`.

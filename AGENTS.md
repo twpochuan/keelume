@@ -7,13 +7,13 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 - Use English for file names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Run `python3 tools/check-english.py` before pushing.
 - Develop through ordinary GitHub pull requests, automated CI and owner review. No other governance tool, private record store or earlier Keelume release takes part in developing this repository.
 - Deliver one pull request per milestone: Reset, then Slices 1 to 4. Each one ships working commands, tested end to end against the compiled binary. Never open a library-only pull request.
-- Stop after each pull request. Report the production and test line counts, the production file count, the green four-host CI run and live command output, then wait for owner approval before starting the next milestone.
+- Stop after each pull request. Report the production and test code line counts, the production file count, the green four-host CI run and live command output, then wait for owner approval before starting the next milestone.
 - Keep `README.md` brief until the release stage. Never merge a release pull request, push a release tag or publish a release without explicit owner approval.
 
 ## Guardrails
 
 1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` catches most violations, but it counts tests and trait implementations, derives included, as uses, so review rejects what only they keep alive. Do not keep code alive for a later slice.
-2. `tools/check-budgets.py` caps production Rust lines and files for the active milestone and bans product-domain vocabulary in the core. Only the owner may raise a cap.
+2. `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. Only the owner may raise a cap or extend that list, and a cap is a tripwire, not a target.
 3. `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
 4. Every pull request is a vertical slice of the command line.
 5. From Slice 1 on, CI runs the compiled binary on a hand-written fixture whose TOML files stay within 35 lines each and never repeat a check list.
