@@ -23,6 +23,8 @@ pub(crate) struct Check {
     pub(crate) as_of: Option<String>,
     pub(crate) format: Format,
     pub(crate) governance_dir: Option<PathBuf>,
+    /// Each `--evidence CHECK=PATH` in order, `receipt` naming a receipt (EVID-01).
+    pub(crate) evidence: Vec<(String, PathBuf)>,
 }
 
 pub(crate) enum Format {
@@ -62,8 +64,26 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
                 "--format",
                 "--governance-dir",
             ];
-            let flags = flags(rest, &valued, &["--allow-unconfigured"])?;
-            judgment(&flags).map(Command::Check)
+            // `--evidence` alone may repeat, so its values are taken out first, but never one
+            // that another flag takes.
+            let (mut evidence, mut others) = (Vec::new(), Vec::new());
+            let mut rest = rest.iter().copied();
+            while let Some(arg) = rest.next() {
+                if arg == "--evidence" {
+                    let spec = rest.next().filter(|spec| !spec.starts_with('-'))?;
+                    let (check, path) = spec.split_once('=')?;
+                    (!check.is_empty() && !path.is_empty()).then_some(())?;
+                    evidence.push((check.to_owned(), PathBuf::from(path)));
+                    continue;
+                }
+                others.push(arg);
+                if valued.contains(&arg) {
+                    others.extend(rest.next());
+                }
+            }
+            let flags = flags(&others, &valued, &["--allow-unconfigured"])?;
+            let check = judgment(&flags)?;
+            Some(Command::Check(Check { evidence, ..check }))
         }
         _ => None,
     }
@@ -89,6 +109,7 @@ fn judgment(flags: &BTreeMap<&str, &str>) -> Option<Check> {
         as_of: as_of.map(String::from),
         format,
         governance_dir: flags.get("--governance-dir").map(PathBuf::from),
+        evidence: Vec::new(),
     })
 }
 

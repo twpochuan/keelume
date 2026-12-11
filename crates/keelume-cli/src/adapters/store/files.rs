@@ -1,6 +1,6 @@
-//! A governance root on disk: where it is, its records and `init`'s file, the local file, and
-//! where governance paths lead through symbolic links. This is the only module that asks the
-//! host about paths.
+//! A governance root on disk: where it is, its records and `init`'s file, the local file, the
+//! evidence inputs, and where governance paths lead through symbolic links. This is the only
+//! module that asks the host about paths.
 
 use super::decode::{self, LOCAL, MAX_BYTES, is_record};
 use keelume_core::root::{lexical, resolve};
@@ -109,6 +109,12 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The bytes of an evidence input, which may hold no more than a record (EVID-01).
+pub(crate) fn evidence(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = read(path).ok().filter(|bytes| bytes.len() <= MAX_BYTES);
+    bytes.ok_or_else(|| "an evidence input cannot be read".to_owned())
+}
+
 /// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file,
 /// as Git finds them: through the symbolic links of their directories on disk.
 pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
@@ -124,7 +130,7 @@ pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
 /// exactly, as in a commit.
 pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut paths = Vec::from_iter(child(root, "keelume.toml").map(|_| "keelume.toml".to_owned()));
-    for dir in ["invariants", "decisions"] {
+    for dir in ["invariants", "decisions", "evidence"] {
         let entries = child(root, dir).and_then(|dir| fs::read_dir(dir).ok());
         for entry in entries.into_iter().flatten().flatten() {
             if let Some(name) = entry.file_name().to_str() {

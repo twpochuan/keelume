@@ -38,6 +38,12 @@ from = "keelume_cli::adapters::render::**"
 to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Render supplied data in memory. The composition root writes the output."
 
+[[rules.forbid]]
+id = "pure-evidence-readers"
+from = "keelume_cli::adapters::evidence::formats::**"
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
+reason = "Read cases from bytes the caller supplies. The CLI reads the files."
+
 [[rules.layers]]
 id = "crate-direction"
 scope = "crate"
@@ -96,7 +102,7 @@ severity = "error"
 [modules.keelume_model.allow_internal]
 "" = []
 "records" = []
-"report" = []
+"report" = ["records"]
 "tests" = [""]
 [modules.keelume_model.allow_external]
 "" = []
@@ -106,8 +112,10 @@ severity = "error"
 
 [modules.keelume_core.allow_internal]
 "" = ["ports"]
-"check" = ["root"]
-"check::tests" = ["check", "root"]
+"check" = ["evidence", "guard", "root"]
+"check::tests" = ["check", "evidence", "root"]
+"evidence" = ["root"]
+"guard" = ["root"]
 "ports" = []
 "root" = []
 "root::tests" = ["root"]
@@ -116,6 +124,8 @@ severity = "error"
 "" = ["keelume_model"]
 "check" = ["keelume_model::records", "keelume_model::report"]
 "check::tests" = ["keelume_model::records", "keelume_model::report"]
+"evidence" = ["keelume_model::records", "keelume_model::report"]
+"guard" = ["keelume_model::records"]
 "ports" = []
 "root" = ["keelume_model::records", "unicode_normalization"]
 "root::tests" = []
@@ -123,10 +133,13 @@ severity = "error"
 
 [modules.keelume_cli.allow_internal]
 "" = [
-    "adapters::render::report", "adapters::render::text", "adapters::store::decode",
-    "adapters::store::files", "adapters::vcs::git", "args",
+    "adapters::evidence::formats", "adapters::render::report", "adapters::render::text",
+    "adapters::store::decode", "adapters::store::files", "adapters::vcs::git", "args",
 ]
 "adapters" = []
+"adapters::evidence" = []
+"adapters::evidence::formats" = []
+"adapters::evidence::formats::tests" = ["adapters::evidence::formats"]
 "adapters::render" = []
 "adapters::render::report" = []
 "adapters::render::text" = []
@@ -141,8 +154,14 @@ severity = "error"
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
 "args" = []
 [modules.keelume_cli.allow_external]
-"" = ["keelume_core", "keelume_core::check", "keelume_core::root", "keelume_model::report"]
+"" = [
+    "keelume_core", "keelume_core::check", "keelume_core::evidence", "keelume_core::root",
+    "keelume_model::records", "keelume_model::report",
+]
 "adapters" = []
+"adapters::evidence" = []
+"adapters::evidence::formats" = ["keelume_model::records"]
+"adapters::evidence::formats::tests" = ["keelume_model::records"]
 "adapters::render" = []
 "adapters::render::report" = ["keelume_model::report"]
 "adapters::render::text" = ["keelume_model"]

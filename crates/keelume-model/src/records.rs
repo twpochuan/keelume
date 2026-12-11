@@ -1,5 +1,6 @@
-//! Governance records as a root stores them. Each type decodes the TOML fields of one record
-//! kind, `schema_version` aside, and serializes back to the content that its digest covers.
+//! Governance records as a root stores them. Each type decodes the fields of one record kind,
+//! a TOML record's `schema_version` aside, and serializes back to the content that its digest
+//! covers.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -31,7 +32,7 @@ pub struct Check {
 }
 
 /// The output format of a check.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Format {
     Junit,
@@ -124,4 +125,59 @@ pub struct Local {
 pub struct Rebind {
     pub from: String,
     pub to: String,
+}
+
+/// `evidence/EV-<12 hex>.json`, a `keelume-receipt` v1: the cases one output of a check reported
+/// for a tree on a host. Unlike a TOML record it keeps its `schema_version`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    pub schema_version: u32,
+    pub id: String,
+    pub check_id: String,
+    /// The digest of the `[checks.<name>]` table the output was produced under.
+    pub check_digest: String,
+    pub tree_sha: String,
+    pub execution_env: ExecutionEnv,
+    /// The lowercase hex SHA-256 of the output's bytes.
+    pub raw_sha256: String,
+    pub commit_sha: String,
+    pub counts: Counts,
+    pub results: Vec<CaseResult>,
+}
+
+/// A host by Rust's `target_os` and `target_arch` names, such as `linux` and `x86_64`.
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionEnv {
+    pub os: String,
+    pub arch: String,
+}
+
+/// Cases by outcome: `skipped` holds every case that neither passed nor failed.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Counts {
+    pub passed: usize,
+    pub failed: usize,
+    pub skipped: usize,
+}
+
+/// One case an output reported, under the ID its format gives it (EVID-03).
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CaseResult {
+    pub id: String,
+    pub outcome: Outcome,
+}
+
+/// How a case ended. `skip` covers a skipped or cached case, `error` an errored or unfinished
+/// one; neither passes.
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Outcome {
+    Pass,
+    Fail,
+    Skip,
+    Error,
 }

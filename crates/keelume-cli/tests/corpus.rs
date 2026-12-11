@@ -1,5 +1,5 @@
-//! Slice 1 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git checkouts of
-//! the `demo` fixture under the system temp directory.
+//! Slice 1 and Slice 2 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git
+//! checkouts of the `demo` fixture under the system temp directory.
 
 use serde_json::{Value, json};
 use std::{
@@ -43,9 +43,13 @@ fn demo_files(waived: bool) -> BTreeMap<&'static str, String> {
         statement = \"Every demo request is authorized before it is served.\"\n\n\
         [surface_checks]\napi = [\"unit:demo::ok\"]\nworker = [\"unit:demo::deny\"]\n"
         .to_owned();
+    // Git ignores `out/`, so its outputs stay on disk and out of every commit.
     let mut files = BTreeMap::from([
         (".gitignore", "out/\n".to_owned()),
         ("emit.py", EMIT.to_owned()),
+        ("out/fail.xml", junit("<failure/>")),
+        ("out/pass.xml", junit("")),
+        ("out/skip.xml", junit("<skipped/>")),
         ("src/a.rs", "pub fn a() -> u32 {\n    1\n}\n".to_owned()),
         (PROJECT, project),
     ]);
@@ -60,6 +64,19 @@ fn demo_files(waived: bool) -> BTreeMap<&'static str, String> {
 const EMIT: &str = "import shutil\nimport sys\n\n\
     variant = sys.argv[1] if len(sys.argv) > 1 else \"pass\"\n\
     shutil.copy(f\"out/{variant}.xml\", \"out/unit.xml\")\n";
+
+/// A cargo-nextest JUnit report of the cases `demo::ok`, holding `ok`, and `demo::deny`.
+fn junit(ok: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <testsuites name=\"nextest-run\" tests=\"2\">\n\
+         <testsuite name=\"demo\" tests=\"2\">\n\
+         <testcase name=\"ok\" classname=\"demo\">{ok}</testcase>\n\
+         <testcase name=\"deny\" classname=\"demo\"/>\n\
+         </testsuite>\n\
+         </testsuites>\n"
+    )
+}
 
 fn exception(id: &str, decision: &str, from: &str, to: &str) -> String {
     format!(
@@ -388,6 +405,13 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
     let run = demo.check(&AS_OF);
     assert_eq!((run.code, run.stderr.as_str()), (0, ""));
     assert_eq!(run.stdout, P04_REPORT);
+    // Inputs are counted, but a waived surface cites none of them.
+    let report = demo.check(&[&AS_OF[..], &WITH_PASS].concat()).report(0);
+    assert_eq!(report["counts"]["passed"], 2);
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["evidence_method"], "none");
+        assert_eq!(obligation["evidence"], json!([]));
+    }
     for format in ["text", "markdown"] {
         let run = demo.keelume(&[
             "check",
@@ -474,10 +498,15 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
         files.insert(DEC, decision("DEC-0001", "2027-01-02", "2027-02-28"));
     };
     for (name, vary) in [("p05-dates", other_dates), ("p05-withdrawn", withdrawn)] {
-        let report = Demo::new(name, true, vary).check(&AS_OF).report(2);
+        let demo = Demo::new(name, true, vary);
+        let report = demo.check(&AS_OF).report(2);
         let found = ["unauthorized_exception EXC-001"];
         assert_eq!(codes(&report, "findings"), found, "{name}");
         assert_eq!(report["obligations"][0]["verdict"], "INCOMPLETE");
+        // With `pass`, the obligations pass and the finding sets the exit.
+        let report = demo.check(&[&AS_OF[..], &WITH_PASS].concat()).report(1);
+        assert_eq!(codes(&report, "findings"), found, "{name}");
+        assert_eq!(report["obligations"][0]["verdict"], "PASS");
     }
     for (name, from, to) in [
         ("p05-target", "target = \"INV-001\"", "target = \"INV-002\""),
@@ -801,6 +830,8 @@ fn unlink(at: &Path) {
 #[test]
 fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
     let demo = Demo::new("p08-link", true, |_| {});
+    // The link takes the place of the fixture's outputs.
+    fs::remove_dir_all(demo.dir.join("out")).expect("the outputs can be removed");
     let outside = demo.scratch.0.join("outside");
     fs::create_dir_all(&outside).expect("the scratch directory is writable");
     // A link to a directory out of the work tree, then one whose target does not exist yet.
@@ -892,6 +923,7 @@ fn p08_a_head_commit_is_judged_by_the_links_of_its_own_tree() {
 #[test]
 fn p08_an_output_or_ignore_path_through_a_link_into_git_or_the_root_is_refused() {
     let demo = Demo::new("p08-git-link", true, |_| {});
+    fs::remove_dir_all(demo.dir.join("out")).expect("the outputs can be removed");
     let local = demo.dir.join(".keelume-local.toml");
     for target in [".git", ".keelume", "src/../.git"] {
         // `output = "out/unit.xml"`.
@@ -922,25 +954,55 @@ fn rewrite(text: &str) -> String {
     lines.join("\r\n")
 }
 
-/// `DEC-0002`, a live `amend` of INV-001 at `revision`. Nothing reads its `target_digest`
-/// before GUARD-01 (Slice 2).
-fn amend(revision: u32) -> String {
+/// A decision `id` that takes `action` on `target`, binding `revision`, if any, and `digest`.
+fn ruling(id: &str, action: &str, target: &str, revision: Option<u32>, digest: &str) -> String {
+    let revision = revision.map_or(String::new(), |r| format!("target_revision = {r}\n"));
     format!(
-        "schema_version = 1\nid = \"DEC-0002\"\naction = \"amend\"\ntarget = \"INV-001\"\n\
-         target_revision = {revision}\ntarget_digest = \"{}\"\nby = \"alice\"\n\
-         reason = \"A sharper statement\"\n",
-        "0".repeat(64)
+        "schema_version = 1\nid = \"{id}\"\naction = \"{action}\"\ntarget = \"{target}\"\n\
+         {revision}target_digest = \"{digest}\"\nby = \"alice\"\nreason = \"Owner review\"\n"
     )
 }
 
+/// `DEC-0002`, an `amend` of INV-001 at `revision` binding `digest`.
+fn amend(revision: u32, digest: &str) -> String {
+    ruling("DEC-0002", "amend", "INV-001", Some(revision), digest)
+}
+
+/// The digest `status` prints for the head side's record `id`.
+fn printed(demo: &Demo, id: &str) -> String {
+    let view = status(demo, &["--format", "json"]).report(0);
+    let records = view["records"].as_array().expect("a list");
+    let record = records
+        .iter()
+        .find(|r| r["id"] == id)
+        .expect("status lists it");
+    record["digest"].as_str().expect("a digest").to_owned()
+}
+
+/// The digest a decision binds for the invariant `text` at `path` (STORE-03), found as a user
+/// finds it in Slice 2: `status` prints it for the record written without its `[[exceptions]]`,
+/// which stays so in the work tree.
+fn bound(demo: &Demo, path: &str, text: &str) -> String {
+    let (record, _) = text.split_once("\n[[exceptions]]").unwrap_or((text, ""));
+    write(&demo.dir.join(path), record);
+    let id = Path::new(path).file_stem().expect("a file name");
+    printed(demo, id.to_str().expect("an ASCII name"))
+}
+
+/// P06's `H`: INV-001 at `revision = 2` with a sharper statement.
+fn raised() -> String {
+    demo_files(true)[INV]
+        .replace("revision = 1", "revision = 2")
+        .replace(STATEMENT, SHARPER)
+}
+
+const SHARPER: &str = "statement = \"Every demo request is authorized and logged.\"";
+
 #[test]
 fn p06_a_revision_rises_with_any_change_but_to_check_lists_and_exceptions() {
-    let sharper = "statement = \"Every demo request is authorized and logged.\"";
     let demo = Demo::new("p06", true, |_| {});
-    let raised = demo_files(true)[INV]
-        .replace("revision = 1", "revision = 2")
-        .replace(STATEMENT, sharper);
-    let head = BTreeMap::from([(INV, raised), (DEC2, amend(2))]);
+    let digest = bound(&demo, INV, &raised());
+    let head = BTreeMap::from([(INV, raised()), (DEC2, amend(2, &digest))]);
     demo.scratch.commit(&demo.dir, &head, "H raises INV-001");
     let report = demo.check(&AS_OF).report(0);
     assert_eq!(report["verdict"], "PASS");
@@ -957,8 +1019,9 @@ fn p06_a_revision_rises_with_any_change_but_to_check_lists_and_exceptions() {
 
     // N: the same change with the revision kept, though a matching amend backs it.
     let demo = Demo::new("p06-n", true, |_| {});
-    let kept = demo_files(true)[INV].replace(STATEMENT, sharper);
-    let head = BTreeMap::from([(INV, kept), (DEC2, amend(1))]);
+    let kept = demo_files(true)[INV].replace(STATEMENT, SHARPER);
+    let digest = bound(&demo, INV, &kept);
+    let head = BTreeMap::from([(INV, kept), (DEC2, amend(1, &digest))]);
     demo.scratch
         .commit(&demo.dir, &head, "H keeps the revision");
     let report = demo.check(&AS_OF).report(1);
@@ -974,7 +1037,8 @@ fn record_digests_ignore_comments_key_order_layout_and_line_endings() {
     assert_eq!(after["governance_changes"], json!([]));
     assert_eq!(after["policy_digest"], before["policy_digest"]);
 
-    // A multi-line string keeps its line breaks, but not their CRLF form.
+    // A multi-line string keeps its line breaks, but not their CRLF form. No decision backs
+    // the change (GUARD-01).
     let multi_line = demo_files(true)[INV]
         .replace("revision = 1", "revision = 2")
         .replace(
@@ -982,16 +1046,17 @@ fn record_digests_ignore_comments_key_order_layout_and_line_endings() {
             "statement = \"\"\"\nEvery demo request is authorized\nbefore it is served.\"\"\"",
         );
     write(&demo.dir.join(INV), &multi_line);
-    let lf = demo.check(&AS_OF).report(0);
+    let lf = demo.check(&AS_OF).report(1);
     write(&demo.dir.join(INV), &multi_line.replace('\n', "\r\n"));
-    let crlf = demo.check(&AS_OF).report(0);
+    let crlf = demo.check(&AS_OF).report(1);
     assert_eq!(crlf["policy_digest"], lf["policy_digest"]);
 
     fs::remove_file(demo.dir.join(INV)).expect("INV-001 is on disk");
     let report = demo.check(&AS_OF).report(2);
     let deleted = json!([{"id": "INV-001", "change": "deleted"}]);
     assert_eq!(report["governance_changes"], deleted);
-    assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
+    let found = ["unauthorized_change INV-001", "no_active_commitments demo"];
+    assert_eq!(codes(&report, "findings"), found);
 }
 
 #[test]
@@ -1378,7 +1443,8 @@ fn p10_governance_names_count_only_in_their_exact_letter_case() {
     let reason = renamed(".keelume/keelume.toml", ".keelume/KEELUME.toml").config_error();
     assert_eq!(reason, "the governance root has no keelume.toml");
     let report = renamed(".keelume/invariants", ".keelume/Invariants").report(2);
-    assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
+    let found = ["unauthorized_change INV-001", "no_active_commitments demo"];
+    assert_eq!(codes(&report, "findings"), found);
     let reason = renamed(".keelume/decisions", ".keelume/Decisions").config_error();
     assert_eq!(
         reason,
@@ -1622,4 +1688,1199 @@ fn a_linked_work_tree_has_the_tree_of_the_main_one() {
     assert_eq!(report["tree_sha"], main["tree_sha"]);
     assert_eq!(report, main);
     assert_eq!(snapshot(&git_dir, index), before, "the repository is kept");
+}
+
+/// "with `pass`" in the corpus.
+const WITH_PASS: [&str; 2] = ["--evidence", "unit=out/pass.xml"];
+/// The SHA-256 of `out/pass.xml` and `out/fail.xml`, computed apart from Keelume.
+const PASS_SHA256: &str = "da2f803118ead1b802ea8210035b0e191761054c823feefc251d6f693930edef";
+const FAIL_SHA256: &str = "e606184ef9a903b2244b86295abbbf3286cb729350627595b014e97d2c3357c2";
+/// A stored receipt. Keelume reads its name without recomputing it from the content.
+const STORED: &str = ".keelume/evidence/EV-0123456789ab.json";
+
+/// A receipt of `unit` holding the cases of `out/pass.xml` in the work tree `tree`, produced at
+/// `commit` on this host.
+fn receipt(tree: &str, commit: &str) -> Value {
+    json!({
+        "schema_version": 1,
+        "id": "EV-0123456789ab",
+        "check_id": "unit",
+        // The SHA-256 of the compact JSON of `[checks.unit]`, computed apart from Keelume:
+        // {"command":["python3","emit.py"],"format":"junit","output":"out/unit.xml"}
+        "check_digest": "3d45f090e8cb4311e399b60f4d717c8346919f4c9a9fdeb604e80f78160fbb2f",
+        "tree_sha": tree,
+        "execution_env": {"os": env::consts::OS, "arch": env::consts::ARCH},
+        "raw_sha256": PASS_SHA256,
+        "commit_sha": commit,
+        "counts": {"passed": 2, "failed": 0, "skipped": 0},
+        "results": [
+            {"id": "demo::ok", "outcome": "pass"},
+            {"id": "demo::deny", "outcome": "pass"}
+        ]
+    })
+}
+
+/// The fixture's `tree_sha`, as a judgment without evidence reports it, and its `HEAD` commit.
+fn head(demo: &Demo) -> (String, String) {
+    let report = demo.check(&[]).report(2);
+    let commit = demo.scratch.git(&demo.dir, &["rev-parse", "HEAD"]);
+    (
+        report["tree_sha"].as_str().unwrap().to_owned(),
+        commit.trim().to_owned(),
+    )
+}
+
+/// Each obligation of a report as its verdict and `missing` gaps, each `code id`.
+fn gaps(report: &Value) -> Vec<(String, Vec<String>)> {
+    let obligations = report["obligations"].as_array().expect("a list");
+    let gap = |gap: &Value| format!("{} {}", gap["code"], gap["id"]).replace('"', "");
+    let judged = |obligation: &Value| {
+        let missing = obligation["missing"].as_array().expect("a list");
+        let verdict = obligation["verdict"]
+            .as_str()
+            .expect("a verdict")
+            .to_owned();
+        (verdict, missing.iter().map(gap).collect())
+    };
+    obligations.iter().map(judged).collect()
+}
+
+/// An obligation's verdict with its gaps, for comparison with `gaps`.
+fn owed(verdict: &str, missing: &[&str]) -> (String, Vec<String>) {
+    let missing = missing.iter().map(|gap| gap.to_string()).collect();
+    (verdict.to_owned(), missing)
+}
+
+#[test]
+fn p13_native_output_is_cited_by_its_digest_and_counts_once() {
+    let demo = Demo::new("p13", false, |_| {});
+    let run = demo.check(&WITH_PASS);
+    assert!(!run.stdout.contains("pass.xml"), "{run:?}");
+    let report = run.report(0);
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 2, "failed": 0, "skipped": 0})
+    );
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["verdict"], "PASS");
+        assert_eq!(obligation["evidence_method"], "direct");
+        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+    }
+    // The same file twice, and another file of equal bytes, are one input.
+    write(&demo.dir.join("out/copy.xml"), &junit(""));
+    let copy = ["--evidence", "unit=out/copy.xml"];
+    let again = demo.check(&[WITH_PASS, WITH_PASS, copy].concat()).report(0);
+    assert_eq!(again, report);
+    for format in ["text", "markdown"] {
+        let run = demo.keelume(
+            &[
+                &["check", "--base", "B", "--format", format],
+                &WITH_PASS[..],
+            ]
+            .concat(),
+        );
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""), "{format}");
+        assert!(run.stdout.contains(PASS_SHA256) && !run.stdout.contains("pass.xml"));
+    }
+}
+
+#[test]
+fn p13_a_receipt_is_reused_from_another_commit_and_direct_from_the_head_commit() {
+    let demo = Demo::new("p13-receipt", false, |_| {});
+    let (tree, commit) = head(&demo);
+    write(
+        &demo.dir.join("out/receipt.json"),
+        &receipt(&tree, &commit).to_string(),
+    );
+    let given = ["--evidence", "receipt=out/receipt.json"];
+    let method = |more: &[&str]| {
+        let report = demo.check(more).report(0);
+        assert_eq!(
+            report["counts"],
+            json!({"passed": 2, "failed": 0, "skipped": 0})
+        );
+        for obligation in report["obligations"].as_array().unwrap() {
+            assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+            assert_eq!(
+                obligation["evidence_method"],
+                report["obligations"][0]["evidence_method"]
+            );
+        }
+        report["obligations"][0]["evidence_method"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(method(&given), "direct");
+    // `H2` is another commit of `H`'s tree. A native input of equal bytes beside the receipt
+    // counts once, as direct evidence.
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "--allow-empty", "-m", "H2"]);
+    assert_eq!(method(&given), "reused");
+    assert_eq!(method(&[given, WITH_PASS].concat()), "direct");
+    assert_eq!(method(&[WITH_PASS, given].concat()), "direct");
+    // A native input of other bytes beside the reused receipt makes the evidence direct.
+    write(&demo.dir.join("out/again.xml"), &format!("{}\n", junit("")));
+    let again = ["--evidence", "unit=out/again.xml"];
+    let report = demo.check(&[given, again].concat()).report(0);
+    assert_eq!(report["counts"]["passed"], 4);
+    let api = &report["obligations"][0];
+    assert_eq!(api["evidence"].as_array().unwrap().len(), 2);
+    assert_eq!(api["evidence_method"], "direct");
+
+    // Stored on the head side, it counts too, shows as a change and stays out of the policy.
+    let (_, h2) = head(&demo);
+    let policy = demo.check(&given).report(0)["policy_digest"].clone();
+    write(&demo.dir.join(STORED), &receipt(&tree, &commit).to_string());
+    assert_eq!(method(&[]), "reused");
+    let report = demo.check(&[]).report(0);
+    let added = json!([{"id": "EV-0123456789ab", "change": "added"}]);
+    assert_eq!(report["governance_changes"], added);
+    assert_eq!(report["policy_digest"], policy);
+    let run = status(&demo, &["--format", "json"]);
+    assert!(!run.stdout.contains("EV-0123456789ab"), "{run:?}");
+    assert_eq!(run.report(0)["policy_digest"], policy);
+    // A receipt of the head commit beside it of equal bytes counts as direct.
+    let direct = receipt(&tree, &h2).to_string();
+    write(&demo.dir.join("out/receipt.json"), &direct);
+    assert_eq!(method(&given), "direct");
+    write(&demo.dir.join(STORED), &direct);
+    assert_eq!(method(&[]), "direct");
+    // A commit head's own commit is the one its receipts are direct from: `H2`, not `H3`.
+    demo.scratch.git(&demo.dir, &["add", STORED]);
+    demo.scratch.git(&demo.dir, &["commit", "-q", "-m", "H3"]);
+    assert_eq!(method(&["--head", "HEAD"]), "reused");
+    let stored = [
+        "--evidence",
+        "receipt=.keelume/evidence/EV-0123456789ab.json",
+    ];
+    let h2 = [&["--head", "HEAD~1"][..], &stored].concat();
+    assert_eq!(method(&h2), "direct");
+}
+
+#[test]
+fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_differ() {
+    // Two checks given one file each keep it as their own input.
+    let demo = Demo::new("p13-equal-bytes", false, |files| {
+        let other = "\n[checks.other]\ncommand = [\"python3\", \"emit.py\"]\nformat = \"junit\"\n";
+        files.get_mut(PROJECT).unwrap().push_str(other);
+        edit(INV, "[\"unit:demo::deny\"]", "[\"other:demo::deny\"]")(files);
+    });
+    let check = |specs: &[&str], code| {
+        let args: Vec<&str> = specs.iter().flat_map(|spec| ["--evidence", spec]).collect();
+        demo.check(&args).report(code)
+    };
+    let report = check(&["unit=out/pass.xml", "other=out/pass.xml"], 0);
+    assert_eq!(report["counts"]["passed"], 4);
+    let worker = owed("INCOMPLETE", &["no_evidence other:demo::deny"]);
+    let report = check(&["unit=out/pass.xml"], 2);
+    assert_eq!(gaps(&report), [owed("PASS", &[]), worker.clone()]);
+
+    // Receipts that claim other results for the same bytes disagree in either order, with
+    // each other and with the native output of those bytes.
+    let (tree, commit) = head(&demo);
+    let passed = receipt(&tree, &commit);
+    let mut failed = passed.clone();
+    failed["results"][0]["outcome"] = json!("fail");
+    write(&demo.dir.join("out/passed.json"), &passed.to_string());
+    write(&demo.dir.join("out/failed.json"), &failed.to_string());
+    let (passed, failed) = ("receipt=out/passed.json", "receipt=out/failed.json");
+    for specs in [
+        [passed, failed],
+        [failed, passed],
+        ["unit=out/pass.xml", failed],
+        [failed, "unit=out/pass.xml"],
+    ] {
+        let report = check(&specs, 2);
+        let conflict = owed("CONFLICT", &["contradictory_evidence unit:demo::ok"]);
+        assert_eq!(gaps(&report), [conflict, worker.clone()], "{specs:?}");
+        let api = &report["obligations"][0];
+        assert_eq!(api["witnesses"], json!([PASS_SHA256]), "{specs:?}");
+        assert_eq!(api["overlap"], json!(["unit:demo::ok"]), "{specs:?}");
+    }
+    // Equal results for equal bytes stay one input.
+    let report = check(&[passed, passed, "unit=out/pass.xml"], 2);
+    assert_eq!(report["counts"]["passed"], 2);
+}
+
+#[test]
+fn p13_an_undeclared_unreadable_or_malformed_input_is_a_configuration_error() {
+    let demo = Demo::new("p13-n", false, |_| {});
+    let error = |specs: &[&str]| {
+        let args: Vec<&str> = specs.iter().flat_map(|spec| ["--evidence", spec]).collect();
+        demo.check(&args).config_error()
+    };
+    let undeclared = "an evidence input names an undeclared check";
+    let unreadable = "an evidence input cannot be read";
+    let malformed = "an evidence input is malformed";
+    assert_eq!(error(&["nope=out/pass.xml"]), undeclared);
+    assert_eq!(
+        error(&["unit=out/pass.xml", "nope=out/missing.xml"]),
+        undeclared
+    );
+    for spec in [
+        "unit=out/missing.xml",
+        "unit=out",
+        "receipt=out/missing.json",
+    ] {
+        assert_eq!(error(&[spec]), unreadable, "{spec}");
+    }
+    assert_eq!(error(&["receipt=out/pass.xml"]), malformed);
+    // The first fault in argument order is reported.
+    assert_eq!(
+        error(&["unit=out/missing.xml", "nope=out/pass.xml"]),
+        unreadable
+    );
+
+    let (tree, commit) = head(&demo);
+    let path = demo.dir.join("out/receipt.json");
+    let given = ["--evidence", "receipt=out/receipt.json"];
+    let mut faults: Vec<fn(&mut Value)> = vec![
+        |r| r["schema_version"] = json!(2),
+        |r| r["extra"] = json!(1),
+        |r| r["results"][0]["outcome"] = json!("passed"),
+        |r| r["execution_env"]["host"] = json!("x"),
+        |r| r["counts"] = json!(null),
+        |r| r["counts"]["extra"] = json!(1),
+        |r| r["results"][0]["extra"] = json!(1),
+    ];
+    for field in ["id", "commit_sha", "results", "counts"] {
+        let remove: fn(&mut Value) = match field {
+            "id" => |r| _ = r.as_object_mut().unwrap().remove("id"),
+            "commit_sha" => |r| _ = r.as_object_mut().unwrap().remove("commit_sha"),
+            "results" => |r| _ = r.as_object_mut().unwrap().remove("results"),
+            _ => |r| _ = r.as_object_mut().unwrap().remove("counts"),
+        };
+        faults.push(remove);
+    }
+    for fault in faults {
+        let mut text = receipt(&tree, &commit);
+        fault(&mut text);
+        write(&path, &text.to_string());
+        assert_eq!(demo.check(&given).config_error(), malformed, "{text}");
+    }
+    let duplicate =
+        receipt(&tree, &commit)
+            .to_string()
+            .replacen('{', "{\"id\":\"EV-0123456789ab\",", 1);
+    write(&path, &duplicate);
+    assert_eq!(demo.check(&given).config_error(), malformed);
+
+    // A receipt of another check, check table, tree or host is silently not counted.
+    let other: [(&str, &str, Value); 6] = [
+        ("check_digest", "", json!("0".repeat(64))),
+        ("execution_env", "os", json!("none")),
+        ("execution_env", "arch", json!("none")),
+        ("tree_sha", "", json!("0".repeat(40))),
+        ("check_id", "", json!("other")),
+        ("check_id", "", json!("receipt")),
+    ];
+    for (field, inner, value) in other {
+        let mut text = receipt(&tree, &commit);
+        match inner {
+            "" => text[field] = value,
+            _ => text[field][inner] = value,
+        }
+        write(&path, &text.to_string());
+        let report = demo.check(&given).report(2);
+        let none = [
+            owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
+            owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
+        ];
+        assert_eq!(gaps(&report), none, "{field} {inner}");
+        assert_eq!(report["counts"], Value::Null);
+        assert_eq!(report["obligations"][0]["evidence_method"], "none");
+        assert_eq!(report["obligations"][0]["evidence"], json!([]));
+    }
+}
+
+#[test]
+fn an_unconfigured_checkout_declares_no_check_but_reads_a_receipt() {
+    let demo = Demo::new("evidence-unconfigured", false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+    });
+    let (tree, commit) = ("0".repeat(40), "0".repeat(40));
+    write(
+        &demo.dir.join("out/receipt.json"),
+        &receipt(&tree, &commit).to_string(),
+    );
+    let check = |spec: &str| demo.check(&["--allow-unconfigured", "--evidence", spec]);
+    let reason = check("unit=out/pass.xml").config_error();
+    assert_eq!(reason, "an evidence input names an undeclared check");
+    assert_eq!(
+        check("receipt=out/pass.xml").config_error(),
+        "an evidence input is malformed"
+    );
+    let report = check("receipt=out/receipt.json").report(0);
+    assert_eq!(
+        (&report["verdict"], &report["counts"]),
+        (&json!("OBSERVED"), &Value::Null)
+    );
+}
+
+#[test]
+fn an_evidence_input_or_a_receipt_holds_at_most_4_mib() {
+    const LIMIT: usize = 4 * 1024 * 1024;
+    let demo = Demo::new("evidence-size", false, |_| {});
+    let (tree, commit) = head(&demo);
+    // Whitespace after the content pads each file to the size.
+    let padded = |text: String, size: usize| text.clone() + &" ".repeat(size - text.len());
+    let receipt = receipt(&tree, &commit).to_string();
+    for (file, text) in [
+        ("out/big.xml", junit("")),
+        ("out/big.json", receipt.clone()),
+    ] {
+        let spec = match file {
+            "out/big.xml" => "unit=out/big.xml",
+            _ => "receipt=out/big.json",
+        };
+        write(&demo.dir.join(file), &padded(text.clone(), LIMIT));
+        assert_eq!(
+            demo.check(&["--evidence", spec]).report(0)["verdict"],
+            "PASS",
+            "{file}"
+        );
+        write(&demo.dir.join(file), &padded(text, LIMIT + 1));
+        let reason = demo.check(&["--evidence", spec]).config_error();
+        assert_eq!(reason, "an evidence input cannot be read", "{file}");
+    }
+    let stored = demo.dir.join(STORED);
+    write(&stored, &padded(receipt.clone(), LIMIT));
+    assert_eq!(demo.check(&[]).report(0)["verdict"], "PASS");
+    write(&stored, &padded(receipt, LIMIT + 1));
+    let reason = demo.check(&[]).config_error();
+    assert_eq!(
+        reason,
+        "evidence/EV-0123456789ab.json: the file is over 4 MiB"
+    );
+}
+
+#[test]
+fn a_faulty_stored_receipt_is_a_configuration_error_naming_it() {
+    let demo = Demo::new("stored-receipt", false, |_| {});
+    let (tree, commit) = head(&demo);
+    let text = receipt(&tree, &commit).to_string();
+    let name = "the id does not match the file name";
+    for (file, content, what) in [
+        (
+            "EV-0123456789ab.json",
+            "{".to_owned(),
+            "EOF while parsing an object at line 1 column 1",
+        ),
+        (
+            "EV-0123456789ab.json",
+            text.replace("\"schema_version\":1", "\"schema_version\":2"),
+            "unsupported_schema_version",
+        ),
+        (
+            "EV-0123456789ab.json",
+            text.replace("\"commit_sha\"", "\"commit\""),
+            "unknown field `commit`",
+        ),
+        ("EV-0123456789ac.json", text.clone(), name),
+        (
+            "EV-0123456789AB.json",
+            text.replace("EV-0123456789ab", "EV-0123456789AB"),
+            name,
+        ),
+        (
+            "EV-0123456789a.json",
+            text.replace("EV-0123456789ab", "EV-0123456789a"),
+            name,
+        ),
+        (
+            "ev-0123456789ab.json",
+            text.replace("EV-0123456789ab", "ev-0123456789ab"),
+            name,
+        ),
+    ] {
+        let path = demo.dir.join(".keelume/evidence").join(file);
+        write(&path, &content);
+        let reason = demo.check(&[]).config_error();
+        assert!(
+            reason.starts_with(&format!("evidence/{file}: ")),
+            "{file}: {reason}"
+        );
+        assert!(reason.contains(what), "{file}: {reason}");
+        fs::remove_file(path).unwrap();
+    }
+    // Only `*.json` files directly in `evidence/` are receipts.
+    for file in [
+        "EV-0123456789ab.json.tmp",
+        "EV-0123456789ab.toml",
+        "sub/EV-0123456789ab.json",
+    ] {
+        write(&demo.dir.join(".keelume/evidence").join(file), "{");
+    }
+    assert_eq!(demo.check(&[]).report(2)["counts"], Value::Null);
+    write(&demo.dir.join(STORED), &text);
+    assert_eq!(demo.check(&[]).report(0)["verdict"], "PASS");
+
+    // A receipt's ID is one of the root's IDs (STORE-01).
+    let renamed = edit(PROJECT, "id = \"demo\"", "id = \"EV-0123456789ab\"");
+    let demo = Demo::new("stored-receipt-id", false, renamed);
+    write(&demo.dir.join(STORED), &text);
+    let reason = demo.check(&[]).config_error();
+    let twice = "evidence/EV-0123456789ab.json: the ID EV-0123456789ab is used twice";
+    assert_eq!(reason, twice);
+}
+
+#[test]
+fn a_stored_receipt_lowers_the_pending_count_of_status() {
+    let demo = Demo::new("status-receipt", false, |_| {});
+    let compact = |demo: &Demo| status(demo, &["--compact", "--format", "json"]).report(0);
+    assert_eq!(compact(&demo)["pending_count"], 2);
+    let (tree, commit) = head(&demo);
+    write(&demo.dir.join(STORED), &receipt(&tree, &commit).to_string());
+    assert_eq!(compact(&demo)["pending_count"], 0);
+    let run = status(&demo, &["--format", "json"]);
+    assert!(!run.stdout.contains("EV-0123456789ab"), "{run:?}");
+}
+
+#[test]
+fn p14_each_entry_needs_one_passed_case_in_every_input() {
+    let twice = junit("").replace(
+        "<testcase name=\"deny\"",
+        "<testcase name=\"ok\" classname=\"demo\"/>\n<testcase name=\"deny\"",
+    );
+    let demo = Demo::new("p14", false, |files| {
+        files.insert("out/twice.xml", twice);
+        files.insert("out/error.xml", junit("<error/>"));
+        let ok = "<testcase name=\"ok\" classname=\"demo\"></testcase>\n";
+        files.insert("out/deny.xml", junit("").replace(ok, ""));
+    });
+    let check = |specs: &[&str], code| {
+        let args: Vec<&str> = specs.iter().flat_map(|spec| ["--evidence", spec]).collect();
+        demo.check(&args).report(code)
+    };
+    let worker = owed("PASS", &[]);
+    let report = check(&["unit=out/fail.xml"], 1);
+    assert_eq!(
+        gaps(&report),
+        [
+            owed("VIOLATION", &["failed_case unit:demo::ok"]),
+            worker.clone()
+        ]
+    );
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 1, "failed": 1, "skipped": 0})
+    );
+    let report = check(&["unit=out/skip.xml"], 2);
+    assert_eq!(
+        gaps(&report),
+        [
+            owed("INCOMPLETE", &["not_executed unit:demo::ok"]),
+            worker.clone()
+        ]
+    );
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 1, "failed": 0, "skipped": 1})
+    );
+    let report = check(&["unit=out/twice.xml"], 2);
+    assert_eq!(
+        gaps(&report),
+        [
+            owed("INCOMPLETE", &["ambiguous_locator unit:demo::ok"]),
+            worker.clone()
+        ]
+    );
+
+    // Inputs that disagree on a case conflict, whatever their order.
+    for specs in [
+        ["unit=out/pass.xml", "unit=out/fail.xml"],
+        ["unit=out/fail.xml", "unit=out/pass.xml"],
+    ] {
+        let report = check(&specs, 2);
+        assert_eq!(report["verdict"], "CONFLICT");
+        let api = &report["obligations"][0];
+        assert_eq!(
+            gaps(&report),
+            [
+                owed("CONFLICT", &["contradictory_evidence unit:demo::ok"]),
+                worker.clone()
+            ]
+        );
+        assert_eq!(api["witnesses"], json!([PASS_SHA256, FAIL_SHA256]));
+        assert_eq!(api["overlap"], json!(["unit:demo::ok"]));
+        assert_eq!(api["evidence"], json!([PASS_SHA256, FAIL_SHA256]));
+        assert_eq!(report["obligations"][1]["witnesses"], json!([]));
+        assert_eq!(
+            report["counts"],
+            json!({"passed": 3, "failed": 1, "skipped": 0})
+        );
+    }
+    // A case is absent only when no input reports it, and a case skipped in one input and
+    // errored in another is in one outcome class.
+    check(&["unit=out/pass.xml", "unit=out/deny.xml"], 0);
+    let report = check(&["unit=out/skip.xml", "unit=out/error.xml"], 2);
+    assert_eq!(
+        gaps(&report),
+        [
+            owed("INCOMPLETE", &["not_executed unit:demo::ok"]),
+            worker.clone()
+        ]
+    );
+    // A case reported twice in one input is ambiguous, though another input fails it.
+    let report = check(
+        &[
+            "unit=out/fail.xml",
+            "unit=out/fail.xml",
+            "unit=out/twice.xml",
+        ],
+        2,
+    );
+    assert_eq!(
+        report["obligations"][0]["missing"],
+        json!([{"code": "ambiguous_locator", "id": "unit:demo::ok"}])
+    );
+
+    // A required ID binds every obligation that names its check.
+    let required = edit(
+        PROJECT,
+        "output = \"out/unit.xml\"\n",
+        "output = \"out/unit.xml\"\nrequired_ids = [\"demo::gone\"]\n",
+    );
+    let report = Demo::new("p14-required", false, required)
+        .check(&WITH_PASS)
+        .report(2);
+    let gone = owed("INCOMPLETE", &["missing_required_id unit:demo::gone"]);
+    assert_eq!(gaps(&report), [gone.clone(), gone]);
+
+    // A bare check needs cases.
+    let bare = |files: &mut BTreeMap<&str, String>| {
+        edit(INV, "api = [\"unit:demo::ok\"]", "api = [\"unit\"]")(files);
+        let none = "<testsuites name=\"nextest-run\" tests=\"0\">\n</testsuites>\n";
+        files.insert("out/none.xml", none.to_owned());
+    };
+    let demo = Demo::new("p14-bare", false, bare);
+    let report = demo.check(&[]).report(2);
+    assert_eq!(gaps(&report)[0], owed("INCOMPLETE", &["no_evidence unit"]));
+    let report = demo.check(&["--evidence", "unit=out/none.xml"]).report(2);
+    let none = [
+        owed("INCOMPLETE", &["no_cases unit"]),
+        owed("INCOMPLETE", &["missing_required_id unit:demo::deny"]),
+    ];
+    assert_eq!(gaps(&report), none);
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 0, "failed": 0, "skipped": 0})
+    );
+    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(demo.check(&WITH_PASS).report(0)["verdict"], "PASS");
+}
+
+#[test]
+fn an_entry_names_cases_by_suffix_and_a_bare_check_judges_each_case_by_its_id() {
+    // `x::demo::ok` also ends in `::demo::ok`, and `demo::ok` is skipped beside it.
+    let shadow = junit("<skipped/>").replace(
+        "<testcase name=\"deny\"",
+        "<testcase name=\"demo::ok\" classname=\"x\"/>\n<testcase name=\"deny\"",
+    );
+    let demo = Demo::new("evid-02", false, |files| {
+        // `unit:ok` names `demo::ok`, but `unit:eny` names no case: `demo::deny` does not end
+        // in `::eny`.
+        let surfaces = "api = [\"unit:ok\", \"unit:zz\", \"unit:aa\", \"unit:eny\"]\n\
+                        shadow = [\"unit:demo::ok\", \"unit\"]\n";
+        edit(INV, "api = [\"unit:demo::ok\"]\n", surfaces)(files);
+        edit(INV, "worker = [\"unit:demo::deny\"]", "worker = [\"unit\"]")(files);
+        files.insert("out/shadow.xml", shadow);
+    });
+    let check = |specs: &[&str], code| {
+        let args: Vec<&str> = specs.iter().flat_map(|spec| ["--evidence", spec]).collect();
+        demo.check(&args).report(code)
+    };
+    // The obligation takes its worst gap's verdict, and lists its gaps worst first, then by
+    // ID. A bare check names each case by its full ID.
+    let report = check(&["unit=out/fail.xml"], 2);
+    let expected = [
+        owed(
+            "INCOMPLETE",
+            &[
+                "missing_required_id unit:aa",
+                "missing_required_id unit:eny",
+                "missing_required_id unit:zz",
+                "failed_case unit:ok",
+            ],
+        ),
+        owed("VIOLATION", &["failed_case unit:demo::ok"]),
+        owed("VIOLATION", &["failed_case unit:demo::ok"]),
+    ];
+    assert_eq!(gaps(&report), expected);
+    // Gaps of one ID and verdict are listed by code.
+    let report = check(&["unit=out/shadow.xml"], 2);
+    let expected = [
+        owed(
+            "INCOMPLETE",
+            &[
+                "missing_required_id unit:aa",
+                "missing_required_id unit:eny",
+                "ambiguous_locator unit:ok",
+                "missing_required_id unit:zz",
+            ],
+        ),
+        owed(
+            "INCOMPLETE",
+            &[
+                "ambiguous_locator unit:demo::ok",
+                "not_executed unit:demo::ok",
+            ],
+        ),
+        owed("INCOMPLETE", &["not_executed unit:demo::ok"]),
+    ];
+    assert_eq!(gaps(&report), expected);
+    // A conflict's overlap names the case by its full ID.
+    let report = check(&["unit=out/pass.xml", "unit=out/fail.xml"], 2);
+    assert_eq!(
+        report["obligations"][0]["missing"][0],
+        json!({"code": "contradictory_evidence", "id": "unit:ok"})
+    );
+    assert_eq!(
+        report["obligations"][0]["overlap"],
+        json!(["unit:demo::ok"])
+    );
+    assert_eq!(
+        gaps(&report)[2],
+        owed("CONFLICT", &["contradictory_evidence unit:demo::ok"])
+    );
+}
+
+/// `go test -json -count=1` output of the package `ex/demo` passing `TestOk`.
+const GO_PASS: &str = r#"{"Action":"start","Package":"ex/demo"}
+{"Action":"run","Package":"ex/demo","Test":"TestOk"}
+{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"=== RUN   TestOk\n"}
+{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"--- PASS: TestOk (0.00s)\n"}
+{"Action":"pass","Package":"ex/demo","Test":"TestOk","Elapsed":0}
+{"Action":"output","Package":"ex/demo","Output":"PASS\n"}
+{"Action":"output","Package":"ex/demo","Output":"ok  \tex/demo\t0.002s\n"}
+{"Action":"pass","Package":"ex/demo","Elapsed":0.002}
+"#;
+
+/// The same package failing to build, as Go 1.24 and later report it.
+const GO_BROKEN: &str = r##"
+{"ImportPath":"ex/demo [ex/demo.test]","Action":"build-output","Output":"# ex/demo\n"}
+{"ImportPath":"ex/demo [ex/demo.test]","Action":"build-fail"}
+{"Action":"start","Package":"ex/demo"}
+{"Action":"output","Package":"ex/demo","Output":"FAIL\tex/demo [build failed]\n"}
+{"Action":"fail","Package":"ex/demo","Elapsed":0,"FailedBuild":"ex/demo [ex/demo.test]"}
+"##;
+
+/// A CrateLens v2 report with its gating and verdict.
+fn lens(gating: bool, verdict: &str) -> String {
+    let report = json!({"schema_version": 2, "gating": gating, "verdict": verdict, "findings": []});
+    report.to_string()
+}
+
+/// The fixture with a `go-test` check `go` and a `cratelens-v2` check `arch`, both cited by
+/// INV-001's `build` surface, and their outputs.
+fn p15(files: &mut BTreeMap<&str, String>) {
+    let checks = "\n[checks.go]\ncommand = [\"go\", \"test\", \"-json\", \"-count=1\", \"./...\"]\n\
+        format = \"go-test\"\n\n\
+        [checks.arch]\ncommand = [\"cratelens\", \"check\", \"--format\", \"json\"]\n\
+        format = \"cratelens-v2\"\n";
+    files.get_mut(PROJECT).unwrap().push_str(checks);
+    let build = "build = [\"go:ex/demo::TestOk\", \"go:TestOk\", \"arch\"]\n";
+    edit(
+        INV,
+        "[surface_checks]\n",
+        &format!("[surface_checks]\n{build}"),
+    )(files);
+    files.insert("out/go.jsonl", GO_PASS.to_owned());
+    files.insert("out/cached.jsonl", GO_PASS.replace("0.002s", "(cached)"));
+    files.insert("out/broken.jsonl", GO_BROKEN.to_owned());
+    files.insert("out/arch.json", lens(true, "PASS"));
+    files.insert("out/observed.json", lens(false, "PASS"));
+    files.insert("out/violation.json", lens(false, "VIOLATION"));
+}
+
+#[test]
+fn p15_go_test_and_cratelens_outputs_are_read_as_cases() {
+    let demo = Demo::new("p15", false, p15);
+    let check = |go: &str, arch: &str, code| {
+        let args = [&WITH_PASS[..], &["--evidence", go, "--evidence", arch]].concat();
+        let report = demo.check(&args).report(code);
+        let build = report["obligations"][1].clone();
+        assert_eq!(build["id"], "INV-001/build");
+        (report, build)
+    };
+    let (report, build) = check("go=out/go.jsonl", "arch=out/arch.json", 0);
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 4, "failed": 0, "skipped": 0})
+    );
+    assert_eq!(build["evidence"].as_array().unwrap().len(), 2);
+    assert_eq!(build["evidence_method"], "direct");
+    // Each obligation cites the inputs of the checks it names only.
+    assert_eq!(report["obligations"][0]["evidence"], json!([PASS_SHA256]));
+
+    let (_, build) = check("go=out/cached.jsonl", "arch=out/arch.json", 2);
+    let cached = ["not_executed go:TestOk", "not_executed go:ex/demo::TestOk"];
+    assert_eq!(
+        gaps(&json!({"obligations": [build]})),
+        [owed("INCOMPLETE", &cached)]
+    );
+    let (_, build) = check("go=out/go.jsonl", "arch=out/observed.json", 2);
+    assert_eq!(
+        build["missing"],
+        json!([{"code": "not_executed", "id": "arch"}])
+    );
+    let (_, build) = check("go=out/go.jsonl", "arch=out/violation.json", 1);
+    assert_eq!(
+        build["missing"],
+        json!([{"code": "failed_case", "id": "arch"}])
+    );
+    // Two CrateLens reports that disagree overlap on the bare check.
+    let args = [
+        &WITH_PASS[..],
+        &[
+            "--evidence",
+            "go=out/go.jsonl",
+            "--evidence",
+            "arch=out/arch.json",
+            "--evidence",
+            "arch=out/violation.json",
+        ],
+    ]
+    .concat();
+    let build = demo.check(&args).report(2)["obligations"][1].clone();
+    assert_eq!(
+        build["missing"],
+        json!([{"code": "contradictory_evidence", "id": "arch"}])
+    );
+    assert_eq!(build["overlap"], json!(["arch"]));
+    // A package that failed with no failed test is one case that never passed.
+    let (_, build) = check("go=out/broken.jsonl", "arch=out/arch.json", 2);
+    let missing = [
+        "missing_required_id go:TestOk",
+        "missing_required_id go:ex/demo::TestOk",
+    ];
+    assert_eq!(
+        gaps(&json!({"obligations": [build]})),
+        [owed("INCOMPLETE", &missing)]
+    );
+    let bare = |files: &mut BTreeMap<&str, String>| {
+        p15(files);
+        edit(
+            INV,
+            "build = [\"go:ex/demo::TestOk\", \"go:TestOk\", \"arch\"]",
+            "build = [\"go\"]",
+        )(files);
+    };
+    let other = Demo::new("p15-bare", false, bare);
+    let args = [&WITH_PASS[..], &["--evidence", "go=out/broken.jsonl"]].concat();
+    let report = other.check(&args).report(2);
+    assert_eq!(
+        report["obligations"][1]["missing"],
+        json!([{"code": "not_executed", "id": "go:ex/demo"}])
+    );
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 2, "failed": 0, "skipped": 1})
+    );
+
+    // Malformed native output, in each format.
+    write(
+        &demo.dir.join("out/doctype.xml"),
+        // Well-formed, with a DOCTYPE after the XML declaration.
+        &junit("").replacen("?>\n", "?>\n<!DOCTYPE testsuites>\n", 1),
+    );
+    write(
+        &demo.dir.join("out/text.jsonl"),
+        &format!("FAIL\tex/demo [build failed]\n{GO_PASS}"),
+    );
+    write(
+        &demo.dir.join("out/partial.json"),
+        &lens(true, "PASS").replace(",\"gating\":true", ""),
+    );
+    for spec in [
+        "unit=out/doctype.xml",
+        "go=out/text.jsonl",
+        "arch=out/partial.json",
+        "unit=out/go.jsonl",
+        "arch=out/pass.xml",
+    ] {
+        let reason = demo.check(&["--evidence", spec]).config_error();
+        assert_eq!(reason, "an evidence input is malformed", "{spec}");
+    }
+
+    // A case of a `cratelens-v2` check cannot be cited or required.
+    let cited = |files: &mut BTreeMap<&str, String>| {
+        p15(files);
+        edit(INV, "\"arch\"]", "\"arch:x\"]")(files);
+    };
+    let reason = fault("p15-case", cited, "invariants/INV-001.toml");
+    assert!(
+        reason.ends_with(": a check-list entry names a case of a cratelens-v2 check"),
+        "{reason}"
+    );
+    let required = |files: &mut BTreeMap<&str, String>| {
+        p15(files);
+        edit(
+            PROJECT,
+            "format = \"cratelens-v2\"\n",
+            "format = \"cratelens-v2\"\nrequired_ids = []\n",
+        )(files);
+    };
+    let reason = fault("p15-required", required, "keelume.toml");
+    assert_eq!(
+        reason,
+        "keelume.toml: a cratelens-v2 check has required_ids"
+    );
+    let named = edit(PROJECT, "[checks.unit]", "[checks.receipt]");
+    let reason = fault("check-receipt", named, "keelume.toml");
+    assert_eq!(reason, "keelume.toml: a check is named receipt");
+}
+
+const INV2: &str = ".keelume/invariants/INV-002.toml";
+const DEC3: &str = ".keelume/decisions/DEC-0003.toml";
+
+/// INV-002 in `status` at `revision`, citing `unit:demo::ok`.
+fn second(status: &str, revision: u32) -> String {
+    format!(
+        "schema_version = 1\nid = \"INV-002\"\nrevision = {revision}\n\
+         title = \"Demo requests are logged\"\nstatus = \"{status}\"\n\
+         authority = \"demo owners\"\nbeneficiaries = [\"demo users\"]\n\
+         statement = \"Every demo request is logged.\"\n\n\
+         [surface_checks]\napi = [\"unit:demo::ok\"]\n"
+    )
+}
+
+/// A receipt of `unit` for another tree than the fixture's, which credits nothing.
+fn foreign() -> Value {
+    receipt(&"0".repeat(40), &"0".repeat(40))
+}
+
+/// P16's `B`: Waived, with an active INV-002 and a receipt committed.
+fn p16(files: &mut BTreeMap<&str, String>) {
+    files.insert(INV2, second("active", 1));
+    files.insert(STORED, foreign().to_string());
+}
+
+/// A change to the head side in the fixture's work tree.
+type Change = fn(&Demo);
+
+/// Writes `text` to the workspace-relative `path` in the fixture's work tree.
+fn put(demo: &Demo, path: &str, text: &str) {
+    write(&demo.dir.join(path), text);
+}
+
+/// P16 with `B` varied and the head side's root changed in the work tree: the report of
+/// `check` with `pass`, which exits with `code`.
+fn guarded(
+    name: &str,
+    vary: impl FnOnce(&mut BTreeMap<&str, String>),
+    change: impl FnOnce(&Demo),
+    code: i32,
+) -> Value {
+    let demo = Demo::new(name, true, |files| {
+        p16(files);
+        vary(files);
+    });
+    change(&demo);
+    demo.check(&[&AS_OF[..], &WITH_PASS].concat()).report(code)
+}
+
+#[test]
+fn p16_an_invariant_changed_beyond_its_exceptions_needs_a_live_amend_of_its_bound_digest() {
+    // C: P06's `H`, its amend's digest taken without EXC-001; another decision on the amend
+    // than a `withdraw` leaves it live.
+    let approved = |demo: &Demo| {
+        let approve = ruling("DEC-0003", "approve", "DEC-0002", None, &"0".repeat(64));
+        put(demo, DEC3, &approve);
+    };
+    for (name, more) in [("p16", None), ("p16-approved", Some(approved))] {
+        let report = guarded(
+            name,
+            |_| {},
+            |demo| {
+                let digest = bound(demo, INV, &raised());
+                put(demo, INV, &raised());
+                put(demo, DEC2, &amend(2, &digest));
+                more.into_iter().for_each(|more| more(demo));
+            },
+            0,
+        );
+        assert_eq!(report["verdict"], "PASS", "{name}");
+        let changes = report["governance_changes"].as_array().unwrap();
+        let modified = json!({"id": "INV-001", "change": "modified"});
+        assert!(changes.contains(&modified), "{name}: {changes:?}");
+    }
+
+    // N: no amend, or a stale one: binding the digest with EXC-001, the base side's, or the
+    // base revision, or withdrawn.
+    let cases: [(&str, Change); 5] = [
+        ("p16-none", |_| {}),
+        ("p16-exceptions", |demo| {
+            put(demo, INV, &raised());
+            put(demo, DEC2, &amend(2, &printed(demo, "INV-001")));
+        }),
+        ("p16-base", |demo| {
+            let digest = bound(demo, INV, &demo_files(true)[INV]);
+            put(demo, DEC2, &amend(2, &digest));
+        }),
+        ("p16-revision", |demo| {
+            let digest = bound(demo, INV, &raised());
+            put(demo, DEC2, &amend(1, &digest));
+        }),
+        ("p16-not-live", |demo| {
+            let digest = bound(demo, INV, &raised());
+            put(demo, DEC2, &amend(2, &digest));
+            let withdraw = ruling("DEC-0003", "withdraw", "DEC-0002", None, &"0".repeat(64));
+            put(demo, DEC3, &withdraw);
+        }),
+    ];
+    for (name, decide) in cases {
+        let change = |demo: &Demo| {
+            decide(demo);
+            put(demo, INV, &raised());
+        };
+        let report = guarded(name, |_| {}, change, 1);
+        let found = ["unauthorized_change INV-001"];
+        assert_eq!(codes(&report, "findings"), found, "{name}");
+    }
+
+    // SPEC G2: a check list is part of the bound digest, though its edit keeps the revision
+    // (STORE-05), so the amend binds the same revision.
+    let listed = || demo_files(true)[INV].replace("[\"unit:demo::deny\"]", "[\"unit\"]");
+    let report = guarded("p16-list-n", |_| {}, |demo| put(demo, INV, &listed()), 1);
+    let found = ["unauthorized_change INV-001"];
+    assert_eq!(codes(&report, "findings"), found);
+    let change = |demo: &Demo| {
+        let digest = bound(demo, INV, &listed());
+        put(demo, INV, &listed());
+        put(demo, DEC2, &amend(1, &digest));
+    };
+    let report = guarded("p16-list", |_| {}, change, 0);
+    assert_eq!(report["findings"], json!([]));
+}
+
+#[test]
+fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
+    let withdraw = |id: &str| ruling(id, "withdraw", "INV-002", None, &"0".repeat(64));
+    let deleted = |demo: &Demo| fs::remove_file(demo.dir.join(INV2)).expect("INV-002 is on disk");
+    let withdrawn = |demo: &Demo| put(demo, INV2, &second("withdrawn", 2));
+    // C: deleting INV-002, or withdrawing it, with a live `withdraw`.
+    let report = guarded(
+        "p16-deleted",
+        |_| {},
+        |demo| {
+            deleted(demo);
+            put(demo, DEC2, &withdraw("DEC-0002"));
+        },
+        0,
+    );
+    let changes = json!([
+        {"id": "DEC-0002", "change": "added"},
+        {"id": "INV-002", "change": "deleted"},
+    ]);
+    assert_eq!(report["governance_changes"], changes);
+    let change = |demo: &Demo| {
+        withdrawn(demo);
+        put(demo, DEC2, &withdraw("DEC-0002"));
+    };
+    let report = guarded("p16-withdraw", |_| {}, change, 0);
+    assert_eq!(report["findings"], json!([]));
+
+    // N: either unbacked, or withdrawn with a matching amend instead.
+    let unauthorized = ["unauthorized_change INV-002"];
+    let report = guarded("p16-deleted-n", |_| {}, deleted, 1);
+    assert_eq!(codes(&report, "findings"), unauthorized);
+    let report = guarded("p16-withdrawn-n", |_| {}, withdrawn, 1);
+    assert_eq!(codes(&report, "findings"), unauthorized);
+    let amended = |demo: &Demo| {
+        let digest = bound(demo, INV2, &second("withdrawn", 2));
+        put(
+            demo,
+            DEC2,
+            &ruling("DEC-0002", "amend", "INV-002", Some(2), &digest),
+        );
+    };
+    let report = guarded("p16-amended-n", |_| {}, amended, 1);
+    assert_eq!(codes(&report, "findings"), unauthorized);
+
+    // SPEC G5: a withdrawn INV-002 made active needs the amend of any other change; the
+    // bound digest of an invariant without exceptions is the digest `status` prints.
+    let inactive = |files: &mut BTreeMap<&str, String>| {
+        files.insert(INV2, second("withdrawn", 1));
+    };
+    let reactivated = |demo: &Demo| put(demo, INV2, &second("active", 2));
+    let report = guarded("p16-reactivated-n", inactive, reactivated, 1);
+    assert_eq!(codes(&report, "findings"), unauthorized);
+    let change = |demo: &Demo| {
+        reactivated(demo);
+        let digest = printed(demo, "INV-002");
+        put(
+            demo,
+            DEC2,
+            &ruling("DEC-0002", "amend", "INV-002", Some(2), &digest),
+        );
+    };
+    let report = guarded("p16-reactivated", inactive, change, 0);
+    assert_eq!(report["verdict"], "PASS");
+    // An invariant withdrawn on both sides needs an amend for a change, not its earlier
+    // `withdraw`.
+    let retired = |files: &mut BTreeMap<&str, String>| {
+        files.insert(INV2, second("withdrawn", 1));
+        files.insert(DEC2, withdraw("DEC-0002"));
+    };
+    let retitled = || second("withdrawn", 2).replace("are logged", "are kept");
+    let report = guarded(
+        "p16-retired-n",
+        retired,
+        |demo| put(demo, INV2, &retitled()),
+        1,
+    );
+    assert_eq!(codes(&report, "findings"), unauthorized);
+    let change = |demo: &Demo| {
+        put(demo, INV2, &retitled());
+        let digest = printed(demo, "INV-002");
+        put(
+            demo,
+            DEC3,
+            &ruling("DEC-0003", "amend", "INV-002", Some(2), &digest),
+        );
+    };
+    let report = guarded("p16-retired", retired, change, 0);
+    assert_eq!(report["findings"], json!([]));
+}
+
+#[test]
+fn p16_a_changed_keelume_toml_needs_a_live_amend_of_the_project() {
+    // C: `keelume.toml` edited with an amend of `demo` binding the digest `status` prints. N: no
+    // amend, one binding the base side's digest, or one of another target.
+    for (name, amend, code) in [
+        ("p16-project", Some(("demo", false)), 0),
+        ("p16-project-none", None, 1),
+        ("p16-project-stale", Some(("demo", true)), 1),
+        ("p16-project-target", Some(("INV-001", false)), 1),
+    ] {
+        let change = |demo: &Demo| {
+            let base = printed(demo, "demo");
+            let project =
+                demo_files(true)[PROJECT].replace("output", "timeout_seconds = 60\noutput");
+            put(demo, PROJECT, &project);
+            let head = printed(demo, "demo");
+            if let Some((target, stale)) = amend {
+                let digest = if stale { base } else { head };
+                put(
+                    demo,
+                    DEC2,
+                    &ruling("DEC-0002", "amend", target, None, &digest),
+                );
+            }
+        };
+        let report = guarded(name, |_| {}, change, code);
+        let found: &[&str] = match code {
+            0 => &[],
+            _ => &["unauthorized_change demo"],
+        };
+        assert_eq!(codes(&report, "findings"), found, "{name}");
+        let modified = json!({"id": "demo", "change": "modified"});
+        let changes = report["governance_changes"].as_array().unwrap();
+        assert!(changes.contains(&modified), "{name}: {changes:?}");
+    }
+}
+
+#[test]
+fn p16_a_renamed_project_needs_an_amend_of_its_new_id() {
+    for (target, code) in [("demo2", 0), ("demo", 1)] {
+        let change = |demo: &Demo| {
+            let project = demo_files(true)[PROJECT].replace("id = \"demo\"", "id = \"demo2\"");
+            put(demo, PROJECT, &project);
+            let digest = printed(demo, "demo2");
+            let amend = ruling("DEC-0002", "amend", target, None, &digest);
+            put(demo, DEC2, &amend);
+        };
+        let report = guarded(&format!("p16-renamed-{target}"), |_| {}, change, code);
+        let found: &[&str] = match code {
+            0 => &[],
+            _ => &["unauthorized_change demo2"],
+        };
+        assert_eq!(codes(&report, "findings"), found, "{target}");
+    }
+}
+
+#[test]
+fn p16_decisions_and_receipts_of_the_base_side_are_never_altered() {
+    // N: DEC-0001 or a receipt committed at `B`, edited or deleted, even unused.
+    let approved = |files: &mut BTreeMap<&str, String>| {
+        let approve = ruling("DEC-0002", "approve", "demo", None, &"0".repeat(64));
+        files.insert(DEC2, approve);
+    };
+    let edited = |demo: &Demo| {
+        let decision = decision("DEC-0001", "2027-01-02", "2027-01-31");
+        put(
+            demo,
+            DEC,
+            &decision.replace("Planned maintenance", "Planned upgrade"),
+        );
+    };
+    let report = guarded("p16-decision", |_| {}, edited, 1);
+    assert_eq!(codes(&report, "findings"), ["decision_changed DEC-0001"]);
+    let gone = |demo: &Demo| fs::remove_file(demo.dir.join(DEC2)).expect("DEC-0002 is on disk");
+    let report = guarded("p16-decision-deleted", approved, gone, 1);
+    assert_eq!(codes(&report, "findings"), ["decision_changed DEC-0002"]);
+    let deleted = json!([{"id": "DEC-0002", "change": "deleted"}]);
+    assert_eq!(report["governance_changes"], deleted);
+
+    let changed = "evidence_changed EV-0123456789ab";
+    let edited = |demo: &Demo| {
+        let mut receipt = foreign();
+        receipt["commit_sha"] = json!("1".repeat(40));
+        put(demo, STORED, &receipt.to_string());
+    };
+    let report = guarded("p16-receipt", |_| {}, edited, 1);
+    assert_eq!(codes(&report, "findings"), [changed]);
+    let modified = json!([{"id": "EV-0123456789ab", "change": "modified"}]);
+    assert_eq!(report["governance_changes"], modified);
+    let gone = |demo: &Demo| fs::remove_file(demo.dir.join(STORED)).expect("it is on disk");
+    let report = guarded("p16-receipt-deleted", |_| {}, gone, 1);
+    assert_eq!(codes(&report, "findings"), [changed]);
+    let deleted = json!([{"id": "EV-0123456789ab", "change": "deleted"}]);
+    assert_eq!(report["governance_changes"], deleted);
+
+    // C: a receipt in another layout, with CRLF line endings, is no change (SPEC G8).
+    let laid_out = |demo: &Demo| {
+        let text = serde_json::to_string_pretty(&foreign()).expect("JSON");
+        put(demo, STORED, &text.replace('\n', "\r\n"));
+    };
+    let report = guarded("p16-receipt-layout", |_| {}, laid_out, 0);
+    assert_eq!(report["governance_changes"], json!([]));
+}
+
+#[test]
+fn exception_edits_and_additions_need_no_decision() {
+    // SPEC G3: INV-001 changed only in its `[[exceptions]]`.
+    let reworded = |demo: &Demo| {
+        let text = demo_files(true)[INV].replace("Planned maintenance", "Planned upgrade");
+        put(demo, INV, &text);
+    };
+    let report = guarded("guard-exceptions", |_| {}, reworded, 0);
+    let modified = json!([{"id": "INV-001", "change": "modified"}]);
+    assert_eq!(report["governance_changes"], modified);
+    assert_eq!(report["findings"], json!([]));
+
+    // SPEC G6: an INV, a DEC and an EV added.
+    let added = |demo: &Demo| {
+        let third = second("active", 1).replace("INV-002", "INV-003");
+        put(demo, ".keelume/invariants/INV-003.toml", &third);
+        let approve = ruling("DEC-0002", "approve", "demo", None, &"0".repeat(64));
+        put(demo, DEC2, &approve);
+        let mut receipt = foreign();
+        receipt["id"] = json!("EV-00000000000a");
+        put(
+            demo,
+            ".keelume/evidence/EV-00000000000a.json",
+            &receipt.to_string(),
+        );
+    };
+    let report = guarded("guard-added", |_| {}, added, 0);
+    let changes = json!([
+        {"id": "DEC-0002", "change": "added"},
+        {"id": "EV-00000000000a", "change": "added"},
+        {"id": "INV-003", "change": "added"},
+    ]);
+    assert_eq!(report["governance_changes"], changes);
+    assert_eq!(report["findings"], json!([]));
 }

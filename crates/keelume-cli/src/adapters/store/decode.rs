@@ -1,8 +1,9 @@
 //! Record bytes to typed records and their digests (STORE-01, STORE-03). No I/O.
 
 use keelume_core::root::{Entry, Root, governance_paths};
-use keelume_model::records::Local;
+use keelume_model::records::{Invariant, Local, Project, Receipt};
 use serde::{Serialize, de::DeserializeOwned};
+use std::{collections::BTreeMap, mem};
 
 const PROJECT: &str = "keelume.toml";
 /// The local file at the work tree top.
@@ -10,12 +11,14 @@ pub(crate) const LOCAL: &str = ".keelume-local.toml";
 /// The most bytes a record or the local file may hold (STORE-01).
 pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 
-/// Whether a root-relative path is a record Keelume reads: `keelume.toml`, or a `.toml` file
-/// directly in `invariants/` or `decisions/`. Nothing else in a root is read.
+/// Whether a root-relative path is a record Keelume reads: `keelume.toml`, a `.toml` file
+/// directly in `invariants/` or `decisions/`, or a `.json` file directly in `evidence/`.
+/// Nothing else in a root is read.
 pub(crate) fn is_record(path: &str) -> bool {
     let (dir, name) = path.split_once('/').unwrap_or(("", path));
-    let file = name.ends_with(".toml") && !name.contains('/');
-    path == PROJECT || (file && (dir == "invariants" || dir == "decisions"))
+    let toml = name.ends_with(".toml") && (dir == "invariants" || dir == "decisions");
+    let json = name.ends_with(".json") && dir == "evidence";
+    path == PROJECT || (!name.contains('/') && (toml || json))
 }
 
 /// Decodes one side's record files, or returns `None` when it has no `keelume.toml`.
@@ -23,32 +26,60 @@ pub(crate) fn root(files: &[(String, Vec<u8>)]) -> Result<Option<Root>, String> 
     let Some((path, bytes)) = files.iter().find(|(path, _)| path == PROJECT) else {
         return Ok(None);
     };
-    let project = entry(path, bytes)?;
-    let (mut invariants, mut decisions) = (Vec::new(), Vec::new());
+    let project: Entry<Project> = entry(path, decode(path, bytes, true)?);
+    let (mut invariants, mut decisions, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut bound_digests = BTreeMap::new();
     for (path, bytes) in files {
         if path.starts_with("invariants/") {
-            invariants.push(entry(path, bytes)?);
+            let mut invariant: Entry<Invariant> = entry(path, decode(path, bytes, true)?);
+            // A decision binds the digest of the record without its `[[exceptions]]`.
+            let record = &mut invariant.record;
+            let exceptions = mem::take(&mut record.exceptions);
+            bound_digests.insert(record.id.clone(), digest(record));
+            record.exceptions = exceptions;
+            invariants.push(invariant);
         } else if path.starts_with("decisions/") {
-            decisions.push(entry(path, bytes)?);
+            decisions.push(entry(path, decode(path, bytes, true)?));
+        } else if path.starts_with("evidence/") {
+            let record = receipt(bytes).map_err(|what| format!("{path}: {what}"))?;
+            receipts.push(entry(path, record));
         }
     }
+    let checks = project.record.checks.iter();
+    let check_digests = checks.map(|(name, check)| (name.clone(), digest(check)));
     let root = Root {
+        check_digests: check_digests.collect(),
+        bound_digests,
         project,
         invariants,
         decisions,
+        receipts,
     };
     Ok(Some(root))
 }
 
-/// Decodes one record with its digest.
-fn entry<T: DeserializeOwned + Serialize>(path: &str, bytes: &[u8]) -> Result<Entry<T>, String> {
-    let record: T = decode(path, bytes, true)?;
+/// Decodes a `keelume-receipt` v1 as STORE-01 orders the faults of a record: its size, its
+/// JSON, its `schema_version`, then every field. A fault is returned without a file name.
+pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
+    if bytes.len() > MAX_BYTES {
+        return Err("the file is over 4 MiB".to_owned());
+    }
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if value.get("schema_version") != Some(&1.into()) {
+        return Err("unsupported_schema_version".to_owned());
+    }
+    // The bytes again, not the value, whose maps keep only the last of two equal keys.
+    serde_json::from_slice(bytes).map_err(|e| e.to_string())
+}
+
+/// The entry of a record read from `path`, with its digest.
+fn entry<T: Serialize>(path: &str, record: T) -> Entry<T> {
     let (path, digest) = (path.to_owned(), digest(&record));
-    Ok(Entry {
+    Entry {
         path,
         digest,
         record,
-    })
+    }
 }
 
 /// The `ignore` paths of `.keelume-local.toml`, which has no `schema_version` (STORE-02).
@@ -81,7 +112,12 @@ fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Res
 /// maps are sorted, so comments, key order, layout and line endings never change it.
 pub(crate) fn digest(value: &impl Serialize) -> String {
     let json = serde_json::to_vec(value).expect("records and digests serialize to JSON");
-    sha256(&json)
+    sha256_hex(&json)
+}
+
+/// The lowercase hex SHA-256 of bytes, such as an evidence input's `raw_sha256` (EVID-01).
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    sha256(data)
         .iter()
         .map(|word| format!("{word:08x}"))
         .collect()
@@ -150,14 +186,7 @@ fn sha256(data: &[u8]) -> [u32; 8] {
 
 #[cfg(test)]
 mod tests {
-    use super::{digest, is_record, sha256};
-
-    fn hex(data: &[u8]) -> String {
-        sha256(data)
-            .iter()
-            .map(|word| format!("{word:08x}"))
-            .collect()
-    }
+    use super::{digest, is_record, sha256_hex as hex};
 
     #[test]
     fn sha256_matches_the_fips_180_4_examples() {
@@ -216,6 +245,7 @@ mod tests {
             "keelume.toml",
             "invariants/INV-001.toml",
             "decisions/DEC-0001.toml",
+            "evidence/EV-0123456789ab.json",
         ] {
             assert!(is_record(path), "{path}");
         }
@@ -224,6 +254,11 @@ mod tests {
             "plans/PLAN-001.toml",
             "invariants/a/INV-001.toml",
             "invariants/x.md",
+            "invariants/INV-001.json",
+            "evidence/EV-0123456789ab.json.tmp",
+            "evidence/EV-0123456789ab.toml",
+            "evidence/a/EV-0123456789ab.json",
+            "decisions/DEC-0001.json",
         ] {
             assert!(!is_record(path), "{path}");
         }

@@ -1,8 +1,11 @@
 #![cfg(test)]
 
 use super::{Facts, judge, revised};
+use crate::evidence::Evidence;
 use crate::root::{Entry, Root};
-use keelume_model::records::{Action, Decision, Exception, Invariant, Project, Status};
+use keelume_model::records::{
+    Action, Decision, Exception, ExecutionEnv, Invariant, Project, Status,
+};
 use keelume_model::report::Verdict;
 use std::collections::BTreeMap;
 
@@ -73,6 +76,9 @@ fn root(waivers: Vec<(Exception, Decision)>) -> Root {
         project: entry(project),
         invariants: vec![entry(invariant)],
         decisions,
+        receipts: Vec::new(),
+        check_digests: BTreeMap::new(),
+        bound_digests: BTreeMap::new(),
     }
 }
 
@@ -139,7 +145,16 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
         waiver(6, "alpha", "other", "2027-01-01", "2027-12-31"),
         waiver(7, "beta", "beta", "2027-01-03", "2027-01-18"),
     ]);
-    let report = judge(None, &root, facts());
+    let evidence = Evidence {
+        inputs: Vec::new(),
+        receipts: Vec::new(),
+        env: ExecutionEnv {
+            os: "linux".to_owned(),
+            arch: "x86_64".to_owned(),
+        },
+        commit: None,
+    };
+    let report = judge(None, &root, facts(), evidence);
     assert!(report.verdict == Verdict::Conflict);
     let findings: Vec<(&str, &str)> = report
         .findings

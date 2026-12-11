@@ -1,5 +1,6 @@
 //! The `keelume-report` v1 object (GEN-05). Fields serialize in report order.
 
+use crate::records::Counts;
 use serde::Serialize;
 
 /// An outcome. The derived order ranks outcomes so that the worst one is the greatest:
@@ -21,8 +22,8 @@ pub struct Report {
     pub trust_tier: &'static str,
     pub governance_changes: Vec<Change>,
     pub policy_digest: Option<String>,
-    /// Measured case counts; nothing is measured yet, so this is always `null`.
-    pub counts: (),
+    /// The cases of every credited input, `null` without one.
+    pub counts: Option<Counts>,
     pub tree_sha: String,
     pub as_of: String,
     pub verdict: Verdict,

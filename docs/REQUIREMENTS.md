@@ -117,9 +117,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
 - EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) names cases `<classname>::<name>`: `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
-  `pass`, `fail` or `skip`; a `(cached)` package or no final action is `not_executed`. An entry `E` names each case
-  whose ID is `E` or ends in `::E`. `cratelens-v2` output is one case (`:<case>` entries exit 3), passed on
-  `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
+  action; none, a `(cached)` package or one failing with no failed test (case `<Package>`) is `not_executed`. An entry
+  `E` names each case whose ID is `E` or ends in `::E`. `cratelens-v2` output is one case (`:<case>` entries exit 3),
+  passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
 - GUARD-01 (Slice 2) A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
   instead, else VIOLATION `unauthorized_change`; altered DECs, EVs are VIOLATION `decision_changed`, `evidence_changed`.

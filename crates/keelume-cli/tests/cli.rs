@@ -115,7 +115,7 @@ fn doctor_fails_as_a_configuration_error_without_git() {
 
 #[test]
 fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
-    let invocations: [&[&str]; 30] = [
+    let invocations: [&[&str]; 39] = [
         &[],
         &["launch-canary"],
         &["doctor", "extra-canary"],
@@ -139,6 +139,15 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "--as-of", "2027-02-30"],
         &["check", "--as-of=2027-01-15"],
         &["check", "--compact"],
+        &["check", "--evidence"],
+        &["check", "--evidence", "unit-canary"],
+        &["check", "--evidence", "=out/canary.xml"],
+        &["check", "--evidence", "unit="],
+        &["check", "--evidence", "-canary=x"],
+        &["check", "--evidence", "unit=x", "--evidence"],
+        &["check", "--base", "--evidence", "unit=x"],
+        &["check", "--format", "--evidence", "unit=x", "json"],
+        &["status", "--evidence", "unit=out/canary.xml"],
         &["status", "extra-canary"],
         &["status", "--compact", "--compact"],
         &["status", "--role", "canary"],
@@ -158,5 +167,9 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
 fn an_argument_that_is_not_unicode_is_a_configuration_error() {
     use std::os::unix::ffi::OsStrExt;
     let outcome = keelume(&[OsStr::from_bytes(b"\xff")], |_| {});
+    assert_eq!(outcome, (3, String::new(), INVALID_ARGUMENTS.to_owned()));
+    let evidence = ["check", "--evidence"].map(OsStr::new);
+    let path = OsStr::from_bytes(b"unit=out/\xff.xml");
+    let outcome = keelume(&[&evidence[..], &[path]].concat(), |_| {});
     assert_eq!(outcome, (3, String::new(), INVALID_ARGUMENTS.to_owned()));
 }

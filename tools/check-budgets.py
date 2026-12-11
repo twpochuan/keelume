@@ -25,7 +25,7 @@ ACTIVE = "slice-2"
 
 # Crates that local packages may depend on directly, named as in Cargo.lock.
 # Only the owner may extend this list, and every entry must be in use.
-ALLOWED_DEPENDENCIES = ("serde", "serde_json", "toml", "unicode-normalization")
+ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-normalization")
 
 # Specification: maximum lines. No line may be wider than MAX_COLUMNS.
 SPECIFICATIONS = {"docs/REQUIREMENTS.md": 180, "docs/CORPUS.md": 120}

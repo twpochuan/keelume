@@ -1,6 +1,6 @@
 //! One side of a governance root, decoded by the caller, and the rules it must obey (STORE-01).
 
-use keelume_model::records::{Decision, Invariant, Project};
+use keelume_model::records::{Check, Decision, Format, Invariant, Project, Receipt};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -16,6 +16,13 @@ pub struct Root {
     pub project: Entry<Project>,
     pub invariants: Vec<Entry<Invariant>>,
     pub decisions: Vec<Entry<Decision>>,
+    /// The receipts in `evidence/`, which no policy digest covers.
+    pub receipts: Vec<Entry<Receipt>>,
+    /// The digest of each `[checks.<name>]` table, by name, which a receipt binds (EVID-01).
+    pub check_digests: BTreeMap<String, String>,
+    /// The digest of each invariant without its `[[exceptions]]`, by ID, which a decision
+    /// binds (STORE-03).
+    pub bound_digests: BTreeMap<String, String>,
 }
 
 impl Root {
@@ -73,10 +80,24 @@ impl Root {
         let mut timeouts = project.checks.values().filter_map(|c| c.timeout_seconds);
         let within = timeouts.all(|t| (1..=3600).contains(&t));
         ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
+        // `--evidence receipt=PATH` names a receipt, never a check (EVID-01).
+        let receipt = project.checks.contains_key("receipt");
+        ensure(!receipt, path, "a check is named receipt")?;
+        // A `cratelens-v2` output is one case, which no ID names (EVID-03).
+        let lens = |check: &Check| check.format == Format::CratelensV2;
+        let mut checks = project.checks.values();
+        let required = checks.any(|check| lens(check) && check.required_ids.is_some());
+        ensure(!required, path, "a cratelens-v2 check has required_ids")?;
         governance_paths(path, self.outputs())?;
         let declared = |entry: &String| match entry.split_once(':') {
             Some((check, case)) => !case.is_empty() && project.checks.contains_key(check),
             None => project.checks.contains_key(entry),
+        };
+        let cased = |entry: &String| {
+            let check = entry.split_once(':').map(|(check, _)| check);
+            check
+                .and_then(|check| project.checks.get(check))
+                .is_some_and(lens)
         };
         let mut ids = BTreeSet::from([project.id.as_str()]);
         // Each decision's id is judged against its path before an exception names it.
@@ -105,14 +126,26 @@ impl Root {
             let lists = record.surface_checks.values();
             let filled = lists.len() > 0 && lists.clone().all(|list| !list.is_empty());
             ensure(filled, path, "a surface or a check list is missing")?;
-            let declared = lists.flatten().all(&declared);
+            let declared = lists.clone().flatten().all(&declared);
             ensure(declared, path, "a check-list entry names no declared check")?;
+            let cased = lists.flatten().any(&cased);
+            let what = "a check-list entry names a case of a cratelens-v2 check";
+            ensure(!cased, path, what)?;
             for exception in &record.exceptions {
                 let dated = is_date(&exception.valid_from) && is_date(&exception.expires_on);
                 ensure(dated, path, DATE)?;
                 let decided = self.decision(&exception.decision).is_some();
                 ensure(decided, path, "an exception names no decision")?;
             }
+        }
+        for Entry { path, record, .. } in &self.receipts {
+            let hex = record.id.strip_prefix("EV-").filter(|hex| hex.len() == 12);
+            let lowercase = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+            let hex = hex.is_some_and(|hex| hex.bytes().all(lowercase));
+            let named = hex && stem(path) == Some(record.id.as_str());
+            ensure(named, path, "the id does not match the file name")?;
+            let id = &record.id;
+            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
         }
         Ok(())
     }
@@ -128,9 +161,10 @@ fn ensure(holds: bool, path: &str, what: &str) -> Result<(), String> {
     holds.then_some(()).ok_or_else(|| format!("{path}: {what}"))
 }
 
-/// The file name of a record path without `.toml`.
+/// The file name of a record path without its extension, `.toml` or `.json`.
 fn stem(path: &str) -> Option<&str> {
-    path.rsplit('/').next()?.strip_suffix(".toml")
+    let name = path.rsplit('/').next()?;
+    name.rsplit_once('.').map(|(stem, _)| stem)
 }
 
 fn is_name(name: &str) -> bool {
@@ -271,162 +305,4 @@ pub fn civil_date(days: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{civil_date, is_date, is_name, precedence, protected, resolve};
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn links_resolve_one_component_at_a_time_from_the_link_directory() {
-        let links: BTreeMap<String, String> = [
-            ("out", "real/sub"),
-            ("real/sub", "../dir"),
-            ("up", "../x"),
-            ("absolute", "/tmp"),
-            ("a", "b"),
-            ("b", "a"),
-            ("top", "."),
-            ("git", "src/../.GIT"),
-            ("d/up", ".."),
-            ("back", "d/up/x"),
-            ("escape", "d/up/../x"),
-            ("windows", "src\\..\\..\\x/.."),
-            ("drive", "C:/../outside"),
-            ("CASE", "src"),
-            ("case", ".git"),
-            ("caf\u{e9}", "src"),
-        ]
-        .map(|(path, target)| (path.to_owned(), target.to_owned()))
-        .into();
-        for (path, real) in [
-            ("src/a.rs", Some("src/a.rs")),
-            ("out/x", Some("dir/x")),
-            ("out", Some("dir")),
-            ("real/sub/x", Some("dir/x")),
-            ("top/x", Some("x")),
-            ("git/index", Some(".GIT/index")),
-            // `..` leaves the directory a link leads to, not the link's own.
-            ("back", Some("x")),
-            ("caf\u{e9}/x", Some("src/x")),
-            // A link in another letter case or normalization, which only some hosts meet,
-            // whether or not the tree also holds one in this spelling.
-            ("OUT/x", None),
-            ("Real/SUB/x", None),
-            ("cafe\u{301}/x", None),
-            ("CASE/x", None),
-            ("case/x", None),
-            ("escape", None),
-            ("up/x", None),
-            ("absolute/x", None),
-            ("a/x", None),
-            // A separator and a drive to Windows, though `/..` hides them here.
-            ("windows/y", None),
-            ("drive/y", None),
-        ] {
-            assert_eq!(resolve(path, &links).as_deref(), real, "{path}");
-        }
-    }
-
-    #[test]
-    fn a_chain_of_links_is_followed_through_40_of_them() {
-        let target = |n: usize| match n {
-            40 => "src".to_owned(),
-            _ => format!("c{}", n + 1),
-        };
-        let links: BTreeMap<String, String> =
-            (0..=40).map(|n| (format!("c{n}"), target(n))).collect();
-        assert_eq!(resolve("c1/x", &links).as_deref(), Some("src/x"));
-        assert_eq!(resolve("c0/x", &links), None);
-    }
-
-    #[test]
-    fn semver_precedence_follows_the_specification() {
-        let ordered = [
-            "1.0.0-alpha",
-            "1.0.0-alpha.1",
-            "1.0.0-alpha.beta",
-            "1.0.0-beta",
-            "1.0.0-beta.2",
-            "1.0.0-beta.11",
-            "1.0.0-rc.1",
-            "1.0.0",
-            "2.0.0-dev.0",
-            "2.0.0",
-            "2.1.0",
-            "10.0.0",
-        ];
-        for pair in ordered.windows(2) {
-            assert!(precedence(pair[0]) < precedence(pair[1]), "{pair:?}");
-        }
-        assert!(precedence("2.0.0-dev.0+build.07") == precedence("2.0.0-dev.0"));
-    }
-
-    #[test]
-    fn versions_that_are_not_semver_are_refused() {
-        for version in [
-            "", "1", "1.0", "1.0.0.0", "01.0.0", "1.0.0-", "1.0.0-01", "1.0.0+", "+1.0.0", "v1.0.0",
-        ] {
-            assert!(precedence(version).is_none(), "{version}");
-        }
-    }
-
-    #[test]
-    fn dates_must_exist_on_the_calendar() {
-        for date in ["2027-01-15", "2028-02-29", "2000-02-29", "2027-12-31"] {
-            assert!(is_date(date), "{date}");
-        }
-        for date in [
-            "2027-02-29",
-            "1900-02-29",
-            "2027-13-01",
-            "2027-00-10",
-            "2027-04-31",
-            "2027-1-15",
-            "+027-01-15",
-        ] {
-            assert!(!is_date(date), "{date}");
-        }
-    }
-
-    #[test]
-    fn civil_dates_count_from_the_unix_epoch() {
-        assert_eq!(civil_date(0), "1970-01-01");
-        assert_eq!(civil_date(11_016), "2000-02-29");
-        assert_eq!(civil_date(20_833), "2027-01-15");
-    }
-
-    #[test]
-    fn protected_components_match_after_nfc_in_any_ascii_case() {
-        for path in [
-            "src/.Keelume/x",
-            "src/.\u{212A}eelume/x",
-            ".git/config",
-            "out/.GIT/o.xml",
-            "../o.xml",
-            "a/./b",
-            "a//b",
-            "/a",
-            "a/",
-            "",
-        ] {
-            assert!(protected(path), "{path}");
-        }
-        for path in [
-            "src/a.rs",
-            "tmp",
-            ".keelumex/a",
-            "src/.gitignore",
-            "a.git/b",
-            ".keelume-local.toml",
-            "...",
-        ] {
-            assert!(!protected(path), "{path}");
-        }
-    }
-
-    #[test]
-    fn names_hold_one_to_sixty_four_safe_characters() {
-        assert!(is_name("INV-001") && is_name("a_b") && is_name(&"x".repeat(64)));
-        assert!(!is_name("") && !is_name("a.b") && !is_name("a/b") && !is_name(&"x".repeat(65)));
-    }
-}
+mod tests;

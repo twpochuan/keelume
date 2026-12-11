@@ -1,11 +1,14 @@
 //! The judgment `check` reports: the changed paths and index (STORE-02, CHECK-01), governance
-//! changes and revisions (STORE-05), then each active invariant's surfaces and exceptions
-//! (CHECK-02, CHECK-03). `status` views the same judgment (STATUS-01).
+//! changes, their decisions and revisions (GUARD-01, STORE-05), then each active invariant's
+//! surfaces and exceptions (CHECK-02, CHECK-03) over the evidence that counts (EVID-01,
+//! EVID-02). `status` views the same judgment (STATUS-01).
 
+use crate::evidence::{self, Evidence, Input};
+use crate::guard;
 use crate::root::{Root, protected};
 use keelume_model::records::{Action, Exception, Invariant, Status};
 use keelume_model::report::{
-    Change, CompactStatus, ExceptionState, Finding, Gap, Notice, Obligation, Pending, RecordDigest,
+    Change, CompactStatus, ExceptionState, Finding, Notice, Obligation, Pending, RecordDigest,
     Report, StatusView, Verdict,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +36,7 @@ pub fn observe(facts: Facts) -> Report {
         trust_tier: facts.trust_tier,
         governance_changes: Vec::new(),
         policy_digest: facts.policy_digest,
-        counts: (),
+        counts: None,
         tree_sha: facts.tree_sha,
         as_of: facts.as_of,
         verdict: Verdict::Observed,
@@ -43,8 +46,10 @@ pub fn observe(facts: Facts) -> Report {
     }
 }
 
-/// Judges the head side of a change against its base side, `None` when the root is new.
-pub fn judge(base: Option<&Root>, head: &Root, facts: Facts) -> Report {
+/// Judges the head side of a change against its base side, `None` when the root is new, with
+/// the evidence the caller gathered.
+pub fn judge(base: Option<&Root>, head: &Root, facts: Facts, evidence: Evidence) -> Report {
+    let inputs = evidence::credited(head, &facts.tree_sha, evidence);
     let mut outcomes = Outcomes::new();
     for path in facts.changed.iter().filter(|path| protected(path)) {
         outcomes.insert((path.clone(), "protected_path", Some(Verdict::Violation)));
@@ -55,6 +60,10 @@ pub fn judge(base: Option<&Root>, head: &Root, facts: Facts) -> Report {
     }
     let mut report = observe(facts);
     report.governance_changes = changes(base, head);
+    report.counts = evidence::counts(&inputs);
+    for (subject, code) in base.iter().flat_map(|base| guard::guard(base, head)) {
+        outcomes.insert((subject, code, Some(Verdict::Violation)));
+    }
     let before = base.iter().flat_map(|base| &base.invariants);
     for old in before.map(|e| &e.record) {
         let mut after = head.invariants.iter().map(|e| &e.record);
@@ -68,7 +77,7 @@ pub fn judge(base: Option<&Root>, head: &Root, facts: Facts) -> Report {
     let invariants = head.invariants.iter().map(|e| &e.record);
     let active: Vec<&Invariant> = invariants.filter(|i| i.status == Status::Active).collect();
     for invariant in &active {
-        judge_invariant(head, invariant, &mut report, &mut outcomes);
+        judge_invariant(head, invariant, &inputs, &mut report, &mut outcomes);
     }
     if active.is_empty() {
         let subject = head.project.record.id.clone();
@@ -91,9 +100,14 @@ pub fn judge(base: Option<&Root>, head: &Root, facts: Facts) -> Report {
     report
 }
 
-/// Records added, modified or deleted between the sides, compared by digest.
+/// Records added, modified or deleted between the sides, receipts included, compared by digest.
 fn changes(base: Option<&Root>, head: &Root) -> Vec<Change> {
-    let (before, after) = (base.map(Root::digests).unwrap_or_default(), head.digests());
+    fn digests(root: &Root) -> BTreeMap<&str, &str> {
+        let receipts = root.receipts.iter();
+        let receipts = receipts.map(|e| (e.record.id.as_str(), e.digest.as_str()));
+        root.digests().into_iter().chain(receipts).collect()
+    }
+    let (before, after) = (base.map(digests).unwrap_or_default(), digests(head));
     let ids: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
     let mut changes = Vec::new();
     for id in ids {
@@ -124,10 +138,12 @@ fn revised(base: &Invariant, head: &Invariant) -> bool {
 }
 
 /// Adds an active invariant's exception outcomes and one obligation per surface. Its active,
-/// authorized exceptions waive every surface; two of them on one scope conflict.
+/// authorized exceptions waive every surface; two of them on one scope conflict. Without them,
+/// each surface is judged over the `inputs`.
 fn judge_invariant(
     head: &Root,
     invariant: &Invariant,
+    inputs: &[Input],
     report: &mut Report,
     outcomes: &mut Outcomes,
 ) {
@@ -166,26 +182,22 @@ fn judge_invariant(
         outcomes.insert((invariant.id.clone(), "overlapping_exceptions", conflict));
     }
     for (surface, entries) in &invariant.surface_checks {
-        let mut missing = Vec::new();
-        let verdict = if overlapping {
-            Verdict::Conflict
-        } else if !waivers.is_empty() {
-            Verdict::Pass
-        } else {
-            for id in entries {
-                missing.push(Gap {
-                    code: "no_evidence",
-                    id: id.clone(),
-                });
-            }
-            Verdict::Incomplete
-        };
+        let id = format!("{}/{surface}", invariant.id);
+        if waivers.is_empty() {
+            let project = &head.project.record;
+            let obligation = evidence::obligation(id, project, entries, inputs);
+            report.obligations.push(obligation);
+            continue;
+        }
         report.obligations.push(Obligation {
-            id: format!("{}/{surface}", invariant.id),
-            verdict,
+            id,
+            verdict: match overlapping {
+                true => Verdict::Conflict,
+                false => Verdict::Pass,
+            },
             evidence_method: "none",
             evidence: Vec::new(),
-            missing,
+            missing: Vec::new(),
             witnesses: witnesses.clone(),
             overlap: overlap.clone(),
         });
@@ -193,11 +205,8 @@ fn judge_invariant(
 }
 
 /// Whether the exception's decision is a live `exception` on this invariant with the same
-/// scope and dates. A decision is live unless a `withdraw` decision targets it.
+/// scope and dates.
 fn authorized(head: &Root, invariant: &Invariant, exception: &Exception) -> bool {
-    let mut decisions = head.decisions.iter().map(|e| &e.record);
-    let withdrawn =
-        decisions.any(|d| d.action == Action::Withdraw && d.target == exception.decision);
     let matches = head.decision(&exception.decision).is_some_and(|d| {
         d.action == Action::Exception
             && d.target == invariant.id
@@ -205,7 +214,7 @@ fn authorized(head: &Root, invariant: &Invariant, exception: &Exception) -> bool
             && d.valid_from.as_ref() == Some(&exception.valid_from)
             && d.expires_on.as_ref() == Some(&exception.expires_on)
     });
-    matches && !withdrawn
+    matches && guard::live(head, &exception.decision)
 }
 
 /// An exception's state at `as_of`: `upcoming` before `valid_from`, `expired` after

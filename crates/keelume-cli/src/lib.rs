@@ -4,6 +4,7 @@ mod adapters;
 mod args;
 
 use adapters::{
+    evidence::formats,
     render::{report, text},
     store::{decode, files},
     vcs::git::{self, Git},
@@ -11,10 +12,13 @@ use adapters::{
 use args::{Command, Format};
 use keelume_core::{
     check::{self, Facts},
+    evidence::{Evidence, Input},
     root::{Root, civil_date},
 };
+use keelume_model::records::{Check, ExecutionEnv, Receipt};
 use keelume_model::report::{Report, Verdict};
 use std::{
+    collections::BTreeMap,
     env,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -37,7 +41,7 @@ Commands:
                  [--format text|json|markdown] [--governance-dir DIR]
   check          Judge a change against the active commitments of the root
                  [--base REF] [--head REF|WORKTREE] [--allow-unconfigured] [--as-of DATE]
-                 [--format text|json|markdown] [--governance-dir DIR]
+                 [--evidence CHECK=PATH]... [--format text|json|markdown] [--governance-dir DIR]
   doctor         Report the Keelume version, the native target and the Git version
 
 Options:
@@ -162,8 +166,9 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
 }
 
 /// The judgment `check` and `status` share, with the head side's root, `None` when the
-/// checkout is unconfigured (CHECK-02). Every record is decoded and validated, and the local
-/// file read, before Git builds the head tree, which writes no Git object either (GEN-02).
+/// checkout is unconfigured (CHECK-02). Every record and evidence input is decoded and
+/// validated, and the local file read, before Git builds the head tree, which writes no Git
+/// object either (GEN-02).
 fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let top = git::top(Path::new("."))?;
     let named = named(args.governance_dir.clone());
@@ -196,6 +201,12 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         files::followed(&top, links.as_ref(), &head.project.path, head.outputs())?;
         roots = Some((base, head));
     }
+    // An unconfigured checkout declares no check.
+    let none = BTreeMap::new();
+    let checks = roots
+        .as_ref()
+        .map_or(&none, |(_, head)| &head.project.record.checks);
+    let (inputs, receipts) = evidence(&args.evidence, checks)?;
     // The local file and the index's hidden entries matter only for a `WORKTREE` head.
     let (ignore, hidden) = match commit {
         None => (files::ignore(&top)?, git::hidden(&top)?),
@@ -215,10 +226,49 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         tree_sha,
         as_of: args.as_of.clone().unwrap_or_else(today),
     };
-    match roots {
-        None => Ok((check::observe(facts), None)),
-        Some((base, head)) => Ok((check::judge(base.as_ref(), &head, facts), Some(head))),
+    let Some((base, head)) = roots else {
+        return Ok((check::observe(facts), None));
+    };
+    let evidence = Evidence {
+        inputs,
+        receipts,
+        env: ExecutionEnv {
+            os: env::consts::OS.to_owned(),
+            arch: env::consts::ARCH.to_owned(),
+        },
+        // For `WORKTREE`, the receipts of `HEAD`'s commit are the head's own.
+        commit: commit.or_else(|| git::commit(&top, "HEAD").ok()),
+    };
+    let report = check::judge(base.as_ref(), &head, facts, evidence);
+    Ok((report, Some(head)))
+}
+
+/// The `--evidence` inputs in order (EVID-01): the output of a declared check, decoded in its
+/// format, or a receipt. Neither a path nor a name is ever echoed.
+fn evidence(
+    given: &[(String, PathBuf)],
+    checks: &BTreeMap<String, Check>,
+) -> Result<(Vec<Input>, Vec<Receipt>), String> {
+    let (mut inputs, mut receipts) = (Vec::new(), Vec::new());
+    for (name, path) in given {
+        let check = checks.get(name);
+        if check.is_none() && name != "receipt" {
+            return Err("an evidence input names an undeclared check".to_owned());
+        }
+        let bytes = files::evidence(path)?;
+        let malformed = || "an evidence input is malformed".to_owned();
+        let Some(check) = check else {
+            receipts.push(decode::receipt(&bytes).map_err(|_| malformed())?);
+            continue;
+        };
+        inputs.push(Input {
+            check: name.clone(),
+            results: formats::cases(&check.format, &bytes).ok_or_else(malformed)?,
+            raw_sha256: decode::sha256_hex(&bytes),
+            reused: false,
+        });
     }
+    Ok((inputs, receipts))
 }
 
 /// The record files of the root's base and head sides, `None` for a side without a root: a
