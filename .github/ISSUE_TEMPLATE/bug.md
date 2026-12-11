@@ -9,4 +9,4 @@ Include the Keelume version, native target, command, and smallest public input t
 
 ## Expected and observed results
 
-Include the exit code and the relevant diagnostic. Link the matching acceptance criterion if known.
+Include the exit code and the relevant diagnostic. Link the matching requirement ID from `docs/REQUIREMENTS.md` if known.

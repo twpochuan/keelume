@@ -1,46 +1,28 @@
-use keelume_core::ports::ReportRenderer;
-use keelume_model::wire::Report;
+//! Plain-text output.
 
-pub(super) const ADAPTER: &dyn ReportRenderer = &Text;
+use keelume_model::HostReport;
 
-struct Text;
-
-fn measured(count: Option<u64>) -> String {
-    count.map_or_else(|| "unavailable".into(), |n| n.to_string())
+pub(crate) fn doctor(version: &str, host: &HostReport) -> String {
+    format!(
+        "Version: {version}\nTarget: {}\nGit: {}",
+        host.target.triple(),
+        host.git_version
+    )
 }
 
-impl ReportRenderer for Text {
-    fn render_doctor(&self, target: &str) -> Result<String, String> {
-        Ok(format!(
-            "Target: {target}\nExecutable: located\nGit: available"
-        ))
-    }
+#[cfg(test)]
+mod tests {
+    use keelume_model::{HostReport, NativeTarget};
 
-    fn render(&self, report: &Report) -> Result<String, String> {
-        let counts = report.counts.as_ref().map_or_else(
-            || "unavailable".into(),
-            |c| {
-                format!(
-                    "{} passed, {} failed, {} skipped",
-                    measured(c.passed),
-                    measured(c.failed),
-                    measured(c.skipped)
-                )
-            },
+    #[test]
+    fn doctor_lists_version_target_and_git() {
+        let host = HostReport {
+            target: NativeTarget::LinuxArm64,
+            git_version: "2.47.1".to_owned(),
+        };
+        assert_eq!(
+            super::doctor("2.0.0", &host),
+            "Version: 2.0.0\nTarget: aarch64-unknown-linux-gnu\nGit: 2.47.1"
         );
-        let mut output = format!(
-            "Trust: {}\nGovernance changes: {}\nPolicy: {}\nTree: {}\nTests: {}\n{}",
-            report.trust_tier.as_str(),
-            report.governance_changes.join(", "),
-            report.policy_digest.as_deref().unwrap_or("unavailable"),
-            report.tree_sha.as_deref().unwrap_or("unavailable"),
-            counts,
-            report.verdict.as_str()
-        );
-        for finding in &report.findings {
-            output.push('\n');
-            output.push_str(&finding.message);
-        }
-        Ok(output)
     }
 }

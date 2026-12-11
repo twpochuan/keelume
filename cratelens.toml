@@ -1,13 +1,5 @@
-# Review alongside the G01-G13 acceptance pairs in docs/CORPUS.md.
-# G01: file-per-entity storage. G02: bind evidence to product tree and environment.
-# G03: isolate obligation digests. G04: forward issues only through explicit rebinds.
-# G05: one decision engine. G06: version-first wire decode, version fence and goldens.
-# G07: pure Rust judgments. G08: keep domain SQL and bytecode out of the core.
-# G09: twelve commands with preflight. G10: one fail-closed verdict precedence.
-# G11: no unsafe, FFI or nonportable locking. G12: real unit tests and measured caches.
-# G13: paired checks and real uncustomized multi-ecosystem evidence.
-# The rules below check compiler-visible boundaries. CI, fixtures and review
-# enforce the behavioral and release requirements that depend on observed results.
+# Compiler-resolved architecture policy. CI checks the dev and release scenarios with
+# strict waivers. CONTRIBUTING.md explains the guardrails these rules enforce.
 version = 1
 
 [scenarios.dev]
@@ -31,26 +23,19 @@ reason = "Keep Keelume offline on every supported host."
 [[rules.forbid]]
 id = "pure-model"
 from = "keelume_model::**"
-to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**"]
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**"]
 reason = "Represent governance data without observing host state."
 
 [[rules.forbid]]
 id = "pure-core"
 from = "keelume_core::**"
-to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**"]
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**"]
 reason = "Evaluate facts supplied by the caller."
 
 [[rules.forbid]]
 id = "pure-renderers"
 from = "keelume_cli::adapters::render::**"
-to = [
-    "std::fs::**", "std::process::**", "std::env::**", "std::time::**",
-    "std::net::**", "std::io::**", "std::thread::**",
-    "std::path::Path::metadata", "std::path::Path::symlink_metadata",
-    "std::path::Path::read_dir", "std::path::Path::read_link",
-    "std::path::Path::exists", "std::path::Path::try_exists", "std::path::Path::is_file",
-    "std::path::Path::is_dir", "std::path::Path::is_symlink",
-]
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Render supplied data in memory. The composition root writes the output."
 
 [[rules.layers]]
@@ -67,14 +52,32 @@ reason = "Keep module dependencies acyclic."
 [[rules.gateway]]
 id = "portable-paths"
 targets = ["std::path::Path::components", "std::path::Path::canonicalize", "std::fs::canonicalize"]
-only_from = ["keelume_cli::paths"]
-reason = "Resolve native paths inside the path adapter."
+only_from = []
+reason = "Resolve native paths only inside the path adapter. No module needs one yet."
+
+[[rules.gateway]]
+id = "path-probes"
+targets = [
+    "std::path::Path::metadata", "std::path::Path::symlink_metadata",
+    "std::path::Path::read_dir", "std::path::Path::read_link",
+    "std::path::Path::exists", "std::path::Path::try_exists", "std::path::Path::is_file",
+    "std::path::Path::is_dir", "std::path::Path::is_symlink",
+]
+only_from = []
+reason = "Only a filesystem adapter may ask the host about a path. No module needs one yet."
 
 [[rules.gateway]]
 id = "process-commands"
 targets = ["std::process::Command::**"]
-only_from = ["keelume_cli::adapters::vcs::git"]
-reason = "Only the Git adapter starts child processes in Stage 0."
+only_from = ["keelume_cli::adapters::vcs::git", "cli"]
+reason = "Only the Git adapter starts child processes. The end-to-end tests start the keelume binary."
+
+[[rules.unreferenced]]
+id = "cli-reachable-only"
+from = "**"
+roots = ["keelume::main"]
+severity = "error"
+reason = "Every production item across model, core, and cli must be reachable from the real keelume binary."
 
 [manifest]
 forbid_patches = true
@@ -91,40 +94,38 @@ severity = "error"
 
 [modules.keelume_model.allow_internal]
 "" = []
-"wire" = ["wire::decode"]
-"wire::decode" = []
-"wire::tests" = ["wire", "wire::decode"]
+"tests" = [""]
 [modules.keelume_model.allow_external]
 "" = []
-"wire" = []
-"wire::decode" = []
-"wire::tests" = []
+"tests" = []
 
 [modules.keelume_core.allow_internal]
-"" = []
+"" = ["ports"]
 "ports" = []
 "tests" = [""]
 [modules.keelume_core.allow_external]
 "" = ["keelume_model"]
-"ports" = ["keelume_model::wire"]
+"ports" = []
 "tests" = ["keelume_model"]
 
 [modules.keelume_cli.allow_internal]
-"" = ["adapters::render", "adapters::vcs", "paths"]
+"" = ["adapters::render::text", "adapters::vcs::git"]
 "adapters" = []
-"adapters::render" = ["adapters::render::text"]
-"adapters::render::text" = ["adapters"]
-"adapters::vcs" = ["adapters::vcs::git"]
-"adapters::vcs::git" = ["adapters"]
-"paths" = []
+"adapters::render" = []
+"adapters::render::text" = []
+"adapters::render::text::tests" = ["adapters::render::text"]
+"adapters::vcs" = []
+"adapters::vcs::git" = []
+"adapters::vcs::git::tests" = ["adapters::vcs::git"]
 [modules.keelume_cli.allow_external]
-"" = ["keelume_core", "keelume_core::ports", "keelume_model"]
+"" = ["keelume_core"]
 "adapters" = []
-"adapters::render" = ["keelume_core::ports"]
-"adapters::render::text" = ["keelume_core::ports", "keelume_model::wire"]
-"adapters::vcs" = ["keelume_core::ports"]
+"adapters::render" = []
+"adapters::render::text" = ["keelume_model"]
+"adapters::render::text::tests" = ["keelume_model"]
+"adapters::vcs" = []
 "adapters::vcs::git" = ["keelume_core::ports"]
-"paths" = []
+"adapters::vcs::git::tests" = []
 
 # Cargo compiles the public binary as a distinct crate from the CLI library.
 [modules.keelume.allow_internal]

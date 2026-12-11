@@ -1,16 +1,18 @@
 ## Change
 
-Which acceptance criterion or public contract does this change affect?
+Name the milestone and the requirement IDs from `docs/REQUIREMENTS.md` that this change delivers or affects.
 
-## Verification
+## Live proof
 
-Give the commands and observed results for the passing and failing cases. For an adapter, identify the port, registry ID, and any changed CrateLens edges.
+Paste the `keelume` commands you ran against a real Git checkout, with their exit codes and output.
 
-## Anti-regression review
+## Budget
 
-Mark the applicable groups and cite the affected rule and its evidence. Explain any group outside the scope of the change. See [the contribution rules](https://github.com/twpochuan/keelume/blob/main/CONTRIBUTING.md#design-rules-for-reviewing-a-change).
+Paste the output of `python3 tools/check-budgets.py` and link the green four-host CI run.
 
-- [ ] Independent records (G01), tree and environment binding (G02), isolated review digests (G03), explicit Issue rebinding (G04).
-- [ ] One judgment engine (G05), version-first decoding (G06), tested safe Rust rules (G07), domain-independent core (G08).
-- [ ] Command budget (G09), fail-closed verdicts (G10), portable process and storage boundaries (G11).
-- [ ] Executed tests and measured need for caching (G12), paired cases and real held-out evidence (G13).
+## Self-check
+
+- [ ] A person can hand-write every TOML file involved in under two minutes, with no duplicated check lists.
+- [ ] CrateLens and the budget guard pass with headroom, and every production item is reachable from the binary.
+- [ ] The change adds no defensive bloat and no product-domain logic.
+- [ ] I ran the compiled binary end to end and verified the commands, exit codes and output above.

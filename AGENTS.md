@@ -1,11 +1,36 @@
 # Working on Keelume
 
-Use English for file and directory names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Apply the same rule to private governance records. Run `python3 tools/check-english.py` from the checkout before pushing.
+Keelume v2 is a small, single-binary Safe Rust gate for project commitments, change impact and verification evidence. It runs locally and in CI on four native targets. `docs/REQUIREMENTS.md` is the black-box contract, `docs/CORPUS.md` holds its acceptance pairs, and `CONTRIBUTING.md` explains every check named here.
 
-Keep plans, reviews, receipts, and handoffs for this project in its separate private Git repository. Record the public product commit in private records. Keep private paths, identifiers, and records out of product commits and archives. A clean product checkout must build, check, and package independently.
+## How work is delivered
 
-Use Git and GitHub Actions for Stage 0. After owner review, legacy Keelume governs Stages 1 and 2 in the private repository. During Stage 2, compare v2 shadow results against the authoritative reviews for the same commits and PRs. Switch private governance to v2 in Stage 3 only after four-host qualification, real multi-ecosystem evidence and shadow parity pass. Preserve the original Stage 1 and 2 receipts at cutover.
+- Use English for file names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Run `python3 tools/check-english.py` before pushing.
+- Develop through ordinary GitHub pull requests, automated CI and owner review. No other governance tool, private record store or earlier Keelume release takes part in developing this repository.
+- Deliver one pull request per milestone: Reset, then Slices 1 to 4. Each one ships working commands, tested end to end against the compiled binary. Never open a library-only pull request.
+- Stop after each pull request. Report the production and test line counts, the production file count, the green four-host CI run and live command output, then wait for owner approval before starting the next milestone.
+- Keep `README.md` brief until the release stage. Never merge a release pull request, push a release tag or publish a release without explicit owner approval.
 
-Follow the stage boundaries and acceptance criteria in `docs/REQUIREMENTS.md` and the paired cases in `docs/CORPUS.md`. Use the pinned Rust toolchain. Declare ports in the core and register built-in adapters by category in the CLI. Keep parsers and renderers free of I/O. Follow `docs/ADAPTERS.md` when extending the versioned protocols or adding an adapter.
+## Guardrails
 
-Keep the README brief through Stage 2. The owner reviews each stage and explicitly approves release candidate merges, release tags, and publication.
+1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` catches most violations, but it counts tests and trait implementations, derives included, as uses, so review rejects what only they keep alive. Do not keep code alive for a later slice.
+2. `tools/check-budgets.py` caps production Rust lines and files for the active milestone and bans product-domain vocabulary in the core. Only the owner may raise a cap.
+3. `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
+4. Every pull request is a vertical slice of the command line.
+5. From Slice 1 on, CI runs the compiled binary on a hand-written fixture whose TOML files stay within 35 lines each and never repeat a check list.
+6. Every milestone ends with an owner review.
+
+## Write it plainly
+
+- Use the pinned toolchain, safe Rust and `std`. Add no unsafe code, `libc`, JavaScript, SQLite, runtime Lean or plugin runtime. Keep Keelume offline with no telemetry.
+- The model and the core stay free of I/O. Declare ports in `keelume_core::ports` and implement them by category under `keelume_cli::adapters`.
+- Keep product-domain logic out of Keelume. It checks dates, decisions, keyed evidence, path scope, reviews and digests. Product tests verify product behavior.
+- Prefer a few lines of standard library code to a defensive framework. Do not guard against a platform quirk, hostile input or crash window unless a requirement in `docs/REQUIREMENTS.md` and a test on a real host call for it. Never add test-only hooks to production code.
+- Derive serialization plainly, validate once at the boundary, and store each fact in one place.
+- Print or write workspace-relative forward-slash paths and logical IDs only. Never emit absolute paths, governance locations, user names or environment values.
+
+## Before opening a pull request
+
+1. Can a person hand-write every TOML file involved in under two minutes, with no duplicated check lists?
+2. Is every production item used by a command, and do CrateLens and `tools/check-budgets.py` pass with headroom to spare?
+3. Is the change free of defensive bloat and of product-domain logic?
+4. Did you run the compiled `keelume` binary end to end on a real Git checkout and record the commands, exit codes and output?
