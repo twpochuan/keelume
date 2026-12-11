@@ -75,8 +75,8 @@ reason = "Only the filesystem adapter may ask the host about a path."
 [[rules.gateway]]
 id = "process-commands"
 targets = ["std::process::Command::**"]
-only_from = ["keelume_cli::adapters::vcs::git", "cli", "corpus"]
-reason = "Only the Git adapter starts child processes. The end-to-end tests start the keelume binary."
+only_from = ["keelume_cli::adapters::vcs::git", "keelume_cli::adapters::exec::child", "cli", "corpus"]
+reason = "Only the Git adapter and the check runner start child processes. The end-to-end tests start the keelume binary."
 
 [[rules.unreferenced]]
 id = "cli-reachable-only"
@@ -133,13 +133,16 @@ severity = "error"
 
 [modules.keelume_cli.allow_internal]
 "" = [
-    "adapters::evidence::formats", "adapters::render::report", "adapters::render::text",
-    "adapters::store::decode", "adapters::store::files", "adapters::vcs::git", "args",
+    "adapters::evidence::formats", "adapters::exec::child", "adapters::render::report",
+    "adapters::render::text", "adapters::store::decode", "adapters::store::files",
+    "adapters::vcs::git", "args",
 ]
 "adapters" = []
 "adapters::evidence" = []
 "adapters::evidence::formats" = []
 "adapters::evidence::formats::tests" = ["adapters::evidence::formats"]
+"adapters::exec" = []
+"adapters::exec::child" = ["adapters::store::decode", "adapters::store::files"]
 "adapters::render" = []
 "adapters::render::report" = []
 "adapters::render::text" = []
@@ -162,12 +165,16 @@ severity = "error"
 "adapters::evidence" = []
 "adapters::evidence::formats" = ["keelume_model::records"]
 "adapters::evidence::formats::tests" = ["keelume_model::records"]
+"adapters::exec" = []
+"adapters::exec::child" = []
 "adapters::render" = []
 "adapters::render::report" = ["keelume_model::report"]
 "adapters::render::text" = ["keelume_model"]
 "adapters::render::text::tests" = ["keelume_model"]
 "adapters::store" = []
-"adapters::store::decode" = ["keelume_core::root", "keelume_model::records"]
+"adapters::store::decode" = [
+    "keelume_core::evidence", "keelume_core::root", "keelume_model::records",
+]
 "adapters::store::decode::tests" = []
 "adapters::store::files" = ["keelume_core::root"]
 "adapters::store::files::tests" = []

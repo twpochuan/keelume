@@ -25,6 +25,10 @@ pub(crate) struct Check {
     pub(crate) governance_dir: Option<PathBuf>,
     /// Each `--evidence CHECK=PATH` in order, `receipt` naming a receipt (EVID-01).
     pub(crate) evidence: Vec<(String, PathBuf)>,
+    /// Whether `--run` runs the checks that the judgment names (RUN-01).
+    pub(crate) run: bool,
+    /// The `--report-dir`, which receives the report too (RUN-02).
+    pub(crate) report_dir: Option<PathBuf>,
 }
 
 pub(crate) enum Format {
@@ -63,6 +67,7 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
                 "--as-of",
                 "--format",
                 "--governance-dir",
+                "--report-dir",
             ];
             // `--evidence` alone may repeat, so its values are taken out first, but never one
             // that another flag takes.
@@ -81,7 +86,7 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
                     others.extend(rest.next());
                 }
             }
-            let flags = flags(&others, &valued, &["--allow-unconfigured"])?;
+            let flags = flags(&others, &valued, &["--allow-unconfigured", "--run"])?;
             let check = judgment(&flags)?;
             Some(Command::Check(Check { evidence, ..check }))
         }
@@ -110,6 +115,8 @@ fn judgment(flags: &BTreeMap<&str, &str>) -> Option<Check> {
         format,
         governance_dir: flags.get("--governance-dir").map(PathBuf::from),
         evidence: Vec::new(),
+        run: flags.contains_key("--run"),
+        report_dir: flags.get("--report-dir").map(PathBuf::from),
     })
 }
 

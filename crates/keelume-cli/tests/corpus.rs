@@ -6,8 +6,10 @@ use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
-    process::{self, Command},
-    time::{Duration, SystemTime},
+    process::{self, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -46,7 +48,7 @@ fn demo_files(waived: bool) -> BTreeMap<&'static str, String> {
     // Git ignores `out/`, so its outputs stay on disk and out of every commit.
     let mut files = BTreeMap::from([
         (".gitignore", "out/\n".to_owned()),
-        ("emit.py", EMIT.to_owned()),
+        ("emit.py", emit(COPY)),
         ("out/fail.xml", junit("<failure/>")),
         ("out/pass.xml", junit("")),
         ("out/skip.xml", junit("<skipped/>")),
@@ -61,8 +63,18 @@ fn demo_files(waived: bool) -> BTreeMap<&'static str, String> {
     files
 }
 
-const EMIT: &str = "import shutil\nimport sys\n\n\
-    variant = sys.argv[1] if len(sys.argv) > 1 else \"pass\"\n\
+/// `emit.py`: it notes each run, with its arguments, in `out/runs`, which Git ignores, then runs
+/// `body`.
+fn emit(body: &str) -> String {
+    format!(
+        "import shutil\nimport sys\n\nwith open(\"out/runs\", \"a\") as runs:\n    \
+         runs.write(\" \".join(sys.argv) + \"\\n\")\n{body}"
+    )
+}
+
+/// The body of the fixture's `emit.py`: it copies one output, `pass` unless its argument names
+/// another, to `out/unit.xml`.
+const COPY: &str = "variant = sys.argv[1] if len(sys.argv) > 1 else \"pass\"\n\
     shutil.copy(f\"out/{variant}.xml\", \"out/unit.xml\")\n";
 
 /// A cargo-nextest JUnit report of the cases `demo::ok`, holding `ok`, and `demo::deny`.
@@ -454,7 +466,7 @@ const P04_REPORT: &str = r#"{
   "governance_changes": [],
   "policy_digest": "d6a1cebf46005cd6d27ff46f162e88bed72c07eb3596b01ccee2643bfb3fd418",
   "counts": null,
-  "tree_sha": "1cafbde49b934196a347108fc09d6fe855c7ec0c",
+  "tree_sha": "cffb1e760ddb96ea6d7815e90ae2b6b515fa3971",
   "as_of": "2027-01-15",
   "verdict": "PASS",
   "obligations": [
@@ -1697,6 +1709,9 @@ const PASS_SHA256: &str = "da2f803118ead1b802ea8210035b0e191761054c823feefc251d6
 const FAIL_SHA256: &str = "e606184ef9a903b2244b86295abbbf3286cb729350627595b014e97d2c3357c2";
 /// A stored receipt. Keelume reads its name without recomputing it from the content.
 const STORED: &str = ".keelume/evidence/EV-0123456789ab.json";
+/// The SHA-256 of the compact JSON of `[checks.unit]`, computed apart from Keelume:
+/// {"command":["python3","emit.py"],"format":"junit","output":"out/unit.xml"}
+const UNIT_DIGEST: &str = "3d45f090e8cb4311e399b60f4d717c8346919f4c9a9fdeb604e80f78160fbb2f";
 
 /// A receipt of `unit` holding the cases of `out/pass.xml` in the work tree `tree`, produced at
 /// `commit` on this host.
@@ -1705,9 +1720,7 @@ fn receipt(tree: &str, commit: &str) -> Value {
         "schema_version": 1,
         "id": "EV-0123456789ab",
         "check_id": "unit",
-        // The SHA-256 of the compact JSON of `[checks.unit]`, computed apart from Keelume:
-        // {"command":["python3","emit.py"],"format":"junit","output":"out/unit.xml"}
-        "check_digest": "3d45f090e8cb4311e399b60f4d717c8346919f4c9a9fdeb604e80f78160fbb2f",
+        "check_digest": UNIT_DIGEST,
         "tree_sha": tree,
         "execution_env": {"os": env::consts::OS, "arch": env::consts::ARCH},
         "raw_sha256": PASS_SHA256,
@@ -2883,4 +2896,1112 @@ fn exception_edits_and_additions_need_no_decision() {
     ]);
     assert_eq!(report["governance_changes"], changes);
     assert_eq!(report["findings"], json!([]));
+}
+
+/// Why `--run` refuses a head, which names no ref.
+const UNCLEAN: &str = "--run needs the work tree or a clean checked-out HEAD";
+
+/// `check --base B --format json --as-of 2027-01-15 --run` with more arguments.
+fn with_run(demo: &Demo, more: &[&str]) -> Run {
+    demo.check(&[&AS_OF[..], &["--run"], more].concat())
+}
+
+/// Takes what `emit.py` noted of its runs, one line each, which leaves none noted.
+fn taken(demo: &Demo) -> String {
+    let path = demo.dir.join("out/runs");
+    let noted = fs::read_to_string(&path).unwrap_or_default();
+    let _ = fs::remove_file(&path);
+    // Python writes text with CRLF line endings on Windows.
+    noted.replace("\r\n", "\n")
+}
+
+/// Rewrites `emit.py` on disk to run `body` once it noted its run.
+fn reemit(demo: &Demo, body: &str) {
+    write(&demo.dir.join("emit.py"), &emit(body));
+}
+
+/// The `--format markdown` report of the fixture with `pass`.
+fn markdown_with_pass(demo: &Demo) -> String {
+    let args = [&CHECK[..3], &["--format", "markdown"], &AS_OF, &WITH_PASS].concat();
+    let run = demo.keelume(&args);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""), "{run:?}");
+    run.stdout
+}
+
+/// A file of a report directory.
+fn reported(dir: &Path, name: &str) -> String {
+    fs::read_to_string(dir.join(name)).expect("the report directory holds the file")
+}
+
+/// Why a report file or a receipt is not written (GEN-02).
+const UNWRITTEN: &str = "a report file or a receipt cannot be written";
+
+/// The names of the files in the `evidence/` directory of the root at `root`, sorted, none
+/// without that directory.
+fn receipts(root: &Path) -> Vec<String> {
+    let entries = fs::read_dir(root.join("evidence")).into_iter().flatten();
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
+    let demo = Demo::new("p11", false, |_| {});
+    // The run's output counts as the same bytes given by `--evidence` (R1.1), compared before
+    // the run leaves its receipt.
+    let supplied = demo.check(&[&AS_OF[..], &WITH_PASS].concat());
+    let markdown = markdown_with_pass(&demo);
+    let run = with_run(&demo, &["--report-dir", "out/r"]);
+    let report = run.report(0);
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(run.stdout, supplied.stdout);
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 2, "failed": 0, "skipped": 0})
+    );
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["evidence_method"], "direct");
+        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+    }
+    // R2.13: the `--format json` and `--format markdown` texts, in a directory created.
+    let dir = demo.dir.join("out/r");
+    assert_eq!(reported(&dir, "keelume-report.json"), run.stdout);
+    assert_eq!(reported(&dir, "keelume-report.md"), markdown);
+    // From now on the head side holds the run's receipt, of those bytes.
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+    let supplied = demo.check(&[&AS_OF[..], &WITH_PASS].concat());
+    let markdown = markdown_with_pass(&demo);
+
+    // T1b: started in `src/`, the command still runs at the top, and the report directory is
+    // relative to the current directory.
+    let args = [
+        &CHECK[..],
+        &AS_OF,
+        &["--run", "--report-dir", "../out/t1b/nested"],
+    ]
+    .concat();
+    let from_src = demo.scratch.keelume(&demo.dir.join("src"), &args, &[]);
+    assert_eq!(from_src.stdout, supplied.stdout);
+    assert_eq!(taken(&demo), "emit.py\n");
+    let dir = demo.dir.join("out/t1b/nested");
+    assert_eq!(reported(&dir, "keelume-report.json"), supplied.stdout);
+
+    // Without `--run`, stdout follows `--format` and the files do not.
+    let more = ["--report-dir", "out/r"];
+    let args = [
+        &CHECK[..3],
+        &["--format", "text"],
+        &AS_OF,
+        &WITH_PASS,
+        &more,
+    ]
+    .concat();
+    let text = demo.keelume(&args);
+    assert_eq!((text.code, text.stderr.as_str()), (0, ""), "{text:?}");
+    assert!(!text.stdout.starts_with('{') && text.stdout != markdown);
+    let dir = demo.dir.join("out/r");
+    assert_eq!(reported(&dir, "keelume-report.json"), supplied.stdout);
+    assert_eq!(reported(&dir, "keelume-report.md"), markdown);
+    assert_eq!(taken(&demo), "");
+
+    // R2.14: exit 3 writes no report, and a directory that cannot be written is exit 3.
+    let refused = with_run(&demo, &["--head", "B", "--report-dir", "out/none"]);
+    assert_eq!(refused.config_error(), UNCLEAN);
+    assert!(fs::metadata(demo.dir.join("out/none")).is_err());
+    let more = ["--report-dir", "out/pass.xml"];
+    let reason = demo.check(&[&AS_OF[..], &WITH_PASS, &more].concat());
+    assert_eq!(reason.config_error(), UNWRITTEN);
+
+    // R1.7: Waived, nothing runs.
+    let waived = Demo::new("p11-waived", true, |_| {});
+    let report = with_run(&waived, &[]).report(0);
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["evidence_method"], "none");
+    }
+    assert_eq!(taken(&waived), "");
+}
+
+/// The receipt that a run of `unit` writes for the cases of `out/pass.xml`: pretty JSON with a
+/// final newline, its fields in the order of REQUIREMENTS.md.
+const PASS_RECEIPT: &str = r#"{
+  "schema_version": 1,
+  "id": "<id>",
+  "check_id": "unit",
+  "check_digest": "<check_digest>",
+  "tree_sha": "<tree>",
+  "execution_env": {
+    "os": "<os>",
+    "arch": "<arch>"
+  },
+  "raw_sha256": "<raw>",
+  "commit_sha": "<commit>",
+  "counts": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "results": [
+    {
+      "id": "demo::ok",
+      "outcome": "pass"
+    },
+    {
+      "id": "demo::deny",
+      "outcome": "pass"
+    }
+  ]
+}
+"#;
+
+/// The ID that STORE-04 gives a receipt of `unit` for the tree `tree` and the raw output `raw`
+/// on this host, computed apart from Keelume: Python's `hashlib` over the compact JSON array of
+/// its `check_id`, `check_digest`, `tree_sha`, `execution_env` and `raw_sha256`.
+fn receipt_id(demo: &Demo, tree: &str, raw: &str) -> String {
+    let script = "import hashlib, json, sys\n\
+        check, digest, tree, os, arch, raw = sys.argv[1:]\n\
+        named = [check, digest, tree, {\"os\": os, \"arch\": arch}, raw]\n\
+        text = json.dumps(named, separators=(\",\", \":\"))\n\
+        print(hashlib.sha256(text.encode()).hexdigest()[:12])\n";
+    let (os, arch) = (env::consts::OS, env::consts::ARCH);
+    let output = demo
+        .scratch
+        .command("python3", &demo.dir)
+        .args(["-c", script, "unit", UNIT_DIGEST, tree, os, arch, raw])
+        .output()
+        .expect("python3 starts");
+    assert!(output.status.success(), "{output:?}");
+    let hex = String::from_utf8(output.stdout).expect("Python prints UTF-8");
+    format!("EV-{}", hex.trim())
+}
+
+#[test]
+fn p11_a_clean_run_writes_one_receipt_named_per_store_04_that_reruns_keep() {
+    let demo = Demo::new("p11-receipt", false, |_| {});
+    let root = demo.dir.join(".keelume");
+    let report = with_run(&demo, &[]).report(0);
+    assert_eq!(taken(&demo), "emit.py\n");
+    let tree = report["tree_sha"].as_str().unwrap();
+    let commit = demo.scratch.git(&demo.dir, &["rev-parse", "HEAD"]);
+    let id = receipt_id(&demo, tree, PASS_SHA256);
+    assert_eq!(receipts(&root), [format!("{id}.json")]);
+    let path = root.join("evidence").join(format!("{id}.json"));
+    let text = fs::read_to_string(&path).unwrap();
+    let expected = PASS_RECEIPT
+        .replace("<id>", &id)
+        .replace("<check_digest>", UNIT_DIGEST)
+        .replace("<tree>", tree)
+        .replace("<os>", env::consts::OS)
+        .replace("<arch>", env::consts::ARCH)
+        .replace("<raw>", PASS_SHA256)
+        .replace("<commit>", commit.trim());
+    assert_eq!(text, expected);
+    // The lock that guarded the write stays, empty.
+    let lock = fs::metadata(root.join(".keelume.lock")).expect("the lock file stays");
+    assert!(lock.is_file() && lock.len() == 0);
+
+    // A rerun keeps the receipt as it is, though it was edited by hand to other counts in
+    // another layout, which still decodes.
+    let mut edited: Value = serde_json::from_str(&text).unwrap();
+    edited["counts"]["passed"] = json!(9);
+    let edited = edited.to_string();
+    for kept in [&text, &edited] {
+        write(&path, kept);
+        assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+        assert_eq!(taken(&demo), "emit.py\n");
+        assert_eq!(receipts(&root), [format!("{id}.json")]);
+        assert_eq!(&fs::read_to_string(&path).unwrap(), kept);
+    }
+    assert_eq!(fs::metadata(root.join(".keelume.lock")).unwrap().len(), 0);
+}
+
+#[test]
+fn p11_a_root_locked_elsewhere_is_a_configuration_error_after_10_s() {
+    let demo = Demo::new("p11-lock", false, |_| {});
+    let root = demo.dir.join(".keelume");
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".keelume.lock"))
+        .expect("the lock file opens");
+    lock.lock().expect("the test takes the lock");
+    // Another thread of the test process holds it until it is told to let go.
+    let (release, held) = mpsc::channel::<()>();
+    let holder = thread::spawn(move || {
+        let _ = held.recv();
+        drop(lock);
+    });
+    // Readers never take the lock, nor does a run that leaves no receipt: one of a work tree
+    // that is not clean writes its report files at once.
+    assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
+    status(&demo, &["--format", "json"]).report(0);
+    let source = demo.dir.join("src/a.rs");
+    write(&source, "pub fn a() {}\n");
+    let report = with_run(&demo, &["--report-dir", "out/dirty"]).report(0);
+    assert_eq!(report["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert!(fs::metadata(demo.dir.join("out/dirty/keelume-report.json")).is_ok());
+    demo.scratch
+        .git(&demo.dir, &["checkout", "-q", "--", "src/a.rs"]);
+    assert_eq!(receipts(&root), Vec::<String>::new());
+
+    // A clean run waits 10 s for the lock, then exits 3 having written nothing.
+    let start = Instant::now();
+    let locked = with_run(&demo, &["--report-dir", "out/r"]);
+    let elapsed = start.elapsed();
+    release.send(()).expect("the holder waits");
+    holder.join().expect("the holder lets go");
+    assert_eq!(locked.config_error(), "the governance root is locked");
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&root), Vec::<String>::new());
+    assert!(fs::metadata(demo.dir.join("out/r")).is_err());
+    // Once it is free, the run writes both. The locked run took that long and its wait, which
+    // is 10 s and under 12 s on a host of any speed.
+    let start = Instant::now();
+    assert_eq!(with_run(&demo, &["--report-dir", "out/r"]).code, 0);
+    let free = start.elapsed();
+    assert!(elapsed >= Duration::from_secs(10), "{elapsed:?}");
+    assert!(elapsed < free + Duration::from_secs(12), "{elapsed:?}");
+    assert_eq!(receipts(&root).len(), 1);
+    assert!(fs::metadata(demo.dir.join("out/r/keelume-report.md")).is_ok());
+}
+
+#[test]
+fn a_root_that_cannot_take_a_receipt_is_a_configuration_error_writing_nothing() {
+    let demo = Demo::new("receipt-unwritable", false, |_| {});
+    let root = demo.dir.join(".keelume");
+    let unwritable = "the governance root cannot be written";
+    // A lock file that cannot be opened.
+    fs::create_dir_all(root.join(".keelume.lock")).unwrap();
+    let reason = with_run(&demo, &["--report-dir", "out/r"]).config_error();
+    assert_eq!(reason, unwritable);
+    assert!(fs::metadata(demo.dir.join("out/r")).is_err());
+    fs::remove_dir(root.join(".keelume.lock")).unwrap();
+    // An `evidence` that is not a directory: no report file is written either, nor is one
+    // left under a temporary name.
+    write(&root.join("evidence"), "");
+    let reason = with_run(&demo, &["--report-dir", "out/r"]).config_error();
+    assert_eq!(reason, UNWRITTEN);
+    assert_eq!(fs::read_dir(demo.dir.join("out/r")).unwrap().count(), 0);
+    fs::remove_file(root.join("evidence")).unwrap();
+    // A report directory that cannot be written leaves no receipt, nor its temporary file.
+    let reason = with_run(&demo, &["--report-dir", "out/pass.xml"]).config_error();
+    assert_eq!(reason, UNWRITTEN);
+    assert_eq!(receipts(&root), Vec::<String>::new());
+    // Nor does a report file whose name a directory holds: the other one is not left alone.
+    fs::create_dir_all(demo.dir.join("out/held/keelume-report.json")).unwrap();
+    let reason = with_run(&demo, &["--report-dir", "out/held"]).config_error();
+    assert_eq!(reason, UNWRITTEN);
+    assert_eq!(fs::read_dir(demo.dir.join("out/held")).unwrap().count(), 1);
+    assert_eq!(receipts(&root), Vec::<String>::new());
+    assert_eq!(taken(&demo), "emit.py\nemit.py\nemit.py\nemit.py\n");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(receipts(&root).len(), 1);
+}
+
+/// An `emit.py` body that prints a JUnit report of `demo::ok`, `demo::deny` and 1,000 more
+/// passed cases, whose receipt holds about 64 KiB.
+const MANY: &str = "many = \"\".join(f'<testcase name=\"c{i}\" classname=\"demo\"/>' \
+    for i in range(1000))\n\
+    sys.stdout.write('<testsuites><testsuite name=\"demo\"><testcase name=\"ok\" \
+    classname=\"demo\"/><testcase name=\"deny\" classname=\"demo\"/>' + many + \
+    '</testsuite></testsuites>')\n";
+
+#[cfg(unix)]
+#[test]
+fn a_run_killed_while_it_writes_a_receipt_leaves_no_receipt() {
+    let demo = Demo::new("receipt-killed", false, |files| {
+        edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
+        files.insert("emit.py", emit(MANY));
+    });
+    let root = demo.dir.join(".keelume");
+    // The host stops Keelume once it writes past 16 blocks of 512 or 1,024 bytes, which only the
+    // receipt does, as the command prints its report to a pipe: `SIGXFSZ` kills it, which leaves
+    // a temporary file, or where a parent ignores that signal, the write fails and leaves none.
+    let mut command = demo.scratch.command("sh", &demo.dir);
+    let limited = "ulimit -c 0; ulimit -f 16; exec \"$0\" \"$@\"";
+    command.args(["-c", limited, env!("CARGO_BIN_EXE_keelume")]);
+    command.args([&CHECK[..], &AS_OF, &["--run"]].concat());
+    let killed = command.output().expect("sh starts");
+    assert_ne!(killed.status.code(), Some(0), "{killed:?}");
+    let left = receipts(&root);
+    assert!(left.iter().all(|name| name.ends_with(".tmp")), "{left:?}");
+    // Readers never take what it left for a receipt, and the next run writes that receipt.
+    assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    let written = receipts(&root);
+    let written = written.iter().filter(|name| name.ends_with(".json"));
+    assert_eq!(written.count(), 1);
+    assert_eq!(demo.check(&AS_OF).report(0)["counts"]["passed"], 1002);
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
+}
+
+#[test]
+fn p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2() {
+    let demo = Demo::new("p13-written", false, |_| {});
+    let compact = || status(&demo, &["--compact", "--format", "json"]).report(0);
+    assert_eq!(compact()["pending_count"], 2);
+    with_run(&demo, &[]).report(0);
+    let [name] = &receipts(&demo.dir.join(".keelume"))[..] else {
+        panic!("one receipt");
+    };
+    let id = name.strip_suffix(".json").unwrap();
+    // Without `--run`, the receipt of `HEAD`'s commit credits directly, and `status` counts it.
+    let method = |more: &[&str]| {
+        let report = demo.check(&[&AS_OF[..], more].concat()).report(0);
+        let added = json!([{"id": id, "change": "added"}]);
+        assert_eq!(report["governance_changes"], added);
+        for obligation in report["obligations"].as_array().unwrap() {
+            assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+        }
+        report["obligations"][0]["evidence_method"].clone()
+    };
+    assert_eq!(method(&[]), "direct");
+    assert_eq!(compact()["pending_count"], 0);
+    // `H2` is another commit of `H`'s tree, which reads it on disk, and `H3` holds it.
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "--allow-empty", "-m", "H2"]);
+    assert_eq!(method(&[]), "reused");
+    demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
+    demo.scratch.git(&demo.dir, &["commit", "-q", "-m", "H3"]);
+    assert_eq!(method(&["--head", "HEAD"]), "reused");
+    assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[test]
+fn a_run_leaves_a_receipt_only_without_a_code_on_a_clean_checkout() {
+    let demo = Demo::new("receipt-clean", false, |_| {});
+    let root = demo.dir.join(".keelume");
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let none = Vec::<String>::new();
+    // R2.11: an entry the index hides, an unstaged edit or an untracked file leave the run
+    // direct evidence, but no receipt.
+    git(&["update-index", "--assume-unchanged", "src/a.rs"]);
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["hidden_index_entry src/a.rs"]);
+    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    git(&["update-index", "--no-assume-unchanged", "src/a.rs"]);
+    assert_eq!(receipts(&root), none);
+    write(&demo.dir.join("src/a.rs"), "pub fn a() {}\n");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    git(&["checkout", "-q", "--", "src/a.rs"]);
+    write(&demo.dir.join("src/n.rs"), "pub fn n() {}\n");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    fs::remove_file(demo.dir.join("src/n.rs")).unwrap();
+    assert_eq!(receipts(&root), none);
+    assert_eq!(taken(&demo), "emit.py\n".repeat(3));
+    // The clean checkout gets one.
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(receipts(&root).len(), 1);
+
+    // Each `emit.py` committed, so that the checkout is clean: a run that changes the work tree
+    // or exits 1 leaves none.
+    let commit = |body: &str| {
+        reemit(&demo, body);
+        git(&["commit", "-q", "-a", "-m", "emit"]);
+    };
+    commit(&format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"));
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["tree_changed unit"]);
+    fs::remove_file(demo.dir.join("src/n.rs")).unwrap();
+    commit("sys.exit(1)\n");
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["command_failed unit"]);
+    assert_eq!(receipts(&root).len(), 1);
+
+    // R2.9: a failed case is a receipt too, which credits the failure without a run.
+    commit("shutil.copy(\"out/fail.xml\", \"out/unit.xml\")\nsys.exit(100)\n");
+    let failed = [
+        owed("VIOLATION", &["failed_case unit:demo::ok"]),
+        owed("PASS", &[]),
+    ];
+    assert_eq!(gaps(&with_run(&demo, &[]).report(1)), failed);
+    let written = receipts(&root);
+    assert_eq!(written.len(), 2);
+    assert_eq!(gaps(&demo.check(&AS_OF).report(1)), failed);
+    let tree = demo.check(&AS_OF).report(1)["tree_sha"].clone();
+    let id = receipt_id(&demo, tree.as_str().unwrap(), FAIL_SHA256);
+    let text = fs::read_to_string(root.join("evidence").join(format!("{id}.json"))).unwrap();
+    let receipt: Value = serde_json::from_str(&text).unwrap();
+    let counts = json!({"passed": 1, "failed": 1, "skipped": 0});
+    assert_eq!(
+        (&receipt["counts"], &receipt["results"][0]["outcome"]),
+        (&counts, &json!("fail"))
+    );
+    assert_eq!(taken(&demo), "emit.py\n".repeat(4));
+}
+
+#[test]
+fn p11_nothing_runs_for_another_head_or_once_the_judgment_holds_a_violation() {
+    let demo = Demo::new("p11-n", false, |_| {});
+    // An output that a run would delete first.
+    let output = demo.dir.join("out/unit.xml");
+    let stale = junit("<failure/>");
+    write(&output, &stale);
+    assert_eq!(with_run(&demo, &["--head", "B"]).config_error(), UNCLEAN);
+    assert_eq!(fs::read_to_string(&output).unwrap(), stale);
+    assert_eq!(taken(&demo), "");
+
+    let added = BTreeMap::from([("src/.Keelume/x", "x\n".to_owned())]);
+    demo.scratch
+        .commit(&demo.dir, &added, "H adds a protected path");
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(
+        codes(&report, "findings"),
+        ["protected_path src/.Keelume/x"]
+    );
+    let owed_both = [
+        owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
+        owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
+    ];
+    assert_eq!(gaps(&report), owed_both);
+    assert_eq!(fs::read_to_string(&output).unwrap(), stale);
+    assert_eq!(taken(&demo), "");
+}
+
+#[test]
+fn p11_a_run_never_deletes_through_an_output_link_into_git() {
+    let demo = Demo::new("p11-link", false, |_| {});
+    fs::remove_dir_all(demo.dir.join("out")).expect("the outputs can be removed");
+    let marker = demo.dir.join(".git/unit.xml");
+    write(&marker, "kept\n");
+    link(".git", &demo.dir.join("out"));
+    // Git ignores the link, so the work tree stays clean: only the disk's links, which count
+    // under `--run` for a commit head too, though its own tree has none, keep the run off.
+    write(&demo.dir.join(".git/info/exclude"), "out\n");
+    for head in ["WORKTREE", "HEAD"] {
+        let reason = with_run(&demo, &["--head", head]).config_error();
+        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{head}");
+        assert_eq!(fs::read_to_string(&marker).unwrap(), "kept\n");
+        assert!(fs::metadata(demo.dir.join(".git/runs")).is_err());
+    }
+    let at_head = demo.check(&[&AS_OF[..], &["--head", "HEAD"]].concat());
+    assert_eq!(at_head.report(2)["verdict"], "INCOMPLETE");
+    unlink(&demo.dir.join("out"));
+}
+
+#[test]
+fn a_commit_head_runs_only_when_checked_out_and_clean() {
+    let demo = Demo::new("run-head", false, |_| {});
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let commit = git(&["rev-parse", "HEAD"]);
+    // R1.4: `HEAD` or any ref to its commit, clean but for ignored or locally ignored files.
+    write(
+        &demo.dir.join(".keelume-local.toml"),
+        "ignore = [\"tmp\"]\n",
+    );
+    write(&demo.dir.join("tmp/x"), "scratch\n");
+    for head in ["HEAD", commit.trim()] {
+        assert_eq!(
+            with_run(&demo, &["--head", head]).report(0)["verdict"],
+            "PASS"
+        );
+        assert_eq!(taken(&demo), "emit.py\n", "{head}");
+    }
+    // Both leave the one receipt of that commit.
+    let root = demo.dir.join(".keelume");
+    let [name] = &receipts(&root)[..] else {
+        panic!("one receipt");
+    };
+    let text = fs::read_to_string(root.join("evidence").join(name)).unwrap();
+    let receipt: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(receipt["commit_sha"], commit.trim());
+    // R1.3: another commit of the same tree, an unstaged edit, an untracked or staged file, or
+    // an entry the index hides.
+    let output = demo.dir.join("out/unit.xml");
+    let stale = junit("<failure/>");
+    let refused = |what: &str| {
+        write(&output, &stale);
+        let reason = with_run(&demo, &["--head", "HEAD"]).config_error();
+        assert_eq!(reason, UNCLEAN, "{what}");
+        assert_eq!(fs::read_to_string(&output).unwrap(), stale, "{what}");
+        assert_eq!(taken(&demo), "", "{what}");
+    };
+    let twin = git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "twin"]);
+    write(&output, &stale);
+    let reason = with_run(&demo, &["--head", twin.trim()]).config_error();
+    assert_eq!(reason, UNCLEAN);
+    assert_eq!(taken(&demo), "");
+    let source = demo.dir.join("src/a.rs");
+    write(&source, "pub fn a() {}\n");
+    refused("unstaged");
+    git(&["checkout", "-q", "--", "src/a.rs"]);
+    write(&demo.dir.join("src/n.rs"), "pub fn n() {}\n");
+    refused("untracked");
+    git(&["add", "src/n.rs"]);
+    refused("staged");
+    git(&["rm", "-q", "-f", "src/n.rs"]);
+    git(&["update-index", "--assume-unchanged", "src/a.rs"]);
+    refused("hidden");
+    git(&["update-index", "--no-assume-unchanged", "src/a.rs"]);
+    // The work tree runs whatever it holds, leaving no receipt unless it is clean.
+    write(&source, "pub fn a() {}\n");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&root).len(), 1);
+}
+
+/// P12's control: the fixture with `timeout_seconds = 5`.
+fn p12(test: &str) -> Demo {
+    let limit = edit(PROJECT, "junit\"\n", "junit\"\ntimeout_seconds = 5\n");
+    Demo::new(test, false, limit)
+}
+
+/// A run ending in INCOMPLETE `code` for `unit`: the obligations stay owed and no receipt is
+/// written.
+fn incomplete(demo: &Demo, code: &str) {
+    let root = demo.dir.join(".keelume");
+    let before = receipts(&root);
+    let report = with_run(demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), [format!("{code} unit")]);
+    assert_eq!(report["findings"][0]["verdict"], "INCOMPLETE", "{code}");
+    let owed_both = [
+        owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
+        owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
+    ];
+    assert_eq!(gaps(&report), owed_both, "{code}");
+    assert_eq!(receipts(&root), before, "{code}");
+}
+
+/// An `emit.py` body that leaves a descendant holding its stdout for 10 s, in the temp
+/// directory so that the scratch directory can go.
+const LINGER: &str = "import subprocess\n\
+    linger = \"import os, tempfile, time; os.chdir(tempfile.gettempdir()); time.sleep(10)\"\n\
+    subprocess.Popen([sys.executable, \"-c\", linger], stdout=sys.stdout)\n";
+
+/// An `emit.py` body that prints 5 MiB.
+const LOUD: &str = "sys.stdout.write(\"x\" * (5 << 20))\n";
+
+#[test]
+fn p12_a_run_without_usable_evidence_credits_nothing() {
+    let demo = p12("p12");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    // Its stderr goes nowhere, so a command that writes 1 MiB there never blocks on it.
+    reemit(
+        &demo,
+        &format!("sys.stderr.write(\"x\" * (1 << 20))\n{COPY}"),
+    );
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    let empty = "open(\"out/unit.xml\", \"w\").close()\n";
+    let garbled = "open(\"out/unit.xml\", \"w\").write(\"not xml\")\n";
+    let cases = [
+        ("command_failed", "sys.exit(1)\n".to_owned()),
+        ("command_failed", format!("{COPY}sys.exit(1)\n")),
+        ("command_failed", format!("{garbled}sys.exit(1)\n")),
+        ("output_truncated", format!("{LOUD}{COPY}")),
+        (
+            "tree_changed",
+            format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"),
+        ),
+        // T10: the output a former run left is deleted before this one.
+        ("not_run", String::new()),
+        ("not_run", empty.to_owned()),
+        ("not_run", garbled.to_owned()),
+    ];
+    for (code, body) in cases {
+        fs::copy(demo.dir.join("out/pass.xml"), demo.dir.join("out/unit.xml")).unwrap();
+        reemit(&demo, &body);
+        let start = Instant::now();
+        incomplete(&demo, code);
+        assert!(start.elapsed() < Duration::from_secs(10), "{code}");
+        assert_eq!(taken(&demo), "emit.py\n", "{code}");
+        let _ = fs::remove_file(demo.dir.join("src/n.rs"));
+    }
+
+    // R2.9: a failed case outranks the nonzero exit that cargo-nextest gives it.
+    reemit(
+        &demo,
+        "shutil.copy(\"out/fail.xml\", \"out/unit.xml\")\nsys.exit(100)\n",
+    );
+    let report = with_run(&demo, &[]).report(1);
+    assert_eq!(report["findings"], json!([]));
+    let failed = owed("VIOLATION", &["failed_case unit:demo::ok"]);
+    assert_eq!(gaps(&report), [failed, owed("PASS", &[])]);
+
+    // U2: an output that cannot be deleted leaves the command unrun.
+    fs::remove_file(demo.dir.join("out/unit.xml")).unwrap();
+    fs::create_dir_all(demo.dir.join("out/unit.xml/d")).unwrap();
+    taken(&demo);
+    incomplete(&demo, "not_run");
+    assert_eq!(taken(&demo), "");
+    assert!(fs::metadata(demo.dir.join("out/unit.xml/d")).is_ok_and(|m| m.is_dir()));
+}
+
+#[test]
+fn p12_a_command_that_cannot_start_or_a_limit_out_of_range() {
+    let missing = edit(PROJECT, "[\"python3\", \"emit.py\"]", "[\"nosuch\"]");
+    let demo = Demo::new("p12-nosuch", false, missing);
+    incomplete(&demo, "not_run");
+    let limit = edit(PROJECT, "junit\"\n", "junit\"\ntimeout_seconds = 3601\n");
+    let demo = Demo::new("p12-3601", false, limit);
+    let reason = with_run(&demo, &[]).config_error();
+    assert!(reason.starts_with("keelume.toml: "), "{reason}");
+    assert_eq!(taken(&demo), "");
+}
+
+#[test]
+fn an_empty_output_is_no_evidence_though_go_test_reads_it_as_no_cases() {
+    let go = edit(PROJECT, "format = \"junit\"", "format = \"go-test\"");
+    let demo = Demo::new("run-empty", false, go);
+    // The same file given by `--evidence` decodes.
+    write(&demo.dir.join("out/empty.jsonl"), "");
+    let more = ["--evidence", "unit=out/empty.jsonl"];
+    demo.check(&[&AS_OF[..], &more].concat()).report(2);
+    reemit(&demo, "open(\"out/unit.xml\", \"w\").close()\n");
+    incomplete(&demo, "not_run");
+    assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[test]
+fn p12_a_timeout_kills_the_command() {
+    let demo = p12("p12-timeout");
+    reemit(&demo, "import time\ntime.sleep(60)\n");
+    let start = Instant::now();
+    incomplete(&demo, "timeout");
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_secs(5), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+}
+
+#[test]
+fn p12_a_descendant_holding_stdout_leaves_the_run_unreaped() {
+    let demo = p12("p12-unreaped");
+    reemit(&demo, &format!("{LINGER}{COPY}"));
+    let start = Instant::now();
+    incomplete(&demo, "unreaped");
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_secs(5), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+    // Past 4 MiB, stdout is truncated, whoever still holds it; so is an output file, though
+    // stdout stays open.
+    reemit(&demo, &format!("{LINGER}{LOUD}{COPY}"));
+    let start = Instant::now();
+    incomplete(&demo, "output_truncated");
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+    let large = "open(\"out/unit.xml\", \"w\").write(\"x\" * (5 << 20))\n";
+    reemit(&demo, &format!("{LINGER}{large}"));
+    let start = Instant::now();
+    incomplete(&demo, "output_truncated");
+    let elapsed = start.elapsed();
+    assert!(elapsed >= Duration::from_secs(5), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(15), "{elapsed:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn p12_a_command_ended_by_a_signal_credits_nothing() {
+    let demo = p12("p12-signal");
+    reemit(
+        &demo,
+        "import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n",
+    );
+    incomplete(&demo, "signal");
+    // Past 4 MiB the rest is drained, so no broken pipe ends a command that, unlike Python,
+    // leaves `SIGPIPE` as it is.
+    let piped = "import signal\nsignal.signal(signal.SIGPIPE, signal.SIG_DFL)\n";
+    reemit(&demo, &format!("{piped}{LOUD}{COPY}"));
+    incomplete(&demo, "output_truncated");
+}
+
+#[test]
+fn a_command_reads_an_empty_stdin_whatever_keelume_was_given() {
+    let demo = p12("t12");
+    reemit(&demo, &format!("sys.stdin.read()\n{COPY}"));
+    let mut command = demo
+        .scratch
+        .command(env!("CARGO_BIN_EXE_keelume"), &demo.dir);
+    command.args([&CHECK[..], &AS_OF, &["--run"]].concat());
+    command.stdin(Stdio::piped());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut keelume = command.spawn().expect("the binary starts");
+    // The test holds Keelume's stdin open until Keelume has ended.
+    let held = keelume.stdin.take();
+    let output = keelume.wait_with_output().expect("the binary ends");
+    drop(held);
+    // With that stdin, the command would wait for its end and time out.
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(taken(&demo), "emit.py\n");
+}
+
+/// An `emit.py` body that pads `out/pass.xml` with spaces to the size in `out/size`.
+const PADDED: &str = "data = open(\"out/pass.xml\", \"rb\").read()\n\
+    padded = data + b\" \" * (int(open(\"out/size\").read()) - len(data))\n";
+
+#[test]
+fn evidence_of_4_mib_counts_and_one_byte_more_is_truncated() {
+    // R1.12: without `output`, stdout is the evidence.
+    let printed = format!("{PADDED}sys.stdout.buffer.write(padded)\n");
+    let to_stdout = |files: &mut BTreeMap<&str, String>| {
+        edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
+        files.insert("emit.py", emit(&printed));
+    };
+    let on_stdout = Demo::new("u1", false, to_stdout);
+    let in_file = Demo::new("u1-file", false, |_| {});
+    reemit(
+        &in_file,
+        &format!("{PADDED}open(\"out/unit.xml\", \"wb\").write(padded)\n"),
+    );
+    for demo in [&on_stdout, &in_file] {
+        write(&demo.dir.join("out/size"), &(4 << 20).to_string());
+        assert_eq!(with_run(demo, &[]).report(0)["verdict"], "PASS");
+        // The receipt that the clean checkout of `on_stdout` got would credit the next run.
+        let _ = fs::remove_dir_all(demo.dir.join(".keelume/evidence"));
+        write(&demo.dir.join("out/size"), &((4 << 20) + 1).to_string());
+        incomplete(demo, "output_truncated");
+        assert_eq!(taken(demo), "emit.py\nemit.py\n");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_output_path_is_removed_and_its_target_kept() {
+    let demo = Demo::new("u3", false, |_| {});
+    let kept = junit("<failure/>");
+    write(&demo.dir.join("out/kept.xml"), &kept);
+    std::os::unix::fs::symlink("kept.xml", demo.dir.join("out/unit.xml")).unwrap();
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(
+        fs::read_to_string(demo.dir.join("out/kept.xml")).unwrap(),
+        kept
+    );
+    let output = fs::symlink_metadata(demo.dir.join("out/unit.xml")).unwrap();
+    assert!(output.is_file());
+}
+
+/// The `emit.py` body of the run order fixture: each check, named by the last argument, copies
+/// an output of its format to `out/<name>.out`.
+const NAMED: &str = "name = sys.argv[-1]\n\
+    shutil.copy(\"out/lens.json\" if name == \"lens\" else \"out/pass.xml\", f\"out/{name}.out\")\n";
+
+#[test]
+fn checks_run_one_at_a_time_in_byte_order_for_unwaived_obligations_only() {
+    // INV-002 owes `alpha`, then `lens`, cited bare, then `Zeta`, which comes first in byte
+    // order; `alpha` is declared first too. `lint` is named only by the withdrawn INV-003, and
+    // `unit` only by the waived INV-001.
+    let named = |files: &mut BTreeMap<&str, String>| {
+        let project = files.get_mut(PROJECT).unwrap();
+        for (name, format) in [
+            ("alpha", "junit"),
+            ("lens", "cratelens-v2"),
+            ("Zeta", "junit"),
+            ("lint", "junit"),
+        ] {
+            project.push_str(&format!(
+                "\n[checks.{name}]\ncommand = [\"python3\", \"emit.py\", \"{name}\"]\n\
+                 format = \"{format}\"\noutput = \"out/{name}.out\"\n"
+            ));
+        }
+        let api = "api = [\"unit:demo::ok\"]";
+        let owed = "api = [\"alpha:demo::ok\"]\nbuild = [\"lens\"]\nworker = [\"Zeta:demo::deny\"]";
+        files.insert(INV2, second("active", 1).replace(api, owed));
+        let withdrawn = second("withdrawn", 1).replace("INV-002", "INV-003");
+        let withdrawn = withdrawn.replace(api, "api = [\"lint:demo::ok\"]");
+        files.insert(".keelume/invariants/INV-003.toml", withdrawn);
+        files.insert("emit.py", emit(NAMED));
+        files.insert("out/lens.json", lens(true, "PASS"));
+    };
+    let demo = Demo::new("run-order", true, named);
+    let order = "emit.py Zeta\nemit.py alpha\nemit.py lens\n";
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), order);
+    // Each run left a receipt of its own check, which credits without a run.
+    assert_eq!(demo.check(&AS_OF).report(0)["verdict"], "PASS");
+    // A run that holds a code leaves the other runs their receipts.
+    reemit(
+        &demo,
+        &format!("{NAMED}sys.exit(1 if name == \"Zeta\" else 0)\n"),
+    );
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "-a", "-m", "Zeta fails"]);
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["command_failed Zeta"]);
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 5);
+    assert_eq!(taken(&demo), order);
+
+    // A changed work tree voids every run, beside a run's own code.
+    let exit = "sys.exit(1 if name == \"Zeta\" else 0)\n";
+    reemit(
+        &demo,
+        &format!("{NAMED}open(\"src/n.rs\", \"w\").close()\n{exit}"),
+    );
+    let report = with_run(&demo, &[]).report(2);
+    let found = [
+        "command_failed Zeta",
+        "tree_changed Zeta",
+        "tree_changed alpha",
+        "tree_changed lens",
+    ];
+    assert_eq!(codes(&report, "findings"), found);
+    let owed_all = [
+        owed("PASS", &[]),
+        owed("PASS", &[]),
+        owed("INCOMPLETE", &["no_evidence alpha:demo::ok"]),
+        owed("INCOMPLETE", &["no_evidence lens"]),
+        owed("INCOMPLETE", &["no_evidence Zeta:demo::deny"]),
+    ];
+    assert_eq!(gaps(&report), owed_all);
+    assert_eq!(taken(&demo), order);
+}
+
+#[test]
+fn supplied_evidence_counts_before_and_after_the_runs() {
+    let demo = Demo::new("run-supplied", false, |_| {});
+    // R1.13: a supplied failure is a VIOLATION, so nothing runs.
+    let report = with_run(&demo, &["--evidence", "unit=out/fail.xml"]).report(1);
+    assert_eq!(codes(&report, "findings"), Vec::<String>::new());
+    assert_eq!(taken(&demo), "");
+    // A supplied skip is judged beside the run's output, as if both were supplied before the
+    // run left its receipt.
+    let supplied = [
+        "--evidence",
+        "unit=out/skip.xml",
+        "--evidence",
+        "unit=out/pass.xml",
+    ];
+    let expected = demo.check(&[&AS_OF[..], &supplied].concat());
+    let both = with_run(&demo, &["--evidence", "unit=out/skip.xml"]);
+    assert_eq!((both.code, &both.stdout), (expected.code, &expected.stdout));
+    assert_eq!(taken(&demo), "emit.py\n");
+
+    // A changed work tree voids the runs' inputs only.
+    reemit(&demo, &format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"));
+    let report = with_run(&demo, &["--evidence", "unit=out/pass.xml"]).report(2);
+    assert_eq!(codes(&report, "findings"), ["tree_changed unit"]);
+    assert_eq!(gaps(&report), [owed("PASS", &[]), owed("PASS", &[])]);
+    assert_eq!(taken(&demo), "emit.py\n");
+
+    // R1.14: an unconfigured checkout runs nothing.
+    let bare = Demo::new("run-unconfigured", false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+    });
+    let report = with_run(&bare, &["--allow-unconfigured"]).report(0);
+    assert_eq!(report["verdict"], "OBSERVED");
+    assert_eq!(taken(&bare), "");
+}
+
+/// An `emit.py` body that rewords INV-001 of the root on disk: `KEELUME_DIR`, else `.keelume`.
+const REWORD: &str = "import os\n\
+    path = os.environ.get(\"KEELUME_DIR\", \".keelume\") + \"/invariants/INV-001.toml\"\n\
+    text = open(path).read()\n\
+    open(path, \"w\").write(text.replace(\"authorized\", \"checked\"))\n";
+
+#[test]
+fn a_run_that_changes_a_root_read_from_disk_credits_nothing() {
+    let body = format!("{COPY}{REWORD}");
+    let demo = Demo::new("run-policy", false, |files| {
+        files.insert("emit.py", emit(&body));
+    });
+    let root = demo.dir.join(".keelume");
+    let inv = demo.dir.join(INV);
+    let original = demo_files(false)[INV].clone();
+    // The product tree stays clean, yet the run leaves no receipt.
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["policy_changed unit"]);
+    assert_eq!(receipts(&root), Vec::<String>::new());
+    write(&inv, &original);
+    // A commit head reads the in-repo root from its commit, whatever a run writes on disk, and
+    // its receipt goes to the root on disk.
+    let report = with_run(&demo, &["--head", "HEAD"]).report(0);
+    assert_eq!(report["verdict"], "PASS");
+    assert_eq!(receipts(&root).len(), 1);
+    write(&inv, &original);
+    // A root that no longer decodes has changed too.
+    reemit(
+        &demo,
+        &format!("{COPY}open(\"{INV}\", \"w\").write(\"x\")\n"),
+    );
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["policy_changed unit"]);
+    write(&inv, &original);
+    // A run that changes both reports both.
+    reemit(
+        &demo,
+        &format!("{COPY}{REWORD}open(\"src/n.rs\", \"w\").close()\n"),
+    );
+    let report = with_run(&demo, &[]).report(2);
+    let both = ["policy_changed unit", "tree_changed unit"];
+    assert_eq!(codes(&report, "findings"), both);
+    write(&inv, &original);
+
+    // An external root is read from disk, for a commit head too.
+    let external = Demo::new("run-policy-external", false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+        files.insert("emit.py", emit(&body));
+    });
+    let root = external_root(&external);
+    let args = [&CHECK[..], &AS_OF, &["--run", "--head", "HEAD"]].concat();
+    let environment = [("KEELUME_DIR", root.as_path())];
+    let run = external.scratch.keelume(&external.dir, &args, &environment);
+    assert_eq!(codes(&run.report(2), "findings"), ["policy_changed unit"]);
+    assert_eq!(receipts(&root), Vec::<String>::new());
+}
+
+/// The root of the fixture committed in another Git work tree, as `root/` of the scratch
+/// repository `governance`, for a demo without `.keelume/`.
+fn external_root(demo: &Demo) -> PathBuf {
+    let governance = demo.scratch.repo("governance");
+    let mut root_files = BTreeMap::new();
+    for (path, text) in demo_files(false) {
+        if let Some(path) = path.strip_prefix(".keelume/") {
+            root_files.insert(path, text);
+        }
+    }
+    let root = governance.join("root");
+    demo.scratch.commit(&root, &root_files, "root");
+    root
+}
+
+#[test]
+fn runs_at_once_in_two_work_trees_keep_every_receipt_of_their_external_root() {
+    let demo = Demo::new("receipt-external", false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+    });
+    let root = external_root(&demo);
+    let environment = [("KEELUME_DIR", root.as_path())];
+    let keelume = |dir: &Path, more: &[&str]| {
+        let args = [&CHECK[..], &AS_OF, more].concat();
+        demo.scratch.keelume(dir, &args, &environment)
+    };
+    // The receipt and the lock go to the external root, none to the product checkout, and the
+    // receipt credits without a run.
+    let report = keelume(&demo.dir, &["--run"]).report(0);
+    assert_eq!(report["trust_tier"], "external-governance-dir");
+    assert_eq!(receipts(&root).len(), 1);
+    assert_eq!(fs::metadata(root.join(".keelume.lock")).unwrap().len(), 0);
+    assert!(fs::metadata(demo.dir.join(".keelume")).is_err());
+    let report = keelume(&demo.dir, &[]).report(0);
+    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(taken(&demo), "emit.py\n");
+
+    // A linked work tree at `B` shares the root. Each round, both run at once with an output
+    // of new bytes, so that each writes a receipt of its own while the other reads the root.
+    let second = demo.scratch.0.join("second");
+    let path = second.to_str().unwrap();
+    let add = ["worktree", "add", "-q", "--detach", path, "B"];
+    demo.scratch.git(&demo.dir, &add);
+    let rounds = 4;
+    for round in 0..rounds {
+        let mut runs = Vec::new();
+        for dir in [&demo.dir, &second] {
+            let output = format!("{}<!-- round {round} -->\n", junit(""));
+            write(&dir.join("out/pass.xml"), &output);
+            let keelume = env!("CARGO_BIN_EXE_keelume");
+            let mut command = demo.scratch.command(keelume, dir);
+            command.args([&CHECK[..], &AS_OF, &["--run"]].concat());
+            command.env("KEELUME_DIR", &root);
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            runs.push(command.spawn().expect("the binary starts"));
+        }
+        for run in runs {
+            let output = run.wait_with_output().expect("the binary ends");
+            assert_eq!(output.status.code(), Some(0), "{round}: {output:?}");
+            assert!(output.stderr.is_empty(), "{round}: {output:?}");
+        }
+    }
+    // Every receipt persists and decodes, and no temporary file remains.
+    let names = receipts(&root);
+    assert_eq!(names.len(), 1 + 2 * rounds, "{names:?}");
+    let mut trees = std::collections::BTreeSet::new();
+    for name in names {
+        let text = fs::read_to_string(root.join("evidence").join(&name)).unwrap();
+        let receipt: Value = serde_json::from_str(&text).expect("the receipt decodes");
+        assert_eq!(format!("{}.json", receipt["id"].as_str().unwrap()), name);
+        trees.insert(receipt["tree_sha"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(trees.len(), 2);
+    let report = keelume(&second, &[]).report(0);
+    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+}
+
+#[test]
+fn p11_nothing_runs_for_a_failed_case_that_a_worse_gap_beside_it_outranks() {
+    let two = "api = [\"unit:demo::ok\"]\nworker = [\"unit:demo::deny\"]\n";
+    let one = "api = [\"unit:demo::ok\", \"unit:demo::deny\"]\n";
+    let demo = Demo::new("p11-outranked", false, |files| {
+        edit(INV, two, one)(files);
+        let both = "<testcase name=\"deny\" classname=\"demo\"/>";
+        let skipped = "<testcase name=\"deny\" classname=\"demo\"><skipped/></testcase>";
+        let mixed = junit("<failure/>").replace(both, skipped);
+        files.insert("out/mixed.xml", mixed);
+    });
+    // The one obligation is INCOMPLETE, yet it holds a failed case, a VIOLATION.
+    let output = demo.dir.join("out/unit.xml");
+    let stale = junit("");
+    write(&output, &stale);
+    let report = with_run(&demo, &["--evidence", "unit=out/mixed.xml"]).report(2);
+    let kept = ["not_executed unit:demo::deny", "failed_case unit:demo::ok"];
+    assert_eq!(gaps(&report), [owed("INCOMPLETE", &kept)]);
+    assert_eq!(fs::read_to_string(&output).unwrap(), stale);
+    assert_eq!(taken(&demo), "");
+    assert_eq!(receipts(&demo.dir.join(".keelume")), Vec::<String>::new());
+}
+
+/// An `emit.py` body that leaves a named pipe as the output. A descendant lets a reader of the
+/// pipe go after 10 s, so that reading it fails a test where it would hang one.
+#[cfg(unix)]
+const PIPE: &str = "import os, subprocess\nos.mkfifo(\"out/unit.xml\")\n\
+    hold = \"import os, time; os.open('out/unit.xml', os.O_RDWR); time.sleep(10)\"\n\
+    subprocess.Popen([sys.executable, \"-c\", hold], stdout=subprocess.DEVNULL)\n";
+
+#[cfg(unix)]
+#[test]
+fn an_output_that_is_no_regular_file_is_no_evidence_and_is_never_opened() {
+    let demo = p12("run-pipe");
+    reemit(&demo, PIPE);
+    let start = Instant::now();
+    incomplete(&demo, "not_run");
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+}
+
+#[test]
+fn an_output_that_git_does_not_ignore_changes_the_tree() {
+    let unignored = edit(
+        PROJECT,
+        "output = \"out/unit.xml\"",
+        "output = \"src/unit.xml\"",
+    );
+    let demo = Demo::new("run-unignored", false, unignored);
+    let copy = "shutil.copy(\"out/pass.xml\", \"src/unit.xml\")\n";
+    reemit(&demo, copy);
+    // The run leaves a file that the product tree did not hold.
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["tree_changed unit"]);
+    assert_eq!(receipts(&demo.dir.join(".keelume")), Vec::<String>::new());
+    // Once the tree holds the output before the run, the same bytes change nothing.
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+}
+
+#[test]
+fn checks_at_once_leave_whole_report_files() {
+    let demo = Demo::new("report-at-once", false, |_| {});
+    let alone = demo.check(&AS_OF).stdout;
+    let with_pass = demo.check(&[&AS_OF[..], &WITH_PASS].concat()).stdout;
+    // No receipt is due, so no lock is taken: each file is the report of one of the two.
+    for round in 0..8 {
+        let mut checks = Vec::new();
+        for more in [&[][..], &WITH_PASS] {
+            let keelume = env!("CARGO_BIN_EXE_keelume");
+            let mut command = demo.scratch.command(keelume, &demo.dir);
+            command.args([&CHECK[..], &AS_OF, more, &["--report-dir", "out/r"]].concat());
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            checks.push(command.spawn().expect("the binary starts"));
+        }
+        for check in checks {
+            let output = check.wait_with_output().expect("the binary ends");
+            assert!(output.stderr.is_empty(), "{round}: {output:?}");
+        }
+        let written = reported(&demo.dir.join("out/r"), "keelume-report.json");
+        assert!(
+            written == alone || written == with_pass,
+            "{round}: {written}"
+        );
+        assert_eq!(fs::read_dir(demo.dir.join("out/r")).unwrap().count(), 2);
+    }
 }

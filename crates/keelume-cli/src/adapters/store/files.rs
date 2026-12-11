@@ -1,19 +1,23 @@
-//! A governance root on disk: where it is, its records and `init`'s file, the local file, the
-//! evidence inputs, and where governance paths lead through symbolic links. This is the only
-//! module that asks the host about paths.
+//! A governance root on disk: where it is, its records, `init`'s file, its lock and receipts,
+//! the local file, the evidence inputs, the report files, and where governance paths lead
+//! through symbolic links. This is the only module that asks the host about paths.
 
 use super::decode::{self, LOCAL, MAX_BYTES, is_record};
 use keelume_core::root::{lexical, resolve};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs,
+    fs::{self, TryLockError},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
+    process, thread,
+    time::{Duration, Instant},
 };
 
 const LINK: &str = "a governance path follows a symbolic link that does not resolve in the work \
     tree outside .git and .keelume";
+
+const UNWRITABLE: &str = "the governance root cannot be written";
 
 /// The existing entry from which Git places a root: the root itself, or for `init`, which may
 /// create it, its nearest existing ancestor. `None` when there is none.
@@ -100,13 +104,20 @@ pub(crate) fn followed<'a>(
     paths.map(|path| entry(path).ok_or_else(fault)).collect()
 }
 
-/// The bytes of a file, but never more than one past the most a record may hold, so that the
-/// decoder refuses a larger file without it being read whole (STORE-01).
+/// The bytes of a file, but never more than one past the most a record or a run's output may
+/// hold, so that a larger file is refused without being read whole (STORE-01, RUN-02).
 fn read(path: &Path) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let limit = MAX_BYTES as u64 + 1;
     fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+/// The bytes that a run left at its `output` path, none unless a regular file is there: a pipe
+/// or a device would keep its reader waiting past every bound of a run (RUN-02).
+pub(crate) fn output(path: &Path) -> Vec<u8> {
+    let regular = path.is_file().then(|| read(path).ok()).flatten();
+    regular.unwrap_or_default()
 }
 
 /// The bytes of an evidence input, which may hold no more than a record (EVID-01).
@@ -145,6 +156,55 @@ pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         Err(_) => Err(format!("{path}: the file cannot be read")),
     };
     paths.into_iter().map(record).collect()
+}
+
+/// Takes the lock of the root at `root` on its file `.keelume.lock`, asking every 100 ms for
+/// 10 s while another process holds it (STORE-04). The lock lasts until the returned file is
+/// dropped. The file stays empty and is never deleted, so that every writer locks one file.
+pub(crate) fn lock(root: &Path) -> Result<fs::File, String> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".keelume.lock"))
+        .map_err(|_| UNWRITABLE.to_owned())?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return Err("the governance root is locked".to_owned()),
+        }
+    }
+}
+
+/// Where the receipt `id` of the root at `root` is written, `None` when an entry of that name
+/// exists: it stays as it is (STORE-04).
+pub(crate) fn receipt(root: &Path, id: &str) -> Option<PathBuf> {
+    let path = root.join("evidence").join(format!("{id}.json"));
+    path.symlink_metadata().is_err().then_some(path)
+}
+
+/// Writes each text and a final line break as its file, creating its directory when missing.
+/// Every one is first written whole beside its file, under a name of this process, and renamed
+/// once all of them are: no reader sees part of a file (STORE-04), and a fault leaves none of
+/// these (GEN-02).
+pub(crate) fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
+    let temporary = |path: &Path| path.with_added_extension(format!("{}.tmp", process::id()));
+    let stage = |(path, text): &(PathBuf, String)| {
+        path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        fs::write(temporary(path), format!("{text}\n"))
+    };
+    let mut written = files.iter().try_for_each(stage);
+    for (path, _) in files {
+        written = written.and_then(|()| fs::rename(temporary(path), path));
+        if written.is_err() {
+            let _ = fs::remove_file(temporary(path));
+        }
+    }
+    written.map_err(|_| "a report file or a receipt cannot be written".to_owned())
 }
 
 /// Creates the root and its `keelume.toml`, unless that file exists: then it keeps every byte

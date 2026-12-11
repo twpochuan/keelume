@@ -1,7 +1,8 @@
 //! The judgment `check` reports: the changed paths and index (STORE-02, CHECK-01), governance
 //! changes, their decisions and revisions (GUARD-01, STORE-05), then each active invariant's
 //! surfaces and exceptions (CHECK-02, CHECK-03) over the evidence that counts (EVID-01,
-//! EVID-02). `status` views the same judgment (STATUS-01).
+//! EVID-02), and the checks that `--run` runs (RUN-01). `status` views the same judgment
+//! (STATUS-01).
 
 use crate::evidence::{self, Evidence, Input};
 use crate::guard;
@@ -14,6 +15,7 @@ use keelume_model::report::{
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the caller established about the change before any judgment.
+#[derive(Clone)]
 pub struct Facts {
     pub trust_tier: &'static str,
     pub policy_digest: Option<String>,
@@ -49,8 +51,12 @@ pub fn observe(facts: Facts) -> Report {
 /// Judges the head side of a change against its base side, `None` when the root is new, with
 /// the evidence the caller gathered.
 pub fn judge(base: Option<&Root>, head: &Root, facts: Facts, evidence: Evidence) -> Report {
-    let inputs = evidence::credited(head, &facts.tree_sha, evidence);
     let mut outcomes = Outcomes::new();
+    // A run that credits nothing is INCOMPLETE under each of its RUN-02 codes.
+    for (check, code) in &evidence.run_codes {
+        outcomes.insert((check.clone(), *code, Some(Verdict::Incomplete)));
+    }
+    let inputs = evidence::credited(head, &facts.tree_sha, evidence);
     for path in facts.changed.iter().filter(|path| protected(path)) {
         outcomes.insert((path.clone(), "protected_path", Some(Verdict::Violation)));
     }
@@ -147,11 +153,9 @@ fn judge_invariant(
     report: &mut Report,
     outcomes: &mut Outcomes,
 ) {
-    let mut waivers = Vec::new();
     for exception in &invariant.exceptions {
         let subject = exception.id.clone();
-        let authorized = authorized(head, invariant, exception);
-        if !authorized {
+        if !authorized(head, invariant, exception) {
             let violation = Some(Verdict::Violation);
             outcomes.insert((subject.clone(), "unauthorized_exception", violation));
         }
@@ -159,10 +163,9 @@ fn judge_invariant(
         let state = state(exception, &report.as_of);
         if state != "active" {
             outcomes.insert((subject, state, None));
-        } else if authorized {
-            waivers.push(exception);
         }
     }
+    let waivers = waivers(head, invariant, &report.as_of);
     // Every scope that two of them share conflicts: its chains join the witnesses, and its
     // shared dates the overlap, in scope order.
     let mut scopes: BTreeMap<&str, Vec<&Exception>> = BTreeMap::new();
@@ -202,6 +205,36 @@ fn judge_invariant(
             overlap: overlap.clone(),
         });
     }
+}
+
+/// The exceptions of an invariant that are active at `as_of` and authorized: those that waive
+/// its surfaces (CHECK-03).
+fn waivers<'a>(head: &Root, invariant: &'a Invariant, as_of: &str) -> Vec<&'a Exception> {
+    let waives = |e: &&Exception| state(e, as_of) == "active" && authorized(head, invariant, e);
+    invariant.exceptions.iter().filter(waives).collect()
+}
+
+/// The checks that `check --run` runs after the first judgment `report` (RUN-01), each once, in
+/// byte order of the name: those that the unwaived obligations of the head side name, and none
+/// once the report holds a VIOLATION, as a finding or as a failed case beside any other gap.
+pub fn runs<'a>(head: &'a Root, report: &Report) -> BTreeSet<&'a str> {
+    let mut checks = BTreeSet::new();
+    let violation = |f: &Finding| f.verdict == Verdict::Violation;
+    let failed = |o: &Obligation| o.missing.iter().any(|gap| gap.code == "failed_case");
+    if report.findings.iter().any(violation) || report.obligations.iter().any(failed) {
+        return checks;
+    }
+    let as_of = &report.as_of;
+    for invariant in head.invariants.iter().map(|e| &e.record) {
+        if invariant.status == Status::Active && waivers(head, invariant, as_of).is_empty() {
+            // An entry is `<check>:<case>`, or a bare `<check>`.
+            for entry in invariant.surface_checks.values().flatten() {
+                let (check, _) = entry.split_once(':').unwrap_or((entry, ""));
+                checks.insert(check);
+            }
+        }
+    }
+    checks
 }
 
 /// Whether the exception's decision is a live `exception` on this invariant with the same

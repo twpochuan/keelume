@@ -153,6 +153,7 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
             arch: "x86_64".to_owned(),
         },
         commit: None,
+        run_codes: Vec::new(),
     };
     let report = judge(None, &root, facts(), evidence);
     assert!(report.verdict == Verdict::Conflict);

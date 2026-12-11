@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The cases of one output of a check: native output, or the results a receipt keeps.
+#[derive(Clone)]
 pub struct Input {
     pub check: String,
     pub raw_sha256: String,
@@ -17,8 +18,9 @@ pub struct Input {
 }
 
 /// What the caller gathered for a judgment besides the head side's stored receipts.
+#[derive(Clone)]
 pub struct Evidence {
-    /// Native outputs, given as `--evidence CHECK=PATH`.
+    /// Native outputs, given as `--evidence CHECK=PATH` or left by runs.
     pub inputs: Vec<Input>,
     /// Receipts given as `--evidence receipt=PATH`.
     pub receipts: Vec<Receipt>,
@@ -26,6 +28,8 @@ pub struct Evidence {
     pub env: ExecutionEnv,
     /// The head's commit: the `--head` one, else the checked-out `HEAD`, if any.
     pub commit: Option<String>,
+    /// Each RUN-02 code of a run that credits nothing, with its check.
+    pub run_codes: Vec<(String, &'static str)>,
 }
 
 /// The inputs that count (EVID-01): the native ones, and each receipt, stored on the head side
@@ -57,7 +61,7 @@ pub(crate) fn credited(head: &Root, tree_sha: &str, evidence: Evidence) -> Vec<I
 }
 
 /// The cases of all `inputs` by outcome, `None` without an input.
-pub(crate) fn counts(inputs: &[Input]) -> Option<Counts> {
+pub fn counts(inputs: &[Input]) -> Option<Counts> {
     let mut counts = Counts::default();
     for result in inputs.iter().flat_map(|input| &input.results) {
         match result.outcome {

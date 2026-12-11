@@ -129,7 +129,7 @@ pub struct Rebind {
 
 /// `evidence/EV-<12 hex>.json`, a `keelume-receipt` v1: the cases one output of a check reported
 /// for a tree on a host. Unlike a TOML record it keeps its `schema_version`.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub schema_version: u32,
@@ -147,7 +147,7 @@ pub struct Receipt {
 }
 
 /// A host by Rust's `target_os` and `target_arch` names, such as `linux` and `x86_64`.
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ExecutionEnv {
     pub os: String,
@@ -155,7 +155,7 @@ pub struct ExecutionEnv {
 }
 
 /// Cases by outcome: `skipped` holds every case that neither passed nor failed.
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Counts {
     pub passed: usize,

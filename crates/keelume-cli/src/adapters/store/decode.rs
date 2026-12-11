@@ -1,9 +1,11 @@
-//! Record bytes to typed records and their digests (STORE-01, STORE-03). No I/O.
+//! Record bytes to typed records and their digests (STORE-01, STORE-03), and the receipts that
+//! runs leave, named by their digest (STORE-04). No I/O.
 
+use keelume_core::evidence::{Input, counts};
 use keelume_core::root::{Entry, Root, governance_paths};
-use keelume_model::records::{Invariant, Local, Project, Receipt};
+use keelume_model::records::{ExecutionEnv, Invariant, Local, Project, Receipt};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{collections::BTreeMap, mem};
+use std::{collections::BTreeMap, mem, slice};
 
 const PROJECT: &str = "keelume.toml";
 /// The local file at the work tree top.
@@ -70,6 +72,33 @@ pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
     }
     // The bytes again, not the value, whose maps keep only the last of two equal keys.
     serde_json::from_slice(bytes).map_err(|e| e.to_string())
+}
+
+/// The receipt of a run's `input` on the host `env` (RUN-02), for the tree `tree_sha` of the
+/// checked-out `commit` and the check of `check_digest`. Its ID is `EV-` and the first 12 hex
+/// digits of the digest of its `check_id`, `check_digest`, `tree_sha`, `execution_env` and
+/// `raw_sha256`, as a JSON array (STORE-04).
+pub(crate) fn receipt_of(
+    input: Input,
+    check_digest: &str,
+    tree_sha: &str,
+    env: &ExecutionEnv,
+    commit: &str,
+) -> Receipt {
+    let named = (&input.check, check_digest, tree_sha, env, &input.raw_sha256);
+    let id = format!("EV-{}", &digest(&named)[..12]);
+    Receipt {
+        schema_version: 1,
+        id,
+        counts: counts(slice::from_ref(&input)).unwrap_or_default(),
+        check_id: input.check,
+        check_digest: check_digest.to_owned(),
+        tree_sha: tree_sha.to_owned(),
+        execution_env: env.clone(),
+        raw_sha256: input.raw_sha256,
+        commit_sha: commit.to_owned(),
+        results: input.results,
+    }
 }
 
 /// The entry of a record read from `path`, with its digest.
