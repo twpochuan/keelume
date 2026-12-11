@@ -775,22 +775,44 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
     }
 }
 
-#[cfg(unix)]
+const LINK_FAULT: &str = "a governance path follows a symbolic link that does not resolve in the \
+    work tree outside .git and .keelume";
+
+/// Makes a symbolic link to a directory at `at`. std hands Windows the target as it is given,
+/// and a link's target there takes only the backslash as a separator.
+fn link(target: impl AsRef<Path>, at: &Path) {
+    let target = target.as_ref();
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, at);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(target.to_str().unwrap().replace('/', "\\"), at);
+    made.expect("a link can be made");
+}
+
+/// Removes a link that `link` made, which Windows removes as a directory.
+fn unlink(at: &Path) {
+    #[cfg(unix)]
+    let removed = fs::remove_file(at);
+    #[cfg(windows)]
+    let removed = fs::remove_dir(at);
+    removed.expect("the link can be removed");
+}
+
 #[test]
 fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
-    use std::os::unix::fs::symlink;
     let demo = Demo::new("p08-link", true, |_| {});
     let outside = demo.scratch.0.join("outside");
     fs::create_dir_all(&outside).expect("the scratch directory is writable");
-    let fault = "a governance path follows a symbolic link that does not resolve inside the \
-                 work tree";
     // A link to a directory out of the work tree, then one whose target does not exist yet.
     for target in [outside.clone(), outside.join("missing")] {
-        symlink(&target, demo.dir.join("out")).expect("a link can be made");
+        link(&target, &demo.dir.join("out"));
         let reason = demo.check(&AS_OF).config_error();
-        assert_eq!(reason, format!("keelume.toml: {fault}"), "{target:?}");
-        fs::remove_file(demo.dir.join("out")).expect("the link can be removed");
-        symlink(&target, demo.dir.join("tmp")).expect("a link can be made");
+        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{target:?}");
+        // A head commit is judged by the links of its own tree, whatever the disk holds.
+        let at_head = [&AS_OF[..], &["--head", "HEAD"]].concat();
+        assert_eq!(demo.check(&at_head).report(0)["verdict"], "PASS");
+        unlink(&demo.dir.join("out"));
+        link(&target, &demo.dir.join("tmp"));
         write(
             &demo.dir.join(".keelume-local.toml"),
             "ignore = [\"tmp\"]\n",
@@ -798,10 +820,95 @@ fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
         let reason = demo.check(&AS_OF).config_error();
         assert_eq!(
             reason,
-            format!(".keelume-local.toml: {fault}"),
+            format!(".keelume-local.toml: {LINK_FAULT}"),
             "{target:?}"
         );
-        fs::remove_file(demo.dir.join("tmp")).expect("the link can be removed");
+        unlink(&demo.dir.join("tmp"));
+    }
+}
+
+/// Commits symbolic links on top of `HEAD`, each `(path, target)`, in the index alone, so that
+/// a host whose checkouts make no links commits them too, and returns that commit. `HEAD` and
+/// the index then go back, and the disk never holds the links. The index keeps names that
+/// differ only in letter case apart, as a commit made on Linux does.
+fn commit_links(demo: &Demo, links: &[(&str, &str)]) -> String {
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args).trim().to_owned();
+    let text = demo.scratch.0.join("target");
+    for (path, target) in links {
+        fs::write(&text, target).expect("the scratch directory is writable");
+        let blob = git(&["hash-object", "-w", text.to_str().unwrap()]);
+        let entry = format!("120000,{blob},{path}");
+        let exact = ["-c", "core.ignorecase=false", "update-index", "--add"];
+        git(&[&exact[..], &["--cacheinfo", &entry]].concat());
+    }
+    git(&["commit", "-q", "-m", "links"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    git(&["reset", "-q", "HEAD~"]);
+    commit
+}
+
+#[test]
+fn p08_a_head_commit_is_judged_by_the_links_of_its_own_tree() {
+    let demo = Demo::new("p08-commit-links", true, |_| {});
+    let at = |commit: &str| demo.check(&[&AS_OF[..], &["--head", commit]].concat());
+    // `out/unit.xml` reaches `src/sub/` through two links, which stays in the tree.
+    let inside = commit_links(&demo, &[("out", "alias/sub"), ("alias", "src")]);
+    assert_eq!(at(&inside).report(0)["verdict"], "PASS");
+    // Each of these leads it out of the tree or into `.git` or `.keelume`, in a commit only, on
+    // some host: through a link in another letter case, which a file system that ignores case
+    // meets, though the tree holds another link or a directory in the path's own spelling, or
+    // through a backslash and a drive, which Windows reads as a separator and a drive.
+    for links in [
+        &[("out", "../outside")][..],
+        &[("out", "/tmp")],
+        &[("out", ".git")],
+        &[("out", "src/../.KEELUME")],
+        &[("out", "alias"), ("alias", ".git")],
+        &[("out", "alias"), ("alias", "out")],
+        &[("out", "d/up/../x"), ("d/up", "..")],
+        &[("out", "ALIAS"), ("alias", ".git")],
+        &[("OUT", "src"), ("out", ".git")],
+        &[("OUT", "src"), ("out/unit.xml", "../.git/x")],
+        &[("out", "src\\..\\..\\x/..")],
+        &[("out", "C:/../outside")],
+    ] {
+        let commit = commit_links(&demo, links);
+        let reason = at(&commit).config_error();
+        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{links:?}");
+    }
+    // macOS also meets a link in another normalization: here `e` with a combining accent in
+    // the output path, and the one scalar in the link.
+    let decomposed = |files: &mut BTreeMap<&str, String>| {
+        let project = files[PROJECT].replace("out/unit.xml", "cafe\u{301}/unit.xml");
+        files.insert(PROJECT, project);
+    };
+    let demo = Demo::new("p08-commit-links-nfc", true, decomposed);
+    let commit = commit_links(&demo, &[("caf\u{e9}", ".git")]);
+    let reason = demo.check(&[&AS_OF[..], &["--head", &commit]].concat());
+    let fault = format!("keelume.toml: {LINK_FAULT}");
+    assert_eq!(reason.config_error(), fault);
+}
+
+#[test]
+fn p08_an_output_or_ignore_path_through_a_link_into_git_or_the_root_is_refused() {
+    let demo = Demo::new("p08-git-link", true, |_| {});
+    let local = demo.dir.join(".keelume-local.toml");
+    for target in [".git", ".keelume", "src/../.git"] {
+        // `output = "out/unit.xml"`.
+        link(target, &demo.dir.join("out"));
+        let reason = demo.check(&AS_OF).config_error();
+        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{target}");
+        unlink(&demo.dir.join("out"));
+        // The link itself, and a path through it.
+        link(target, &demo.dir.join("tmp"));
+        for ignore in ["tmp", "tmp/x"] {
+            write(&local, &format!("ignore = [\"{ignore}\"]\n"));
+            let reason = demo.check(&AS_OF).config_error();
+            let fault = format!(".keelume-local.toml: {LINK_FAULT}");
+            assert_eq!(reason, fault, "{target} {ignore}");
+        }
+        unlink(&demo.dir.join("tmp"));
+        fs::remove_file(&local).expect("the local file is on disk");
     }
 }
 
@@ -1253,6 +1360,156 @@ fn p10_an_edit_in_the_second_the_index_was_written_joins_the_work_tree_head() {
     let edited = demo.check(&AS_OF).report(0);
     assert_ne!(edited["tree_sha"], at_h["tree_sha"]);
     assert_eq!(fs::read(&index_path).unwrap(), index, "the index is kept");
+}
+
+#[test]
+fn p10_governance_names_count_only_in_their_exact_letter_case() {
+    let demo = Demo::new("p10-case", true, |_| {});
+    // Judges the work tree with `from` renamed to `to`, then renames it back.
+    let renamed = |from: &str, to: &str| {
+        let (from, to) = (demo.dir.join(from), demo.dir.join(to));
+        fs::rename(&from, &to).expect("the entry can be renamed");
+        let run = demo.check(&AS_OF);
+        fs::rename(&to, &from).expect("the entry can be renamed back");
+        run
+    };
+    let reason = renamed(".keelume", ".Keelume").config_error();
+    assert_eq!(reason, "the head side has no governance root");
+    let reason = renamed(".keelume/keelume.toml", ".keelume/KEELUME.toml").config_error();
+    assert_eq!(reason, "the governance root has no keelume.toml");
+    let report = renamed(".keelume/invariants", ".keelume/Invariants").report(2);
+    assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
+    let reason = renamed(".keelume/decisions", ".keelume/Decisions").config_error();
+    assert_eq!(
+        reason,
+        "invariants/INV-001.toml: an exception names no decision"
+    );
+    // A local file in another case is never read, so its fault counts for nothing.
+    write(
+        &demo.dir.join(".Keelume-local.toml"),
+        "ignore = [\"../x\"]\n",
+    );
+    assert_eq!(demo.check(&AS_OF).report(0)["verdict"], "PASS");
+}
+
+#[test]
+fn p10_init_writes_no_root_into_a_directory_of_another_letter_case() {
+    let scratch = Scratch::new("p10-init-case");
+    let dir = scratch.repo("demo");
+    fs::create_dir(dir.join(".Keelume")).expect("the scratch directory is writable");
+    let names = |dir: &Path| -> Vec<String> {
+        let entries = fs::read_dir(dir).expect("the directory is readable");
+        let name = |entry: std::io::Result<fs::DirEntry>| entry.unwrap().file_name();
+        entries
+            .map(|entry| name(entry).into_string().unwrap())
+            .collect()
+    };
+    // A file system that ignores letter case, as on macOS and Windows, answers for `.Keelume`.
+    let ignores_case = fs::metadata(dir.join(".keelume")).is_ok();
+    let run = scratch.keelume(&dir, &["init", "--in-repo"], &[]);
+    if ignores_case {
+        let reason = run.config_error();
+        assert_eq!(reason, "the governance root cannot be created");
+    } else {
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""), "{run:?}");
+        assert!(names(&dir).contains(&".keelume".to_owned()));
+        assert_eq!(names(&dir.join(".keelume")), ["keelume.toml"]);
+    }
+    assert_eq!(names(&dir.join(".Keelume")), Vec::<String>::new());
+}
+
+#[test]
+fn p10_an_ignore_path_names_its_directories_in_their_exact_letter_case() {
+    let demo = Demo::new("p10-ignore-case", true, |_| {});
+    let before = demo.check(&AS_OF).report(0);
+    write(&demo.dir.join("tmp/sub/x"), "scratch\n");
+    let kept = demo.check(&AS_OF).report(0);
+    assert_ne!(kept["tree_sha"], before["tree_sha"]);
+    // Git matches names exactly, so a directory that is no link hides the file only in its
+    // exact spelling, on every host.
+    let local = demo.dir.join(".keelume-local.toml");
+    for ignore in ["TMP/sub", "TMP", "tmp/SUB"] {
+        write(&local, &format!("ignore = [\"{ignore}\"]\n"));
+        assert_eq!(demo.check(&AS_OF).report(0), kept, "{ignore}");
+    }
+    write(&local, "ignore = [\"tmp/sub\"]\n");
+    assert_eq!(demo.check(&AS_OF).report(0), before);
+    // Where the file system keeps letter cases apart, a link may differ from its target in
+    // nothing else, and a path through it names the entry Git sees, as through any link.
+    if fs::metadata(demo.dir.join("TMP")).is_err() {
+        link("tmp", &demo.dir.join("TMP"));
+        let hidden = demo.check(&AS_OF).report(0);
+        write(&local, "ignore = [\"TMP/sub\"]\n");
+        assert_eq!(demo.check(&AS_OF).report(0), hidden);
+    }
+}
+
+#[test]
+fn p10_many_governance_entries_leave_the_head_tree() {
+    let demo = Demo::new("p10-many", true, |_| {});
+    let heads = ["WORKTREE", "HEAD"].map(|head| [&AS_OF[..], &["--head", head]].concat());
+    let before = heads.clone().map(|args| demo.check(&args).report(0));
+    // 16,000 entries in the index alone, never on disk, whose 204-byte paths pass the command
+    // line limit of every host: 32,767 characters on Windows, 1 MiB on macOS and, with the
+    // usual 8 MiB stack, 2 MiB on Linux.
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let (note, info) = (
+        demo.scratch.0.join("note"),
+        demo.scratch.0.join("index-info"),
+    );
+    fs::write(&note, "note\n").expect("the scratch directory is writable");
+    let blob = git(&["hash-object", "-w", note.to_str().unwrap()]);
+    let (blob, name) = (blob.trim(), "x".repeat(180));
+    let entry = |n| format!("100644 {blob}\t.keelume/notes/{n:05}-{name}.md\0");
+    let entries: String = (0..16_000).map(entry).collect();
+    fs::write(&info, entries).expect("the scratch directory is writable");
+    let mut add = demo.scratch.command("git", &demo.dir);
+    add.args(["update-index", "--add", "-z", "--index-info"]);
+    let added = add.stdin(fs::File::open(&info).expect("the file was written"));
+    assert!(added.status().expect("git starts").success());
+    git(&["commit", "-q", "-m", "H adds notes to the root"]);
+    for (args, before) in heads.iter().zip(before) {
+        assert_eq!(demo.check(args).report(0), before, "{args:?}");
+    }
+}
+
+#[test]
+fn p10_an_ignore_path_through_a_link_in_the_tree_hides_the_entry_git_sees() {
+    let demo = Demo::new("p10-link-ignore", true, |_| {});
+    write(&demo.dir.join("real/kept"), "kept\n");
+    link("real", &demo.dir.join("link"));
+    let without = demo.check(&AS_OF).report(0);
+    write(&demo.dir.join("real/x"), "scratch\n");
+    let local = demo.dir.join(".keelume-local.toml");
+    write(&local, "ignore = [\"link/x\"]\n");
+    assert_eq!(demo.check(&AS_OF).report(0), without);
+    // A path that ends at the link names the link's own entry, as Git sees it.
+    write(&local, "ignore = [\"link\"]\n");
+    let ignored = demo.check(&AS_OF).report(0);
+    unlink(&demo.dir.join("link"));
+    fs::remove_file(&local).expect("the local file is on disk");
+    assert_eq!(ignored, demo.check(&AS_OF).report(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn p10_the_head_tree_reads_no_file_of_the_root() {
+    use std::os::unix::fs::PermissionsExt;
+    let demo = Demo::new("p10-unread", true, |_| {});
+    let note = BTreeMap::from([(".keelume/note.md", "a\n".to_owned())]);
+    demo.scratch.commit(&demo.dir, &note, "H adds a note");
+    let before = demo.check(&AS_OF).report(0);
+    // An untracked file that Git cannot read, then an edit of a tracked one, as files that
+    // another run holds or renames away could be.
+    for (path, text) in [
+        (".keelume/stray.tmp", "x\n"),
+        (".keelume/note.md", "edited\n"),
+    ] {
+        write(&demo.dir.join(path), text);
+        let mode = fs::Permissions::from_mode(0o000);
+        fs::set_permissions(demo.dir.join(path), mode).expect("the file mode can be set");
+        assert_eq!(demo.check(&AS_OF).report(0), before, "{path}");
+    }
 }
 
 /// Every file under `dir`, sorted by path.

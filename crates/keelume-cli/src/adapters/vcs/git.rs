@@ -3,10 +3,12 @@
 
 use keelume_core::ports::Vcs;
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::{self, Command},
+    process::{self, Command, Stdio},
 };
 
 /// Files by relative path, with their bytes.
@@ -15,15 +17,25 @@ pub(crate) type Files = Vec<(String, Vec<u8>)>;
 /// The setting under which `git add` takes every file of a sparse checkout's work tree.
 const UNSPARSE: &str = "core.sparseCheckout=false";
 
+/// The pathspecs under which `git add` takes the head's files: all but (`:!`) the in-repo
+/// root's, which may be locked, renamed or unreadable while Git walks the work tree.
+const PRODUCT: [&str; 3] = ["--", ".", ":!.keelume"];
+
 /// Environment variables for a Git command, by name.
 type Env<'a> = [(&'a str, &'a OsStr)];
 
-/// Runs Git in `dir` with the environment variables `env` and returns its standard output.
-fn git<A: AsRef<OsStr>>(dir: &Path, args: &[A], env: &Env) -> Result<Vec<u8>, String> {
+/// Git in `dir` with the environment variables `env`, reading nothing and showing no message.
+fn command<A: AsRef<OsStr>>(dir: &Path, args: &[A], env: &Env) -> Command {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args);
     command.envs(env.iter().copied());
-    match command.output() {
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    command
+}
+
+/// Runs Git in `dir` with the environment variables `env` and returns its standard output.
+fn git<A: AsRef<OsStr>>(dir: &Path, args: &[A], env: &Env) -> Result<Vec<u8>, String> {
+    match command(dir, args, env).output() {
         Ok(output) if output.status.success() => Ok(output.stdout),
         _ => Err("a Git command failed".to_owned()),
     }
@@ -50,30 +62,38 @@ pub(crate) fn commit(dir: &Path, reference: &str) -> Result<String, String> {
     line(stdout)
 }
 
-/// The files of a root in `commit` for which `keep` holds, by path relative to the root: those
-/// under `prefix` in `dir`, which is `.keelume/` from the top or empty for `dir` itself. `None`
-/// when `commit` holds no file there.
+/// The files of `commit` under `prefix` in `dir` for which `keep` holds of their mode and path,
+/// by path relative to `prefix`, which is `.keelume/` from the top or empty for all of `dir`.
+/// `None` when `commit` holds no file there.
 pub(crate) fn files(
     dir: &Path,
     commit: &str,
     prefix: &str,
-    keep: fn(&str) -> bool,
+    keep: fn(&str, &str) -> bool,
 ) -> Result<Option<Files>, String> {
     let pathspec = format!("./{prefix}");
     let listing = git(dir, &["ls-tree", "-r", "-z", commit, "--", &pathspec], &[])?;
     let mut files = Vec::new();
     for entry in String::from_utf8_lossy(&listing).split('\0') {
-        // `<mode> <type> <object>\t<path>`, the path relative to `dir`.
+        // `<mode> <type> <object>\t<path>`, the path relative to `dir`; mode `120000` for a link.
         let fields: Vec<&str> = entry.splitn(4, [' ', '\t']).collect();
-        if let [_, "blob", object, path] = fields[..]
+        if let [mode, "blob", object, path] = fields[..]
             && let Some(path) = path.strip_prefix(prefix)
-            && keep(path)
+            && keep(mode, path)
         {
             let bytes = git(dir, &["cat-file", "blob", object], &[])?;
             files.push((path.to_owned(), bytes));
         }
     }
     Ok((!listing.is_empty()).then_some(files))
+}
+
+/// The symbolic links of `commit`'s tree, by path from the top, with the target text that
+/// each one's blob holds (STORE-02).
+pub(crate) fn links(top: &Path, commit: &str) -> Result<BTreeMap<String, String>, String> {
+    let links = files(top, commit, "", |mode, _| mode == "120000")?.unwrap_or_default();
+    let text = |(path, target): (String, Vec<u8>)| (path, String::from_utf8_lossy(&target).into());
+    Ok(links.into_iter().map(text).collect())
 }
 
 /// The tree of the head's files without `.keelume/` and `.keelume-local.toml`, and the product
@@ -132,28 +152,38 @@ fn write_tree(
             });
             copied.map_err(|_| "the Git index cannot be copied")?;
             // Every tracked file's edits and deletions, then the untracked files outside the
-            // `ignore` paths, which thus never hide a tracked or staged file. A sparse
-            // checkout would refuse an untracked file outside its cone, which the head holds;
-            // skip-worktree entries stay as they are either way.
-            git(top, &["-c", UNSPARSE, "add", "-u"], env)?;
+            // `ignore` paths, which thus never hide a tracked or staged file. Neither call
+            // reads a file of the root, whose entries leave the tree below with the local
+            // file's. A sparse checkout would refuse an untracked file outside its cone, which
+            // the head holds; skip-worktree entries stay as they are either way.
+            let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
+            git(top, &update, env)?;
             let excluded = ignore
                 .iter()
                 .map(|path| format!(":(exclude,literal){path}"));
-            let mut add = ["-c", UNSPARSE, "add", "--all", "--", "."]
-                .map(String::from)
-                .to_vec();
-            add.extend(excluded);
+            let mut add: Vec<String> = ["-c", UNSPARSE, "add", "--all"].map(String::from).into();
+            add.extend(PRODUCT.map(String::from).into_iter().chain(excluded));
             git(top, &add, env)?
         }
     };
     // `git rm --cached` keeps skip-worktree entries and those outside a sparse checkout, so
-    // each listed entry is removed by name instead.
+    // each listed entry is removed by name instead, on standard input: the list may pass the
+    // command line limit of any host, 32,767 characters on Windows. Git has no other stream to
+    // block on, and Keelume writes the whole input, closes it, and only then waits.
     let governance = ["ls-files", "-z", "--", ".keelume", ".keelume-local.toml"];
     let listed = git(top, &governance, env)?;
-    let listed = String::from_utf8_lossy(&listed);
-    let mut remove = vec!["update-index", "--force-remove", "--"];
-    remove.extend(listed.split_terminator('\0'));
-    git(top, &remove, env)?;
+    let remove = ["update-index", "--force-remove", "-z", "--stdin"];
+    let mut remove = command(top, &remove, env);
+    let remove = remove.stdin(Stdio::piped()).stdout(Stdio::null()).spawn();
+    let removed = remove.and_then(|mut child| {
+        if let Some(mut input) = child.stdin.take() {
+            input.write_all(&listed)?;
+        }
+        child.wait()
+    });
+    if !removed.is_ok_and(|status| status.success()) {
+        return Err("a Git command failed".to_owned());
+    }
     line(git(top, &["write-tree"], env)?)
 }
 
@@ -210,14 +240,15 @@ impl Vcs for Git {
 }
 
 /// Keeps only the dotted number from a banner such as `git version 2.47.1.windows.1`,
-/// so that nothing else the tool prints can reach Keelume's output.
+/// so that nothing else the tool prints can reach Keelume's output. Each part of the number
+/// holds a digit.
 fn parse_version(banner: &str) -> Option<String> {
     let rest = banner.strip_prefix("git version ")?;
     let end = rest
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(rest.len());
     let number = rest[..end].trim_end_matches('.');
-    (!number.is_empty()).then(|| number.to_owned())
+    (!number.split('.').any(str::is_empty)).then(|| number.to_owned())
 }
 
 #[cfg(test)]
@@ -230,6 +261,7 @@ mod tests {
             ("git version 2.47.1\n", "2.47.1"),
             ("git version 2.39.5 (Apple Git-154)\n", "2.39.5"),
             ("git version 2.47.1.windows.1\n", "2.47.1"),
+            ("git version 2.56.1.windows.1\n", "2.56.1"),
         ] {
             assert_eq!(parse_version(banner).as_deref(), Some(number));
         }
@@ -237,8 +269,16 @@ mod tests {
 
     #[test]
     fn rejects_output_that_is_not_a_git_banner() {
-        for banner in ["", "git version \n", "git version next\n", "hg 6.8\n"] {
-            assert_eq!(parse_version(banner), None);
+        for banner in [
+            "",
+            "git version \n",
+            "git version next\n",
+            "hg 6.8\n",
+            "git version 2..3\n",
+            "git version .2.3\n",
+            "git version ...\n",
+        ] {
+            assert_eq!(parse_version(banner), None, "{banner}");
         }
     }
 }

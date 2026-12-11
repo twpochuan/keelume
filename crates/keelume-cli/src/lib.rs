@@ -104,7 +104,7 @@ fn named(governance_dir: Option<PathBuf>) -> Option<PathBuf> {
 /// Checks that a named root lies outside the product work tree at `top`, in a Git work tree.
 fn locate(root: &Path, top: &Path, init: bool) -> Result<(), String> {
     let dir = files::probe(root, init).ok_or("the named governance root does not exist")?;
-    if files::inside(root, top) {
+    if files::within(root, top).is_some() {
         return Err("the named governance root is inside the product work tree".to_owned());
     }
     match git::top(&dir) {
@@ -117,6 +117,11 @@ fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), 
     let top = git::top(Path::new("."))?;
     let root = match named(governance_dir).filter(|_| !in_repo) {
         Some(root) => locate(&root, &top, true).map(|()| root)?,
+        // A file system that ignores letter case answers for a `.Keelume/` too, which no
+        // command reads as the root.
+        None if files::probe(&top.join(".keelume"), false) != files::in_repo(&top) => {
+            return Err("the governance root cannot be created".to_owned());
+        }
         None => top.join(".keelume"),
     };
     match files::init(&root, INIT)? {
@@ -166,12 +171,12 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         locate(root, &top, false)?;
     }
     let base = git::commit(&top, &args.base)?;
-    let head = args
+    let commit = args
         .head
         .as_ref()
         .map(|head| git::commit(&top, head))
         .transpose()?;
-    let (base_files, head_files) = sides(&top, named.as_deref(), &base, head.as_deref())?;
+    let (base_files, head_files) = sides(&top, named.as_deref(), &base, commit.as_deref())?;
     if head_files.is_none() && base_files.is_some() {
         return Err("the head side has no governance root".to_owned());
     } else if head_files.is_none() && !args.allow_unconfigured {
@@ -184,15 +189,19 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         for side in base.iter().chain([&head]) {
             side.validate(VERSION)?;
         }
-        files::contained(&top, &head.project.path, head.outputs())?;
+        // Outputs follow the head's own symbolic links: for `WORKTREE` those on disk, for a
+        // head commit those of its tree, never the disk's, read only when it has an output.
+        let linked = head.outputs().next().and(commit.as_deref());
+        let links = linked.map(|c| git::links(&top, c)).transpose()?;
+        files::followed(&top, links.as_ref(), &head.project.path, head.outputs())?;
         roots = Some((base, head));
     }
     // The local file and the index's hidden entries matter only for a `WORKTREE` head.
-    let (ignore, hidden) = match head {
+    let (ignore, hidden) = match commit {
         None => (files::ignore(&top)?, git::hidden(&top)?),
         Some(_) => (Vec::new(), Vec::new()),
     };
-    let (tree_sha, changed) = git::tree(&top, &base, head.as_deref(), &ignore)?;
+    let (tree_sha, changed) = git::tree(&top, &base, commit.as_deref(), &ignore)?;
     let facts = Facts {
         trust_tier: match named {
             Some(_) => "external-governance-dir",
@@ -222,17 +231,17 @@ fn sides(
 ) -> Result<(Option<git::Files>, Option<git::Files>), String> {
     // An external root's base side is its own repository's `HEAD`, absent before its first
     // commit, and its head side is on disk. The in-repo root is read at both commits, or on
-    // disk for `WORKTREE`.
+    // disk for `WORKTREE` under its exact name, as Git reads it.
     let (dir, prefix, base, head) = match named {
         Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
         None => (top, ".keelume/", Some(base.to_owned()), head),
     };
-    let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
+    let at = |commit: &str| git::files(dir, commit, prefix, |_, path| decode::is_record(path));
     let base = base.map(|commit| at(&commit)).transpose()?.flatten();
     let head = match head {
         Some(commit) => at(commit)?,
         None => {
-            let root = files::probe(&dir.join(prefix), false);
+            let root = named.map_or_else(|| files::in_repo(top), |root| files::probe(root, false));
             root.map(|root| files::records(&root)).transpose()?
         }
     };

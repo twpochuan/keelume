@@ -21,7 +21,7 @@ BUDGETS = {
     "slice-3": (3900, 42),
     "slice-4": (5250, 55),
 }
-ACTIVE = "slice-1"
+ACTIVE = "slice-2"
 
 # Crates that local packages may depend on directly, named as in Cargo.lock.
 # Only the owner may extend this list, and every entry must be in use.

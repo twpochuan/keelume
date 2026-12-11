@@ -138,23 +138,63 @@ fn is_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.bytes().all(allowed)
 }
 
+/// A path as STORE-02 compares names: after NFC, with ASCII letters in lower case.
+fn folded(path: &str) -> String {
+    path.nfc().collect::<String>().to_ascii_lowercase()
+}
+
 /// Whether a forward-slash path has an empty, `.`, `..`, `.git` or `.keelume` component,
 /// compared ASCII case-insensitively after NFC (STORE-02).
 pub fn protected(path: &str) -> bool {
-    let path: String = path.nfc().collect();
     let names = ["", ".", "..", ".git", ".keelume"];
-    path.split('/')
-        .any(|part| names.iter().any(|name| part.eq_ignore_ascii_case(name)))
+    folded(path).split('/').any(|part| names.contains(&part))
 }
 
-/// Checks that the governance paths of the file at `path` are forward-slash, relative and
-/// free of protected components (STORE-02). A colon would name a drive on Windows.
+/// Whether a path is forward-slash, relative and free of protected components. A colon would
+/// name a drive on Windows.
+pub fn lexical(path: &str) -> bool {
+    !path.contains(['\\', ':']) && !protected(path)
+}
+
+/// Checks that the governance paths of the file at `path` obey the lexical rule (STORE-02).
 pub fn governance_paths<'a>(
     path: &str,
     mut paths: impl Iterator<Item = &'a String>,
 ) -> Result<(), String> {
-    let valid = paths.all(|p| !p.contains(['\\', ':']) && !protected(p));
-    ensure(valid, path, PATH)
+    ensure(paths.all(|p| lexical(p)), path, PATH)
+}
+
+/// Where `path` leads in a tree whose symbolic links map their paths, as Git lists them, to
+/// their target text, resolved one component at a time as a host does, so that `..` leaves the
+/// real directory: each link met gives way to its target, read from the link's directory.
+/// `None` when a link is another spelling of the path so far, in ASCII letter case or in
+/// normalization, since hosts differ on whether such a link is met; when a target is absolute
+/// or holds a backslash or a colon, which Windows reads as a separator and a drive; when a path
+/// climbs above the top; or after 40 links, as in a cycle (STORE-02).
+pub fn resolve(path: &str, links: &BTreeMap<String, String>) -> Option<String> {
+    let (mut real, mut rest) = (Vec::new(), Vec::from_iter(path.split('/').rev()));
+    let mut followed = 0;
+    while let Some(part) = rest.pop() {
+        if part == ".." {
+            real.pop()?;
+        } else if !part.is_empty() && part != "." {
+            real.push(part);
+            let at = real.join("/");
+            let same = folded(&at);
+            if links.keys().any(|key| *key != at && folded(key) == same) {
+                return None;
+            }
+            if let Some(target) = links.get(&at) {
+                followed += 1;
+                if followed > 40 || target.starts_with('/') || target.contains(['\\', ':']) {
+                    return None;
+                }
+                real.pop();
+                rest.extend(target.split('/').rev());
+            }
+        }
+    }
+    Some(real.join("/"))
 }
 
 /// A prerelease identifier. Numeric identifiers rank below alphanumeric ones.
@@ -233,7 +273,71 @@ pub fn civil_date(days: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_date, is_date, is_name, precedence, protected};
+    use super::{civil_date, is_date, is_name, precedence, protected, resolve};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn links_resolve_one_component_at_a_time_from_the_link_directory() {
+        let links: BTreeMap<String, String> = [
+            ("out", "real/sub"),
+            ("real/sub", "../dir"),
+            ("up", "../x"),
+            ("absolute", "/tmp"),
+            ("a", "b"),
+            ("b", "a"),
+            ("top", "."),
+            ("git", "src/../.GIT"),
+            ("d/up", ".."),
+            ("back", "d/up/x"),
+            ("escape", "d/up/../x"),
+            ("windows", "src\\..\\..\\x/.."),
+            ("drive", "C:/../outside"),
+            ("CASE", "src"),
+            ("case", ".git"),
+            ("caf\u{e9}", "src"),
+        ]
+        .map(|(path, target)| (path.to_owned(), target.to_owned()))
+        .into();
+        for (path, real) in [
+            ("src/a.rs", Some("src/a.rs")),
+            ("out/x", Some("dir/x")),
+            ("out", Some("dir")),
+            ("real/sub/x", Some("dir/x")),
+            ("top/x", Some("x")),
+            ("git/index", Some(".GIT/index")),
+            // `..` leaves the directory a link leads to, not the link's own.
+            ("back", Some("x")),
+            ("caf\u{e9}/x", Some("src/x")),
+            // A link in another letter case or normalization, which only some hosts meet,
+            // whether or not the tree also holds one in this spelling.
+            ("OUT/x", None),
+            ("Real/SUB/x", None),
+            ("cafe\u{301}/x", None),
+            ("CASE/x", None),
+            ("case/x", None),
+            ("escape", None),
+            ("up/x", None),
+            ("absolute/x", None),
+            ("a/x", None),
+            // A separator and a drive to Windows, though `/..` hides them here.
+            ("windows/y", None),
+            ("drive/y", None),
+        ] {
+            assert_eq!(resolve(path, &links).as_deref(), real, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_chain_of_links_is_followed_through_40_of_them() {
+        let target = |n: usize| match n {
+            40 => "src".to_owned(),
+            _ => format!("c{}", n + 1),
+        };
+        let links: BTreeMap<String, String> =
+            (0..=40).map(|n| (format!("c{n}"), target(n))).collect();
+        assert_eq!(resolve("c1/x", &links).as_deref(), Some("src/x"));
+        assert_eq!(resolve("c0/x", &links), None);
+    }
 
     #[test]
     fn semver_precedence_follows_the_specification() {
