@@ -23,7 +23,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 ## Slice 1
 - P03 (INIT-01, GEN-04, CHECK-02) In `demo` lacking `.keelume/`, `check` -> 3, with `--allow-unconfigured` 0 `OBSERVED`.
   C: `init --in-repo` -> 0 writing only `.keelume/keelume.toml`, rerun bytes kept; `check` -> 2 `no_active_commitments`,
-  flag or not. N: outside Git, `--governance-dir src/gov` or a missing `KEELUME_DIR` -> 3.
+  flag or not. N: outside Git, `--governance-dir src/gov`, a missing `KEELUME_DIR`, or `.keelume/` only in `B` -> 3.
 - P04 (GEN-05, CHECK-02) C: Waived -> 0 with GEN-05 key order, `advisory-in-repo`, `counts` `null`, PASS via `none`,
   JSON alike on all targets, verdicts in all formats; default `as_of` today (UTC). N: no Waived -> 2 `no_evidence`.
 - P05 (CHECK-03, GEN-02) C: Waived at 2027-01-02 and 2027-01-31 -> 0. N: 2027-01-01 -> 2 `upcoming`; 2027-02-01 -> 2
@@ -36,8 +36,8 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `KEELUME_DIR` -> 0, `external-governance-dir`. N: an invalid INV-001 there, or that root outside Git -> 3.
 - P08 (STORE-01, STORE-02) C: Waived with `.keelume-local.toml` `ignore = ["tmp"]` -> 0. N: `schema_version = 2`
   (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`, an empty
-  `[surface_checks]`, `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or `"out/.GIT/o.xml"` -> 3 naming the
-  file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
+  `[surface_checks]`, `command = []`, `default = []`, `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or
+  `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
 - P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its
   six keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`,
   `truncated = true`; no root -> 3. Slice 3 on: `DEC-0001` withdrawn gives `next = "decide"`; Planned with `EV-0001`

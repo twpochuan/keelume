@@ -22,7 +22,7 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 ## Write it plainly
 
 - Use the pinned toolchain, safe Rust and `std`. Add no unsafe code, `libc`, JavaScript, SQLite, runtime Lean or plugin runtime. Keep Keelume offline with no telemetry.
-- The model and the core stay free of I/O. Declare ports in `keelume_core::ports` and implement them by category under `keelume_cli::adapters`.
+- The model and the core stay free of I/O. The CLI gathers facts through adapters, grouped by category under `keelume_cli::adapters`, and hands them to the core as plain values. Add a trait to `keelume_core::ports` only when a judgment must itself ask the host a question.
 - Keep product-domain logic out of Keelume. It checks dates, decisions, keyed evidence, path scope, reviews and digests. Product tests verify product behavior.
 - Prefer a few lines of standard library code to a defensive framework. Do not guard against a platform quirk, hostile input or crash window unless a requirement in `docs/REQUIREMENTS.md` and a test on a real host call for it. Never add test-only hooks to production code.
 - Derive serialization plainly, validate once at the boundary, and store each fact in one place.

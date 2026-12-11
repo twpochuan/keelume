@@ -54,6 +54,18 @@ impl Root {
             names.extend(seats);
         }
         ensure(names.iter().all(|n| is_name(n)), path, NAME)?;
+        let seats = project.review_seats.get("default");
+        let seated = seats.is_some_and(|seats| !seats.is_empty());
+        ensure(
+            seated,
+            path,
+            "the default review seats are missing or empty",
+        )?;
+        let commands = project
+            .checks
+            .values()
+            .all(|check| !check.command.is_empty());
+        ensure(commands, path, "a check has an empty command")?;
         let minimum = precedence(&project.min_keelume_version);
         ensure(minimum.is_some(), path, "min_keelume_version is not SemVer")?;
         let supported = minimum <= precedence(version);
@@ -67,6 +79,18 @@ impl Root {
             None => project.checks.contains_key(entry),
         };
         let mut ids = BTreeSet::from([project.id.as_str()]);
+        // Each decision's id is judged against its path before an exception names it.
+        for Entry { path, record, .. } in &self.decisions {
+            let number = record.id.strip_prefix("DEC-").filter(|n| n.len() == 4);
+            let numbered = number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+            let named = numbered && stem(path) == Some(record.id.as_str());
+            ensure(named, path, "the id does not match the file name")?;
+            let dates = [&record.valid_from, &record.expires_on];
+            let dated = dates.into_iter().flatten().all(|date| is_date(date));
+            ensure(dated, path, DATE)?;
+            let id = &record.id;
+            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
+        }
         for Entry { path, record, .. } in &self.invariants {
             let named = stem(path) == Some(record.id.as_str()) && record.id.starts_with("INV-");
             ensure(named, path, "the id does not match the file name")?;
@@ -90,25 +114,14 @@ impl Root {
                 ensure(decided, path, "an exception names no decision")?;
             }
         }
-        for Entry { path, record, .. } in &self.decisions {
-            let number = record.id.strip_prefix("DEC-").filter(|n| n.len() == 4);
-            let numbered = number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
-            let named = numbered && stem(path) == Some(record.id.as_str());
-            ensure(named, path, "the id does not match the file name")?;
-            let dates = [&record.valid_from, &record.expires_on];
-            let dated = dates.into_iter().flatten().all(|date| is_date(date));
-            ensure(dated, path, DATE)?;
-            let id = &record.id;
-            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
-        }
         Ok(())
     }
 }
 
 const NAME: &str = "a name is not 1 to 64 of A-Za-z0-9_-";
 const DATE: &str = "a date is not a calendar date YYYY-MM-DD";
-const PATH: &str = "a governance path is not forward-slash and workspace-relative, or has an \
-    empty, '.', '..', '.git' or '.keelume' part";
+const PATH: &str = "a governance path is not forward-slash and workspace-relative, or has a \
+    ':' or an empty, '.', '..', '.git' or '.keelume' part";
 
 /// `Ok` when a rule holds, else the fault `<path>: <what>`.
 fn ensure(holds: bool, path: &str, what: &str) -> Result<(), String> {

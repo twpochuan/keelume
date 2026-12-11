@@ -64,11 +64,11 @@ fn help_lists_the_implemented_commands() {
     assert_eq!((code, stderr.as_str()), (0, ""));
     assert!(stdout.starts_with("Keelume checks project commitments"));
     assert!(stdout.contains("\nUsage: keelume <COMMAND>\n"));
-    for command in ["init", "check", "doctor"] {
+    for command in ["init", "status", "check", "doctor"] {
         assert!(stdout.contains(&format!("\n  {command} ")), "{command}");
     }
     let unshipped = [
-        "status", "impact", "diff", "decide", "review", "spike", "hotfix", "release", "hook",
+        "impact", "diff", "decide", "review", "spike", "hotfix", "release", "hook",
     ];
     for command in unshipped {
         assert!(!stdout.contains(command), "{command}");
@@ -115,7 +115,7 @@ fn doctor_fails_as_a_configuration_error_without_git() {
 
 #[test]
 fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
-    let invocations: [&[&str]; 22] = [
+    let invocations: [&[&str]; 30] = [
         &[],
         &["launch-canary"],
         &["doctor", "extra-canary"],
@@ -138,6 +138,14 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "--format", "canary"],
         &["check", "--as-of", "2027-02-30"],
         &["check", "--as-of=2027-01-15"],
+        &["check", "--compact"],
+        &["status", "extra-canary"],
+        &["status", "--compact", "--compact"],
+        &["status", "--role", "canary"],
+        &["status", "--role", "Owner"],
+        &["status", "--base", "HEAD"],
+        &["status", "--allow-unconfigured"],
+        &["status", "--format", "html"],
     ];
     for args in invocations {
         let expected = (3, String::new(), INVALID_ARGUMENTS.to_owned());

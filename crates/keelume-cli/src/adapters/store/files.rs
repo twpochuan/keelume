@@ -1,10 +1,10 @@
 //! A governance root on disk: where it is, its records and `init`'s file, and the local file.
 //! This is the only module that asks the host about paths.
 
-use super::decode::{self, LOCAL, is_record};
+use super::decode::{self, LOCAL, MAX_BYTES, is_record};
 use std::{
     fs,
-    io::{ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -41,15 +41,28 @@ pub(crate) fn contained<'a>(
     file: &str,
     mut paths: impl Iterator<Item = &'a String>,
 ) -> Result<(), String> {
+    // The lexical rule has refused `..` and absolute paths already, so only a link leads out.
     match paths.all(|path| inside(&top.join(path), top)) {
         true => Ok(()),
-        false => Err(format!("{file}: a governance path leaves the work tree")),
+        false => Err(format!(
+            "{file}: a governance path follows a symbolic link that does not resolve inside the \
+             work tree"
+        )),
     }
+}
+
+/// The bytes of a file, but never more than one past the most a record may hold, so that the
+/// decoder refuses a larger file without it being read whole (STORE-01).
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let limit = MAX_BYTES as u64 + 1;
+    fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file.
 pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
-    let bytes = match fs::read(top.join(LOCAL)) {
+    let bytes = match read(&top.join(LOCAL)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(_) => return Err(format!("{LOCAL}: the file cannot be read")),
@@ -71,11 +84,11 @@ pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     }
     paths.retain(|path| is_record(path) && root.join(path).is_file());
     paths.sort();
-    let read = |path: String| match fs::read(root.join(&path)) {
+    let record = |path: String| match read(&root.join(&path)) {
         Ok(bytes) => Ok((path, bytes)),
         Err(_) => Err(format!("{path}: the file cannot be read")),
     };
-    paths.into_iter().map(read).collect()
+    paths.into_iter().map(record).collect()
 }
 
 /// Creates the root and its `keelume.toml`, unless that file exists: then it keeps every byte

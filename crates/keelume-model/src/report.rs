@@ -71,3 +71,50 @@ pub struct Notice {
     pub code: &'static str,
     pub subject: String,
 }
+
+/// What `status` prints in full (STATUS-01). Fields serialize in output order.
+#[derive(Serialize)]
+pub struct StatusView {
+    pub schema_version: u32,
+    pub policy_digest: Option<String>,
+    pub as_of: String,
+    pub records: Vec<RecordDigest>,
+    pub exceptions: Vec<ExceptionState>,
+    pub pending: Vec<Pending>,
+}
+
+/// The digest of one record of the head side, `keelume.toml` under the project ID.
+#[derive(Serialize)]
+pub struct RecordDigest {
+    pub id: String,
+    pub digest: String,
+}
+
+/// An invariant's exception and its state at `as_of`: `upcoming`, `active` or `expired`.
+#[derive(Serialize)]
+pub struct ExceptionState {
+    pub id: String,
+    pub invariant: String,
+    pub state: &'static str,
+}
+
+/// An obligation that is not `PASS`, with its first gap's code, or a finding by subject.
+#[derive(Serialize)]
+pub struct Pending {
+    pub id: String,
+    pub verdict: Verdict,
+    pub code: Option<&'static str>,
+}
+
+/// What `status --compact` prints.
+#[derive(Serialize)]
+pub struct CompactStatus {
+    pub policy_digest: Option<String>,
+    pub pending_count: usize,
+    /// The first ten distinct IDs of the pending items.
+    pub blockers: Vec<String>,
+    /// Whether the pending items hold more than ten distinct IDs.
+    pub truncated: bool,
+    pub next_permitted: Vec<&'static str>,
+    pub next: &'static str,
+}

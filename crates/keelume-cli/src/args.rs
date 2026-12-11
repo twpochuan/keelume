@@ -10,9 +10,11 @@ pub(crate) enum Command {
     /// `init`: whether `--in-repo` is given, and the `--governance-dir`.
     Init(bool, Option<PathBuf>),
     Check(Check),
+    /// `status`: the judgment it shares with `check`, and whether `--compact` is given.
+    Status(Check, bool),
 }
 
-/// The flags of `check`.
+/// The flags of `check`. `status` takes the defaults of those it lacks.
 pub(crate) struct Check {
     pub(crate) base: String,
     /// The head ref, or `None` for `WORKTREE`.
@@ -41,6 +43,17 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
             let both = in_repo && governance_dir.is_some();
             (!both).then_some(Command::Init(in_repo, governance_dir))
         }
+        ["status", rest @ ..] => {
+            let valued = ["--role", "--as-of", "--format", "--governance-dir"];
+            let flags = flags(rest, &valued, &["--compact"])?;
+            // A role changes nothing while `check` is the only shipped command it permits.
+            let role = flags.get("--role").copied().unwrap_or("maker");
+            if !["maker", "verifier", "owner"].contains(&role) {
+                return None;
+            }
+            let compact = flags.contains_key("--compact");
+            judgment(&flags).map(|check| Command::Status(check, compact))
+        }
         ["check", rest @ ..] => {
             let valued = [
                 "--base",
@@ -50,28 +63,33 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
                 "--governance-dir",
             ];
             let flags = flags(rest, &valued, &["--allow-unconfigured"])?;
-            let format = match flags.get("--format").copied().unwrap_or("text") {
-                "text" => Format::Text,
-                "json" => Format::Json,
-                "markdown" => Format::Markdown,
-                _ => return None,
-            };
-            let as_of = flags.get("--as-of").copied();
-            if as_of.is_some_and(|date| !is_date(date)) {
-                return None;
-            }
-            let head = flags.get("--head").copied().filter(|r| *r != "WORKTREE");
-            Some(Command::Check(Check {
-                base: flags.get("--base").unwrap_or(&"HEAD").to_string(),
-                head: head.map(String::from),
-                allow_unconfigured: flags.contains_key("--allow-unconfigured"),
-                as_of: as_of.map(String::from),
-                format,
-                governance_dir: flags.get("--governance-dir").map(PathBuf::from),
-            }))
+            judgment(&flags).map(Command::Check)
         }
         _ => None,
     }
+}
+
+/// The flags that `check` and `status` share, with the defaults of those absent.
+fn judgment(flags: &BTreeMap<&str, &str>) -> Option<Check> {
+    let format = match flags.get("--format").copied().unwrap_or("text") {
+        "text" => Format::Text,
+        "json" => Format::Json,
+        "markdown" => Format::Markdown,
+        _ => return None,
+    };
+    let as_of = flags.get("--as-of").copied();
+    if as_of.is_some_and(|date| !is_date(date)) {
+        return None;
+    }
+    let head = flags.get("--head").copied().filter(|r| *r != "WORKTREE");
+    Some(Check {
+        base: flags.get("--base").unwrap_or(&"HEAD").to_string(),
+        head: head.map(String::from),
+        allow_unconfigured: flags.contains_key("--allow-unconfigured"),
+        as_of: as_of.map(String::from),
+        format,
+        governance_dir: flags.get("--governance-dir").map(PathBuf::from),
+    })
 }
 
 /// Reads `--flag VALUE` pairs and bare switches, refusing unknown, repeated and valueless flags.

@@ -1,10 +1,13 @@
 //! The judgment `check` reports: the changed paths and index (STORE-02, CHECK-01), governance
 //! changes and revisions (STORE-05), then each active invariant's surfaces and exceptions
-//! (CHECK-02, CHECK-03).
+//! (CHECK-02, CHECK-03). `status` views the same judgment (STATUS-01).
 
 use crate::root::{Root, protected};
 use keelume_model::records::{Action, Exception, Invariant, Status};
-use keelume_model::report::{Change, Finding, Gap, Notice, Obligation, Report, Verdict};
+use keelume_model::report::{
+    Change, CompactStatus, ExceptionState, Finding, Gap, Notice, Obligation, Pending, RecordDigest,
+    Report, StatusView, Verdict,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the caller established about the change before any judgment.
@@ -136,10 +139,10 @@ fn judge_invariant(
             let violation = Some(Verdict::Violation);
             outcomes.insert((subject.clone(), "unauthorized_exception", violation));
         }
-        if report.as_of < exception.valid_from {
-            outcomes.insert((subject, "upcoming", None));
-        } else if report.as_of > exception.expires_on {
-            outcomes.insert((subject, "expired", None));
+        // An upcoming or expired exception is a notice under the name of its state.
+        let state = state(exception, &report.as_of);
+        if state != "active" {
+            outcomes.insert((subject, state, None));
         } else if authorized {
             waivers.push(exception);
         }
@@ -204,6 +207,84 @@ fn authorized(head: &Root, invariant: &Invariant, exception: &Exception) -> bool
             && d.expires_on.as_ref() == Some(&exception.expires_on)
     });
     matches && !withdrawn
+}
+
+/// An exception's state at `as_of`: `upcoming` before `valid_from`, `expired` after
+/// `expires_on`, else `active`.
+fn state(exception: &Exception, as_of: &str) -> &'static str {
+    if as_of < exception.valid_from.as_str() {
+        "upcoming"
+    } else if as_of > exception.expires_on.as_str() {
+        "expired"
+    } else {
+        "active"
+    }
+}
+
+/// The view `status` prints (STATUS-01): the head side's record digests and the state of each
+/// of its exceptions, by ID, then every obligation of the report that is not `PASS` and every
+/// finding, by ID and code.
+pub fn status(head: &Root, report: &Report) -> StatusView {
+    let mut records = Vec::new();
+    for (id, digest) in head.digests() {
+        records.push(RecordDigest {
+            id: id.to_owned(),
+            digest: digest.to_owned(),
+        });
+    }
+    let mut exceptions = Vec::new();
+    for invariant in head.invariants.iter().map(|e| &e.record) {
+        for exception in &invariant.exceptions {
+            exceptions.push(ExceptionState {
+                id: exception.id.clone(),
+                invariant: invariant.id.clone(),
+                state: state(exception, &report.as_of),
+            });
+        }
+    }
+    exceptions.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut pending = Vec::new();
+    for obligation in &report.obligations {
+        if obligation.verdict != Verdict::Pass {
+            pending.push(Pending {
+                id: obligation.id.clone(),
+                verdict: obligation.verdict.clone(),
+                code: obligation.missing.first().map(|gap| gap.code),
+            });
+        }
+    }
+    for finding in &report.findings {
+        pending.push(Pending {
+            id: finding.subject.clone(),
+            verdict: finding.verdict.clone(),
+            code: Some(finding.code),
+        });
+    }
+    pending.sort_by(|a, b| (&a.id, a.code).cmp(&(&b.id, b.code)));
+    StatusView {
+        schema_version: 1,
+        policy_digest: report.policy_digest.clone(),
+        as_of: report.as_of.clone(),
+        records,
+        exceptions,
+        pending,
+    }
+}
+
+/// The six keys of `status --compact`. `check` is the only shipped command that they may
+/// name, for every role.
+pub fn compact(view: &StatusView) -> CompactStatus {
+    // The pending items are sorted by ID, so a subject with several findings blocks once.
+    let mut ids: Vec<&String> = view.pending.iter().map(|item| &item.id).collect();
+    ids.dedup();
+    CompactStatus {
+        policy_digest: view.policy_digest.clone(),
+        pending_count: view.pending.len(),
+        blockers: ids.iter().take(10).map(|id| id.to_string()).collect(),
+        truncated: ids.len() > 10,
+        next_permitted: vec!["check"],
+        next: "check",
+    }
 }
 
 #[cfg(test)]

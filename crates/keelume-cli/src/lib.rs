@@ -11,9 +11,9 @@ use adapters::{
 use args::{Command, Format};
 use keelume_core::{
     check::{self, Facts},
-    root::civil_date,
+    root::{Root, civil_date},
 };
-use keelume_model::report::Verdict;
+use keelume_model::report::{Report, Verdict};
 use std::{
     env,
     io::{self, Write},
@@ -32,6 +32,9 @@ Usage: keelume <COMMAND>
 Commands:
   init           Create the governance root with only keelume.toml
                  [--in-repo | --governance-dir DIR]
+  status         List record digests, exception states and pending items of the root
+                 [--compact] [--role maker|verifier|owner] [--as-of DATE]
+                 [--format text|json|markdown] [--governance-dir DIR]
   check          Judge a change against the active commitments of the root
                  [--base REF] [--head REF|WORKTREE] [--allow-unconfigured] [--as-of DATE]
                  [--format text|json|markdown] [--governance-dir DIR]
@@ -62,6 +65,7 @@ pub fn run() -> ExitCode {
         Some(Command::Doctor) => doctor().map(|text| (text, 0)),
         Some(Command::Init(in_repo, governance_dir)) => init(in_repo, governance_dir),
         Some(Command::Check(args)) => check(args),
+        Some(Command::Status(args, compact)) => status(args, compact),
         None => Err("invalid arguments; see 'keelume --help'".to_owned()),
     };
     let written = result.and_then(|(text, code)| match writeln!(io::stdout(), "{text}") {
@@ -122,50 +126,7 @@ fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), 
 }
 
 fn check(args: args::Check) -> Result<(String, u8), String> {
-    let top = git::top(Path::new("."))?;
-    let named = named(args.governance_dir);
-    if let Some(root) = &named {
-        locate(root, &top, false)?;
-    }
-    let base = git::commit(&top, &args.base)?;
-    let head = args.head.map(|head| git::commit(&top, &head)).transpose()?;
-    let (base_files, head_files) = sides(&top, named.as_deref(), &base, head.as_deref())?;
-    if head_files.is_none() && base_files.is_some() {
-        return Err("the head side has no governance root".to_owned());
-    } else if head_files.is_none() && !args.allow_unconfigured {
-        return Err("there is no governance root; run 'keelume init'".to_owned());
-    }
-    // The local file and the index's hidden entries matter only for a `WORKTREE` head.
-    let (ignore, hidden) = match head {
-        None => (files::ignore(&top)?, git::hidden(&top)?),
-        Some(_) => (Vec::new(), Vec::new()),
-    };
-    let tree_sha = git::tree(&top, head.as_deref(), &ignore)?;
-    let mut facts = Facts {
-        trust_tier: match named {
-            Some(_) => "external-governance-dir",
-            None => "advisory-in-repo",
-        },
-        policy_digest: None,
-        changed: git::changed(&top, &base, &tree_sha)?,
-        hidden,
-        tree_sha,
-        as_of: args.as_of.unwrap_or_else(today),
-    };
-    let report = match head_files {
-        None => check::observe(facts),
-        Some(head_files) => {
-            let base = decode::root(&base_files.unwrap_or_default())?;
-            let head =
-                decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
-            for side in base.iter().chain([&head]) {
-                side.validate(VERSION)?;
-            }
-            files::contained(&top, &head.project.path, head.outputs())?;
-            facts.policy_digest = Some(decode::digest(&head.digests()));
-            check::judge(base.as_ref(), &head, facts)
-        }
-    };
+    let (report, _) = judgment(&args)?;
     let code = match report.verdict {
         Verdict::Observed | Verdict::Pass => 0,
         Verdict::Violation => 1,
@@ -177,6 +138,78 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
         Format::Markdown => report::text(&report, true),
     };
     Ok((text, code))
+}
+
+/// `status`: the judgment of `check` with its defaults, viewed whole or compact; it exits 0
+/// whatever the verdict (STATUS-01).
+fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
+    let (report, head) = judgment(&args)?;
+    let head = head.expect("a judgment that allows no unconfigured checkout has a root");
+    let view = check::status(&head, &report);
+    let text = match (compact, args.format) {
+        (true, Format::Json) => report::json(&check::compact(&view)),
+        (true, Format::Text | Format::Markdown) => report::compact(&check::compact(&view)),
+        (false, Format::Json) => report::json(&view),
+        (false, Format::Text) => report::status(&view, false),
+        (false, Format::Markdown) => report::status(&view, true),
+    };
+    Ok((text, 0))
+}
+
+/// The judgment `check` and `status` share, with the head side's root, `None` when the
+/// checkout is unconfigured (CHECK-02). Every record is decoded and validated, and the local
+/// file read, before Git builds the head tree, which writes no Git object either (GEN-02).
+fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
+    let top = git::top(Path::new("."))?;
+    let named = named(args.governance_dir.clone());
+    if let Some(root) = &named {
+        locate(root, &top, false)?;
+    }
+    let base = git::commit(&top, &args.base)?;
+    let head = args
+        .head
+        .as_ref()
+        .map(|head| git::commit(&top, head))
+        .transpose()?;
+    let (base_files, head_files) = sides(&top, named.as_deref(), &base, head.as_deref())?;
+    if head_files.is_none() && base_files.is_some() {
+        return Err("the head side has no governance root".to_owned());
+    } else if head_files.is_none() && !args.allow_unconfigured {
+        return Err("there is no governance root; run 'keelume init'".to_owned());
+    }
+    let mut roots = None;
+    if let Some(head_files) = head_files {
+        let base = decode::root(&base_files.unwrap_or_default())?;
+        let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
+        for side in base.iter().chain([&head]) {
+            side.validate(VERSION)?;
+        }
+        files::contained(&top, &head.project.path, head.outputs())?;
+        roots = Some((base, head));
+    }
+    // The local file and the index's hidden entries matter only for a `WORKTREE` head.
+    let (ignore, hidden) = match head {
+        None => (files::ignore(&top)?, git::hidden(&top)?),
+        Some(_) => (Vec::new(), Vec::new()),
+    };
+    let (tree_sha, changed) = git::tree(&top, &base, head.as_deref(), &ignore)?;
+    let facts = Facts {
+        trust_tier: match named {
+            Some(_) => "external-governance-dir",
+            None => "advisory-in-repo",
+        },
+        policy_digest: roots
+            .as_ref()
+            .map(|(_, head)| decode::digest(&head.digests())),
+        changed,
+        hidden,
+        tree_sha,
+        as_of: args.as_of.clone().unwrap_or_else(today),
+    };
+    match roots {
+        None => Ok((check::observe(facts), None)),
+        Some((base, head)) => Ok((check::judge(base.as_ref(), &head, facts), Some(head))),
+    }
 }
 
 /// The record files of the root's base and head sides, `None` for a side without a root: a

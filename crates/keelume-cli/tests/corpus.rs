@@ -359,6 +359,24 @@ fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(names, [".git"], "init wrote nothing there");
+
+    // N: `.keelume/` only in `B` is no unconfigured checkout, whether the head lost it on disk
+    // or in a commit, flag or not (CHECK-02).
+    let demo = Demo::new("p03-base", false, |_| {});
+    fs::remove_dir_all(demo.dir.join(".keelume")).expect("the root is on disk");
+    for flags in [&[][..], &["--allow-unconfigured"]] {
+        let reason = demo.check(flags).config_error();
+        assert_eq!(reason, "the head side has no governance root", "{flags:?}");
+    }
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "-am", "H deletes the root"]);
+    for head in ["WORKTREE", "HEAD"] {
+        for flags in [&[][..], &["--allow-unconfigured"]] {
+            let args = [&["--head", head][..], flags].concat();
+            let reason = demo.check(&args).config_error();
+            assert_eq!(reason, "the head side has no governance root", "{args:?}");
+        }
+    }
 }
 
 #[test]
@@ -452,12 +470,6 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
     let other_dates: Variant = |files| {
         files.insert(DEC, decision("DEC-0001", "2027-01-02", "2027-02-28"));
     };
-    let withdrawn: Variant = |files| {
-        let withdraw = decision("DEC-0002", "2027-01-02", "2027-01-31")
-            .replace("\"exception\"", "\"withdraw\"")
-            .replace("\"INV-001\"", "\"DEC-0001\"");
-        files.insert(".keelume/decisions/DEC-0002.toml", withdraw);
-    };
     for (name, vary) in [("p05-dates", other_dates), ("p05-withdrawn", withdrawn)] {
         let report = Demo::new(name, true, vary).check(&AS_OF).report(2);
         let found = ["unauthorized_exception EXC-001"];
@@ -480,16 +492,9 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
     };
     fault("p05-missing", missing, "invariants/INV-001.toml");
 
-    let demo = Demo::new("p05-overlap", true, |files| {
-        let second = exception("EXC-002", "DEC-0002", "2027-01-10", "2027-02-10");
-        files.get_mut(INV).unwrap().push_str(&second);
-        let backing = decision("DEC-0002", "2027-01-10", "2027-02-10");
-        files.insert(".keelume/decisions/DEC-0002.toml", backing);
-        // An unwaived invariant beside the conflict: CONFLICT outranks INCOMPLETE.
-        let unwaived = demo_files(false)[INV].replace("INV-001", "INV-002");
-        files.insert(".keelume/invariants/INV-002.toml", unwaived);
-    });
-    let report = demo.check(&AS_OF).report(2);
+    let report = Demo::new("p05-overlap", true, overlapping)
+        .check(&AS_OF)
+        .report(2);
     assert_eq!(report["verdict"], "CONFLICT");
     assert_eq!(
         codes(&report, "findings"),
@@ -536,6 +541,14 @@ fn p07_an_external_root_in_another_work_tree_is_trusted() {
     assert_eq!(report["trust_tier"], "external-governance-dir");
     assert_eq!(report["governance_changes"], json!([]));
     assert_eq!(report["verdict"], "PASS");
+    let status = [
+        &["status", "--format", "json"][..],
+        &AS_OF,
+        &["--governance-dir", root.to_str().unwrap()],
+    ]
+    .concat();
+    let view = scratch.keelume(&demo.dir, &status, &[]).report(0);
+    assert_eq!(view["policy_digest"], report["policy_digest"]);
     let by_variable = [&CHECK[..], &AS_OF].concat();
     let environment = [("KEELUME_DIR", root.as_path())];
     let same = scratch
@@ -582,6 +595,26 @@ fn p07_an_external_root_in_another_work_tree_is_trusted() {
 
 /// A change to the fixture's commit `B`.
 type Variant = fn(&mut BTreeMap<&str, String>);
+
+/// Waived, but a `withdraw` decision `DEC-0002` targets `DEC-0001`.
+fn withdrawn(files: &mut BTreeMap<&str, String>) {
+    let withdraw = decision("DEC-0002", "2027-01-02", "2027-01-31")
+        .replace("\"exception\"", "\"withdraw\"")
+        .replace("\"INV-001\"", "\"DEC-0001\"");
+    files.insert(".keelume/decisions/DEC-0002.toml", withdraw);
+}
+
+/// Waived, with a second backed `window` exception of INV-001 active from 2027-01-10, and an
+/// unwaived INV-002 beside it.
+fn overlapping(files: &mut BTreeMap<&str, String>) {
+    let second = exception("EXC-002", "DEC-0002", "2027-01-10", "2027-02-10");
+    files.get_mut(INV).unwrap().push_str(&second);
+    let backing = decision("DEC-0002", "2027-01-10", "2027-02-10");
+    files.insert(".keelume/decisions/DEC-0002.toml", backing);
+    // An unwaived invariant beside the conflict: CONFLICT outranks INCOMPLETE.
+    let unwaived = demo_files(false)[INV].replace("INV-001", "INV-002");
+    files.insert(".keelume/invariants/INV-002.toml", unwaived);
+}
 
 /// A fixture variant that rewrites the first occurrence of `from` in one file.
 fn edit(path: &str, from: &str, to: &str) -> impl FnOnce(&mut BTreeMap<&str, String>) {
@@ -673,12 +706,21 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
         ("backslash", PROJECT, "out/unit.xml", "out\\\\unit.xml"),
         ("absolute", PROJECT, "\"out/unit.xml\"", "\"/o.xml\""),
         ("drive", PROJECT, "out/unit.xml", "C:/o.xml"),
+        ("command", PROJECT, "[\"python3\", \"emit.py\"]", "[]"),
+        ("default", PROJECT, "default = [\"review\"]", "default = []"),
+        ("no-default", PROJECT, "default = [\"review\"]\n", ""),
+        // The decision is judged by its path before INV-001's exception finds no `DEC-0001`.
+        ("misnamed", DEC, "id = \"DEC-0001\"", "id = \"DEC-1\""),
     ];
     for (name, path, from, to) in cases {
         let file = path.strip_prefix(".keelume/").expect("a record");
         let reason = fault(&format!("p08-{name}"), edit(path, from, to), file);
         if name == "schema" {
             assert_eq!(reason, format!("{file}: unsupported_schema_version"));
+        } else if name == "drive" {
+            let what = "a governance path is not forward-slash and workspace-relative, or has \
+                        a ':' or an empty, '.', '..', '.git' or '.keelume' part";
+            assert_eq!(reason, format!("{file}: {what}"));
         }
     }
 
@@ -690,11 +732,22 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
         *inv = inv.replace("DEC-0001", "DEC-1");
     };
     fault("p08-renamed", renamed, "decisions/DEC-1.toml");
+    let padding = format!("# {}\n", "x".repeat(4 * 1024 * 1024));
     let large = |files: &mut BTreeMap<&str, String>| {
-        let padding = format!("# {}\n", "x".repeat(4 * 1024 * 1024));
         files.get_mut(DEC).unwrap().push_str(&padding);
     };
     fault("p08-large", large, "decisions/DEC-0001.toml");
+    // Over 4 MiB on disk only: a record, then the local file.
+    let demo = Demo::new("p08-large-disk", true, |_| {});
+    let dec = demo.dir.join(DEC);
+    write(&dec, &(demo_files(true)[DEC].clone() + &padding));
+    let reason = demo.check(&AS_OF).config_error();
+    assert_eq!(reason, "decisions/DEC-0001.toml: the file is over 4 MiB");
+    write(&dec, &demo_files(true)[DEC]);
+    let local = format!("ignore = [\"tmp\"]\n{padding}");
+    write(&demo.dir.join(".keelume-local.toml"), &local);
+    let reason = demo.check(&AS_OF).config_error();
+    assert_eq!(reason, ".keelume-local.toml: the file is over 4 MiB");
 
     // Both sides are validated: a fault committed in `B` counts though the work tree fixes it.
     let faulty = edit(INV, "revision = 1\n", "revision = 1\nowner = \"x\"\n");
@@ -726,11 +779,13 @@ fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
     let demo = Demo::new("p08-link", true, |_| {});
     let outside = demo.scratch.0.join("outside");
     fs::create_dir_all(&outside).expect("the scratch directory is writable");
+    let fault = "a governance path follows a symbolic link that does not resolve inside the \
+                 work tree";
     // A link to a directory out of the work tree, then one whose target does not exist yet.
     for target in [outside.clone(), outside.join("missing")] {
         symlink(&target, demo.dir.join("out")).expect("a link can be made");
         let reason = demo.check(&AS_OF).config_error();
-        assert!(reason.starts_with("keelume.toml: "), "{target:?}: {reason}");
+        assert_eq!(reason, format!("keelume.toml: {fault}"), "{target:?}");
         fs::remove_file(demo.dir.join("out")).expect("the link can be removed");
         symlink(&target, demo.dir.join("tmp")).expect("a link can be made");
         write(
@@ -738,8 +793,11 @@ fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
             "ignore = [\"tmp\"]\n",
         );
         let reason = demo.check(&AS_OF).config_error();
-        let named = reason.starts_with(".keelume-local.toml: ");
-        assert!(named, "{target:?}: {reason}");
+        assert_eq!(
+            reason,
+            format!(".keelume-local.toml: {fault}"),
+            "{target:?}"
+        );
         fs::remove_file(demo.dir.join("tmp")).expect("the link can be removed");
     }
 }
@@ -875,20 +933,195 @@ fn a_head_ref_reads_the_root_and_tree_at_that_commit() {
         .check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
         .report(0);
     assert_eq!(without_root, at_head);
-
-    // A head side that lost the base side's root is no unconfigured checkout (CHECK-02).
-    let deleted = demo.check(&["--allow-unconfigured"]).config_error();
-    assert_eq!(deleted, "the head side has no governance root");
-    demo.scratch
-        .git(&demo.dir, &["commit", "-q", "-am", "H deletes the root"]);
-    for head in ["WORKTREE", "HEAD"] {
-        for flags in [&[][..], &["--allow-unconfigured"]] {
-            let args = [&["--head", head][..], flags].concat();
-            let reason = demo.check(&args).config_error();
-            assert_eq!(reason, "the head side has no governance root", "{args:?}");
-        }
-    }
 }
+
+/// `status` with more arguments, at the fixture's date.
+fn status(demo: &Demo, more: &[&str]) -> Run {
+    demo.keelume(&[&["status"][..], &AS_OF, more].concat())
+}
+
+#[test]
+fn p09_status_lists_digests_exception_states_and_pending_items() {
+    let demo = Demo::new("p09", true, |_| {});
+    let run = status(&demo, &["--format", "json"]);
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+    assert_eq!(run.stdout, P09_STATUS);
+    let check = demo.check(&AS_OF).report(0);
+    let view = run.report(0);
+    assert_eq!(view["policy_digest"], check["policy_digest"]);
+    for format in ["text", "markdown"] {
+        let run = status(&demo, &["--format", format]);
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        let digest = check["policy_digest"].as_str().unwrap();
+        let opening = format!("schema_version: 1\npolicy_digest: {digest}\nas_of: 2027-01-15\n");
+        assert!(run.stdout.starts_with(&opening), "{format}: {run:?}");
+        let exception = r#"{"id":"EXC-001","invariant":"INV-001","state":"active"}"#;
+        assert!(run.stdout.contains(exception), "{format}: {run:?}");
+    }
+    // `--role` changes nothing while `check` is the only command it may permit.
+    for role in [
+        &[][..],
+        &["--role", "maker"],
+        &["--role", "verifier"],
+        &["--role", "owner"],
+    ] {
+        let run = status(
+            &demo,
+            &[&["--compact", "--format", "json"][..], role].concat(),
+        );
+        assert_eq!((run.code, run.stderr.as_str()), (0, ""));
+        assert_eq!(run.stdout, P09_COMPACT, "{role:?}");
+    }
+    let lines = "policy_digest: d6a1cebf46005cd6d27ff46f162e88bed72c07eb3596b01ccee2643bfb3fd418\n\
+                 pending_count: 0\nblockers: []\ntruncated: false\nnext_permitted: [\"check\"]\n\
+                 next: check\n";
+    for format in ["text", "markdown"] {
+        let run = status(&demo, &["--compact", "--format", format]);
+        assert_eq!((run.code, run.stdout.as_str()), (0, lines), "{format}");
+    }
+
+    // N: eleven pending surfaces give ten blockers, and `status` still exits 0.
+    let demo = Demo::new("p09-eleven", false, |files| {
+        for n in 1..=9 {
+            let surface = format!("s{n:02} = [\"unit:demo::ok\"]\n");
+            files.get_mut(INV).unwrap().push_str(&surface);
+        }
+    });
+    let compact = status(&demo, &["--compact", "--format", "json"]).report(0);
+    let mut blockers = vec!["INV-001/api".to_owned()];
+    blockers.extend((1..=9).map(|n| format!("INV-001/s{n:02}")));
+    assert_eq!(compact["pending_count"], 11);
+    assert_eq!(compact["blockers"], json!(blockers));
+    assert_eq!(compact["truncated"], true);
+    let view = status(&demo, &["--format", "json"]).report(0);
+    let first = json!({"id": "INV-001/api", "verdict": "INCOMPLETE", "code": "no_evidence"});
+    assert_eq!(view["pending"][0], first);
+    assert_eq!(view["pending"].as_array().unwrap().len(), 11);
+
+    // A finding is pending under its subject, and `status` exits 0 on a violation.
+    let demo = Demo::new("p09-withdrawn", true, withdrawn);
+    let view = status(&demo, &["--format", "json"]).report(0);
+    let pending = json!([
+        {"id": "EXC-001", "verdict": "VIOLATION", "code": "unauthorized_exception"},
+        {"id": "INV-001/api", "verdict": "INCOMPLETE", "code": "no_evidence"},
+        {"id": "INV-001/worker", "verdict": "INCOMPLETE", "code": "no_evidence"},
+    ]);
+    assert_eq!(view["pending"], pending);
+    let active = json!([{"id": "EXC-001", "invariant": "INV-001", "state": "active"}]);
+    assert_eq!(view["exceptions"], active);
+    // A subject with two findings is pending twice but blocks once: a staged protected path
+    // marked assume-unchanged.
+    let demo = Demo::new("p09-twice", true, |_| {});
+    let path = "src/.Keelume/x";
+    write(&demo.dir.join(path), "x\n");
+    demo.scratch.git(&demo.dir, &["add", path]);
+    let hide = ["update-index", "--assume-unchanged", path];
+    demo.scratch.git(&demo.dir, &hide);
+    let compact = status(&demo, &["--compact", "--format", "json"]).report(0);
+    assert_eq!(compact["pending_count"], 2);
+    assert_eq!(compact["blockers"], json!([path]));
+    assert_eq!(compact["truncated"], false);
+    // Truncation counts distinct IDs: nine pending surfaces and that subject make eleven items
+    // under ten IDs.
+    let demo = Demo::new("p09-ten", false, |files| {
+        for n in 1..=7 {
+            let surface = format!("s{n:02} = [\"unit:demo::ok\"]\n");
+            files.get_mut(INV).unwrap().push_str(&surface);
+        }
+    });
+    write(&demo.dir.join(path), "x\n");
+    demo.scratch.git(&demo.dir, &["add", path]);
+    demo.scratch.git(&demo.dir, &hide);
+    let compact = status(&demo, &["--compact", "--format", "json"]).report(0);
+    assert_eq!(compact["pending_count"], 11);
+    assert_eq!(compact["blockers"].as_array().unwrap().len(), 10);
+    assert_eq!(compact["truncated"], false);
+
+    // A conflicting obligation has no gap, so no code. INV-001 declares EXC-003 before
+    // EXC-002, and `status` lists them by ID.
+    let demo = Demo::new("p09-overlap", true, |files| {
+        overlapping(files);
+        edit(INV, "id = \"EXC-001\"", "id = \"EXC-003\"")(files);
+    });
+    let view = status(&demo, &["--format", "json"]).report(0);
+    let pending = json!([
+        {"id": "INV-001", "verdict": "CONFLICT", "code": "overlapping_exceptions"},
+        {"id": "INV-001/api", "verdict": "CONFLICT", "code": null},
+        {"id": "INV-001/worker", "verdict": "CONFLICT", "code": null},
+        {"id": "INV-002/api", "verdict": "INCOMPLETE", "code": "no_evidence"},
+        {"id": "INV-002/worker", "verdict": "INCOMPLETE", "code": "no_evidence"},
+    ]);
+    assert_eq!(view["pending"], pending);
+    let states = json!([
+        {"id": "EXC-002", "invariant": "INV-001", "state": "active"},
+        {"id": "EXC-003", "invariant": "INV-001", "state": "active"},
+    ]);
+    assert_eq!(view["exceptions"], states);
+    // An exception's state follows the date, as in the judgment.
+    let late = demo.keelume(&["status", "--as-of", "2027-02-05", "--format", "json"]);
+    let states = json!([
+        {"id": "EXC-002", "invariant": "INV-001", "state": "active"},
+        {"id": "EXC-003", "invariant": "INV-001", "state": "expired"},
+    ]);
+    assert_eq!(late.report(0)["exceptions"], states);
+    let early = demo.keelume(&["status", "--as-of", "2027-01-01", "--format", "json"]);
+    assert_eq!(early.report(0)["exceptions"][1]["state"], "upcoming");
+
+    // N: no root, or one only in `HEAD`, is the configuration error of `check`.
+    let demo = Demo::new("p09-unconfigured", false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+    });
+    let reason = demo.keelume(&["status"]).config_error();
+    assert_eq!(reason, demo.keelume(&["check"]).config_error());
+    let demo = Demo::new("p09-deleted", false, |_| {});
+    fs::remove_dir_all(demo.dir.join(".keelume")).expect("the root is on disk");
+    let reason = demo.keelume(&["status"]).config_error();
+    assert_eq!(reason, "the head side has no governance root");
+    assert_eq!(reason, demo.keelume(&["check"]).config_error());
+}
+
+/// The full `status` view of the Waived fixture. The record digests are SHA-256 of the
+/// records' compact JSON, computed apart from Keelume.
+const P09_STATUS: &str = r#"{
+  "schema_version": 1,
+  "policy_digest": "d6a1cebf46005cd6d27ff46f162e88bed72c07eb3596b01ccee2643bfb3fd418",
+  "as_of": "2027-01-15",
+  "records": [
+    {
+      "id": "DEC-0001",
+      "digest": "2019705aa463340ac67ccef7f4793db8fd88ec9eb2c6645afbb581799c7a47f4"
+    },
+    {
+      "id": "INV-001",
+      "digest": "15df43513829b7f5afadc945359d743c0e8c41b9ca4b38c94e3ed4f5e536c6f9"
+    },
+    {
+      "id": "demo",
+      "digest": "36fef6858142101acf1fcc4f0aaa1b79ca7526d4ecd06773785e5f21e2342044"
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "EXC-001",
+      "invariant": "INV-001",
+      "state": "active"
+    }
+  ],
+  "pending": []
+}
+"#;
+
+const P09_COMPACT: &str = r#"{
+  "policy_digest": "d6a1cebf46005cd6d27ff46f162e88bed72c07eb3596b01ccee2643bfb3fd418",
+  "pending_count": 0,
+  "blockers": [],
+  "truncated": false,
+  "next_permitted": [
+    "check"
+  ],
+  "next": "check"
+}
+"#;
 
 #[test]
 fn p10_a_work_tree_head_holds_the_index_edits_and_unignored_files() {
@@ -966,4 +1199,133 @@ fn p10_a_work_tree_head_holds_the_index_edits_and_unignored_files() {
     assert_eq!(fs::read(&index_path).unwrap(), index, "the index is kept");
 
     demo.check(&["--base", "nosuch"]).config_error();
+}
+
+#[test]
+fn p10_an_untracked_file_outside_a_sparse_cone_joins_the_work_tree_head() {
+    let demo = Demo::new("p10-sparse", true, |_| {});
+    // The cone keeps the root and the top-level files, so `src/a.rs` becomes skip-worktree.
+    // Git before 2.35 takes no `set --cone`, so the cone is set up first.
+    demo.scratch
+        .git(&demo.dir, &["sparse-checkout", "init", "--cone"]);
+    demo.scratch
+        .git(&demo.dir, &["sparse-checkout", "set", ".keelume"]);
+    let sparse = demo.check(&AS_OF).report(2);
+    assert_eq!(codes(&sparse, "findings"), ["hidden_index_entry src/a.rs"]);
+    write(&demo.dir.join("gen/x"), "generated\n");
+    let report = demo.check(&AS_OF).report(2);
+    assert_eq!(codes(&report, "findings"), ["hidden_index_entry src/a.rs"]);
+    assert_ne!(report["tree_sha"], sparse["tree_sha"]);
+}
+
+/// Every file under `dir`, sorted by path.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let (mut files, mut dirs) = (Vec::new(), vec![dir.to_owned()]);
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).expect("the directory is readable") {
+            let entry = entry.expect("the entry is readable");
+            match entry.file_type().expect("the entry has a type").is_dir() {
+                true => dirs.push(entry.path()),
+                false => files.push(entry.path()),
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Every file under a Git directory, and the bytes of its index at `index`.
+fn snapshot(git_dir: &Path, index: &str) -> (Vec<PathBuf>, Vec<u8>) {
+    let bytes = fs::read(git_dir.join(index)).expect("the index is readable");
+    (files_under(git_dir), bytes)
+}
+
+#[test]
+fn a_judgment_writes_no_git_object() {
+    let demo = Demo::new("no-objects", true, |_| {});
+    let git_dir = demo.dir.join(".git");
+    let before = snapshot(&git_dir, "index");
+    // A head commit's tree without the root is new to the repository.
+    let at_head = [&AS_OF[..], &["--head", "HEAD"]].concat();
+    assert_eq!(demo.check(&at_head).report(0)["verdict"], "PASS");
+    assert_eq!(snapshot(&git_dir, "index"), before, "check --head HEAD");
+    // So are the contents of an edited tracked file and of an untracked one, on a passing run
+    // and on an exit 3.
+    write(
+        &demo.dir.join("src/a.rs"),
+        "pub fn a() -> u32 {\n    3\n}\n",
+    );
+    write(&demo.dir.join("src/new.rs"), "pub fn b() {}\n");
+    assert_eq!(demo.check(&AS_OF).report(0)["verdict"], "PASS");
+    assert_eq!(snapshot(&git_dir, "index"), before, "check");
+    assert_eq!(
+        status(&demo, &["--format", "json"]).report(0)["pending"],
+        json!([])
+    );
+    assert_eq!(snapshot(&git_dir, "index"), before, "status");
+    let faulty = demo_files(true)[INV].replace("revision = 1\n", "revision = 1\nowner = \"x\"\n");
+    write(&demo.dir.join(INV), &faulty);
+    demo.check(&AS_OF).config_error();
+    status(&demo, &[]).config_error();
+    assert_eq!(snapshot(&git_dir, "index"), before, "an exit 3");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_git_command_that_fails_leaves_no_git_object() {
+    use std::os::unix::fs::PermissionsExt;
+    let demo = Demo::new("unreadable", true, |_| {});
+    write(
+        &demo.dir.join("src/a.rs"),
+        "pub fn a() -> u32 {\n    3\n}\n",
+    );
+    write(&demo.dir.join("src/new.rs"), "pub fn b() {}\n");
+    // `git add` takes the edit and the readable file, then fails on the unreadable one.
+    let unreadable = demo.dir.join("src/secret.rs");
+    write(&unreadable, "pub fn c() {}\n");
+    let mode = fs::Permissions::from_mode(0o000);
+    fs::set_permissions(&unreadable, mode).expect("the file mode can be set");
+    let git_dir = demo.dir.join(".git");
+    let before = files_under(&git_dir);
+    let reason = demo.check(&AS_OF).config_error();
+    assert_eq!(reason, "a Git command failed");
+    assert_eq!(files_under(&git_dir), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_checkout_path_with_a_colon_a_space_and_a_quote_works() {
+    // Git would split an unquoted object directory there at the colon, and reads a backslash
+    // or a quote in a quoted one as an escape.
+    let demo = Demo::new("we ird:\"d\\ir", true, |_| {});
+    for head in ["WORKTREE", "HEAD"] {
+        let run = demo.check(&[&AS_OF[..], &["--head", head]].concat());
+        assert_eq!((run.code, run.stdout.as_str()), (0, P04_REPORT), "{head}");
+    }
+    let run = status(&demo, &["--format", "json"]);
+    assert_eq!((run.code, run.stdout.as_str()), (0, P09_STATUS));
+}
+
+#[test]
+fn a_linked_work_tree_has_the_tree_of_the_main_one() {
+    let demo = Demo::new("linked", true, |_| {});
+    let linked = demo.scratch.0.join("linked");
+    let add = [
+        "worktree",
+        "add",
+        "--detach",
+        linked.to_str().unwrap(),
+        "HEAD",
+    ];
+    demo.scratch.git(&demo.dir, &add);
+    // The linked work tree's index and objects live in the main one's Git directory.
+    let git_dir = demo.dir.join(".git");
+    let index = "worktrees/linked/index";
+    let before = snapshot(&git_dir, index);
+    let main = demo.check(&AS_OF).report(0);
+    let args = [&CHECK[..], &AS_OF].concat();
+    let report = demo.scratch.keelume(&linked, &args, &[]).report(0);
+    assert_eq!(report["tree_sha"], main["tree_sha"]);
+    assert_eq!(report, main);
+    assert_eq!(snapshot(&git_dir, index), before, "the repository is kept");
 }

@@ -7,7 +7,8 @@ use serde::{Serialize, de::DeserializeOwned};
 const PROJECT: &str = "keelume.toml";
 /// The local file at the work tree top.
 pub(crate) const LOCAL: &str = ".keelume-local.toml";
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes a record or the local file may hold (STORE-01).
+pub(crate) const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// Whether a root-relative path is a record Keelume reads: `keelume.toml`, or a `.toml` file
 /// directly in `invariants/` or `decisions/`. Nothing else in a root is read.

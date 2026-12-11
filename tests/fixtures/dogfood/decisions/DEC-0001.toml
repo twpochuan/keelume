@@ -1,0 +1,12 @@
+# Waives INV-002 until Keelume takes check evidence; `target_digest` is INV-002 before EXC-001.
+schema_version = 1
+id = "DEC-0001"
+action = "exception"
+target = "INV-002"
+target_revision = 1
+target_digest = "a9255379030f32453b9f6a896dab4b159675a6a38a3dffc20d3c861f8b7406f8"
+by = "maintainer"
+reason = "Keelume takes no check evidence before Slice 2; CI runs CrateLens directly until then."
+scope = "slice-1"
+valid_from = "2026-12-11"
+expires_on = "2027-03-31"

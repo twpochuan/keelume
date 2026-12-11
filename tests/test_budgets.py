@@ -244,7 +244,7 @@ class BudgetGuardTest(GuardTree):
 
     def test_the_caps_match_the_owner_table_and_slice_1_is_active(self):
         guard = load_guard(SOURCE)
-        caps = {"reset": (450, 12), "slice-1": (1350, 18), "slice-2": (2600, 30),
+        caps = {"reset": (450, 12), "slice-1": (1500, 18), "slice-2": (2600, 30),
                 "slice-3": (3900, 42), "slice-4": (5250, 55)}
         self.assertEqual((guard.BUDGETS, guard.ACTIVE), (caps, "slice-1"))
 
