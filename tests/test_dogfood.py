@@ -107,7 +107,10 @@ def verify(executable):
 
         git("init", "-q")
         settings = [("user.name", "Keelume Dogfood"), ("user.email", "dogfood@example.com"),
-                    ("commit.gpgsign", "false"), ("core.autocrlf", "false")]
+                    ("commit.gpgsign", "false"), ("core.autocrlf", "false"),
+                    # A commit would start background maintenance, which may still hold files
+                    # when the temporary directory is deleted.
+                    ("maintenance.auto", "false"), ("gc.auto", "0")]
         for key, value in settings:
             git("config", key, value)
         shutil.copytree(FIXTURE, checkout / ".keelume")

@@ -7,7 +7,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{self, Command},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -139,6 +139,9 @@ impl Scratch {
             ("user.email", "test@example.com"),
             ("commit.gpgsign", "false"),
             ("core.autocrlf", "false"),
+            // A commit would start background maintenance, whose lock file races .git snapshots.
+            ("maintenance.auto", "false"),
+            ("gc.auto", "0"),
         ];
         for (key, value) in settings {
             self.git(&dir, &["config", key, value]);
@@ -1216,6 +1219,40 @@ fn p10_an_untracked_file_outside_a_sparse_cone_joins_the_work_tree_head() {
     let report = demo.check(&AS_OF).report(2);
     assert_eq!(codes(&report, "findings"), ["hidden_index_entry src/a.rs"]);
     assert_ne!(report["tree_sha"], sparse["tree_sha"]);
+}
+
+#[test]
+fn p10_an_edit_in_the_second_the_index_was_written_joins_the_work_tree_head() {
+    let demo = Demo::new("p10-racy", true, |_| {});
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    // Rewriting the file changes its change time, which would otherwise show Git the edit
+    // without the rule under test whenever a second has passed.
+    git(&["config", "core.trustctime", "false"]);
+    let at_h = demo
+        .check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
+        .report(0);
+    // The file, the index entry and the index share one past time, as when a commit writes
+    // the index in the second the file was written. Git then trusts no cached stat data of
+    // the file and compares its content.
+    let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let set_time = |path: &Path| {
+        let file = fs::File::options().write(true).open(path);
+        let file = file.expect("the file is writable");
+        file.set_modified(past).expect("the time can be set");
+    };
+    let (source, index_path) = (demo.dir.join("src/a.rs"), demo.dir.join(".git/index"));
+    set_time(&source);
+    git(&["update-index", "--refresh"]);
+    let entry = git(&["ls-files", "--debug", "src/a.rs"]);
+    assert!(entry.contains("mtime: 1700000000:"), "{entry}");
+    set_time(&index_path);
+    let index = fs::read(&index_path).expect("the checkout has an index");
+    // An edit of the same size at the same time, with no Git command before the judgment.
+    write(&source, "pub fn a() -> u32 {\n    3\n}\n");
+    set_time(&source);
+    let edited = demo.check(&AS_OF).report(0);
+    assert_ne!(edited["tree_sha"], at_h["tree_sha"]);
+    assert_eq!(fs::read(&index_path).unwrap(), index, "the index is kept");
 }
 
 /// Every file under `dir`, sorted by path.

@@ -4,7 +4,7 @@
 use keelume_core::ports::Vcs;
 use std::{
     ffi::OsStr,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     process::{self, Command},
 };
@@ -120,7 +120,17 @@ fn write_tree(
     match commit {
         Some(commit) => git(top, &["read-tree", commit], env)?,
         None => {
-            fs::copy(index, copy).map_err(|_| "the Git index cannot be copied")?;
+            // Git compares the content of a file whose time is not before the index's own, and
+            // trusts the cached stat data of any other. A copy with a new time would lose that
+            // for an edit in the second the index was written, so the copy takes the index's
+            // time. That time is read first: an older one only makes Git compare more.
+            let copied = fs::metadata(index).and_then(|real| {
+                let time = real.modified()?;
+                let mut file = fs::File::create(copy)?;
+                io::copy(&mut fs::File::open(index)?, &mut file)?;
+                file.set_modified(time)
+            });
+            copied.map_err(|_| "the Git index cannot be copied")?;
             // Every tracked file's edits and deletions, then the untracked files outside the
             // `ignore` paths, which thus never hide a tracked or staged file. A sparse
             // checkout would refuse an untracked file outside its cone, which the head holds;
