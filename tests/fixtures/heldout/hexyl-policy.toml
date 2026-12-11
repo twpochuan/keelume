@@ -1,0 +1,9 @@
+# The CrateLens policy of the heldout `cratelens` check, hand-written for hexyl v0.16.0, which has
+# none. tests/heldout.py copies it beside the checkout and the check passes it with --config.
+version = 1
+
+[[rules.forbid]]
+id = "no-child-process"
+from = "hexyl::**"
+to = ["std::process::Command::**"]
+reason = "Rendering hex output requires no child processes."

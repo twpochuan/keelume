@@ -1,0 +1,31 @@
+# The heldout root. tests/heldout.py composes one checkout with hexyl v0.16.0 at the top,
+# markupsafe 3.0.2 in python/markupsafe and go-humanize v1.0.1 in go/humanize, runs each command
+# below at that top with the environment it records, and passes the outputs with --evidence.
+schema_version = 1
+id = "heldout"
+min_keelume_version = "2.0.0-dev.0"
+
+[review_seats]
+default = ["maintainer"]
+
+# hexyl's tests. The profile beside the checkout adds a JUnit report to the default profile.
+[checks.nextest]
+command = ["cargo", "nextest", "run", "--locked", "--config-file", "../nextest.toml", "--profile", "heldout"]
+format = "junit"
+output = "target/nextest/heldout/junit.xml"
+
+# hexyl against the hand-written policy beside the checkout; the report goes to stdout.
+[checks.cratelens]
+command = ["cratelens", "check", "--config", "../hexyl-policy.toml", "--format", "json"]
+format = "cratelens-v2"
+
+# markupsafe's tests from its source tree (PYTHONPATH=python/markupsafe/src).
+[checks.pytest]
+command = ["python", "-m", "pytest", "--junitxml=target/heldout/pytest.xml", "python/markupsafe/tests"]
+format = "junit"
+output = "target/heldout/pytest.xml"
+
+# go-humanize's tests in both of its packages; go test prints its JSON events on stdout.
+[checks.gotest]
+command = ["go", "-C", "go/humanize", "test", "-json", "-count=1", "./..."]
+format = "go-test"

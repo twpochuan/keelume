@@ -1,0 +1,14 @@
+schema_version = 1
+id = "INV-PYTHON-SPEEDUPS"
+revision = 1
+title = "markupsafe's compiled speedups join Markup strings safely"
+status = "active"
+authority = "Heldout gate maintainers"
+beneficiaries = ["Keelume maintainers"]
+statement = """
+markupsafe's compiled _speedups module joins Markup strings as safely as the pure-Python one. \
+Run from the source tree the module is not built, so markupsafe's own conftest skips the case. \
+tests/heldout.py commits this file on a side branch for H-3 only."""
+
+[surface_checks]
+speedups = ["pytest:tests.test_markupsafe::test_adding[None]"]

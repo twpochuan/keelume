@@ -1,0 +1,17 @@
+schema_version = 1
+id = "INV-RUST"
+revision = 1
+title = "hexyl passes its tests and starts no child process"
+status = "active"
+authority = "Heldout gate maintainers"
+beneficiaries = ["Keelume maintainers"]
+statement = """
+hexyl v0.16.0 passes every test cargo-nextest runs; named cases show its panel layout and its \
+argument handling. The hand-written CrateLens rule no-child-process finds no path from hexyl \
+to std::process::Command."""
+
+[surface_checks]
+suite = ["nextest"]
+layout = ["nextest:hexyl::tests::multiple_panels", "nextest:tests::squeeze_works"]
+arguments = ["nextest:hexyl::bin/hexyl::tests::test_parse_byte_offset", "nextest:basic::fails_on_non_existing_input"]
+no-child-process = ["cratelens"]
