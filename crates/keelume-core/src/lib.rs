@@ -1,6 +1,8 @@
 //! Keelume's judgments over facts supplied by the caller. This crate performs no I/O.
 
+pub mod check;
 pub mod ports;
+pub mod root;
 
 use keelume_model::{HostReport, NativeTarget};
 use ports::Vcs;

@@ -52,8 +52,8 @@ reason = "Keep module dependencies acyclic."
 [[rules.gateway]]
 id = "portable-paths"
 targets = ["std::path::Path::components", "std::path::Path::canonicalize", "std::fs::canonicalize"]
-only_from = []
-reason = "Resolve native paths only inside the path adapter. No module needs one yet."
+only_from = ["keelume_cli::adapters::store::files"]
+reason = "Resolve native paths only inside the filesystem adapter."
 
 [[rules.gateway]]
 id = "path-probes"
@@ -63,17 +63,18 @@ targets = [
     "std::path::Path::exists", "std::path::Path::try_exists", "std::path::Path::is_file",
     "std::path::Path::is_dir", "std::path::Path::is_symlink",
 ]
-only_from = []
-reason = "Only a filesystem adapter may ask the host about a path. No module needs one yet."
+only_from = ["keelume_cli::adapters::store::files"]
+reason = "Only the filesystem adapter may ask the host about a path."
 
 [[rules.gateway]]
 id = "process-commands"
 targets = ["std::process::Command::**"]
-only_from = ["keelume_cli::adapters::vcs::git", "cli"]
+only_from = ["keelume_cli::adapters::vcs::git", "cli", "corpus"]
 reason = "Only the Git adapter starts child processes. The end-to-end tests start the keelume binary."
 
 [[rules.unreferenced]]
 id = "cli-reachable-only"
+include_tests = false
 from = "**"
 roots = ["keelume::main"]
 severity = "error"
@@ -94,38 +95,63 @@ severity = "error"
 
 [modules.keelume_model.allow_internal]
 "" = []
+"records" = []
+"report" = []
 "tests" = [""]
 [modules.keelume_model.allow_external]
 "" = []
+"records" = ["serde"]
+"report" = ["serde"]
 "tests" = []
 
 [modules.keelume_core.allow_internal]
 "" = ["ports"]
+"check" = ["root"]
 "ports" = []
+"root" = []
+"root::tests" = ["root"]
 "tests" = [""]
 [modules.keelume_core.allow_external]
 "" = ["keelume_model"]
+"check" = ["keelume_model::records", "keelume_model::report"]
 "ports" = []
+"root" = ["keelume_model::records"]
+"root::tests" = []
 "tests" = ["keelume_model"]
 
 [modules.keelume_cli.allow_internal]
-"" = ["adapters::render::text", "adapters::vcs::git"]
+"" = [
+    "adapters::render::report", "adapters::render::text", "adapters::store::decode",
+    "adapters::store::files", "adapters::vcs::git", "args",
+]
 "adapters" = []
 "adapters::render" = []
+"adapters::render::report" = []
 "adapters::render::text" = []
 "adapters::render::text::tests" = ["adapters::render::text"]
+"adapters::store" = []
+"adapters::store::decode" = []
+"adapters::store::decode::tests" = ["adapters::store::decode"]
+"adapters::store::files" = ["adapters::store::decode"]
 "adapters::vcs" = []
 "adapters::vcs::git" = []
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
+"args" = []
 [modules.keelume_cli.allow_external]
-"" = ["keelume_core"]
+"" = ["keelume_core", "keelume_core::check", "keelume_core::root", "keelume_model::report"]
 "adapters" = []
 "adapters::render" = []
+"adapters::render::report" = ["keelume_model::report"]
 "adapters::render::text" = ["keelume_model"]
 "adapters::render::text::tests" = ["keelume_model"]
+"adapters::store" = []
+"adapters::store::decode" = ["keelume_core::root"]
+"adapters::store::decode::tests" = []
+"adapters::store::files" = []
 "adapters::vcs" = []
 "adapters::vcs::git" = ["keelume_core::ports"]
 "adapters::vcs::git::tests" = []
+"args" = ["keelume_core::root"]
 
 # Cargo compiles the public binary as a distinct crate from the CLI library.
 [modules.keelume.allow_internal]

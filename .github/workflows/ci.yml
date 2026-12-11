@@ -81,9 +81,9 @@ jobs:
               grep -E '^test result: ok\. [1-9][0-9]* passed;'
           done
       - name: Enforce architecture for dev and release
-        uses: twpochuan/cratelens@v0.1.0
+        uses: twpochuan/cratelens@v0.1.1
         with:
-          release: v0.1.0
+          release: v0.1.1
           toolchain: 1.97.1
           strict-waivers: 'true'
           scenario: |

@@ -75,7 +75,7 @@ evidence/EV-NNNN.json  id check_id check_digest commit_sha tree_sha execution_en
   the work tree, else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
 - STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records.
-- STORE-04 (Slice 1) Writers lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and replace files atomically;
+- STORE-04 (Slice 2) Writers lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and replace files atomically;
   concurrent writes all persist. `DEC-NNNN` and `EV-NNNN` take the next free number from `0001`, never rewritten.
 - STORE-05 (Slice 1) An INV's `revision` never falls from the root's base to head side and rises with any change but to
   check lists or `[[exceptions]]`, else VIOLATION `revision_not_raised`.

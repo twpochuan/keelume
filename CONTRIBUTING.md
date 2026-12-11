@@ -19,7 +19,7 @@ cargo build --release --locked
 python3 tests/test_cli_privacy.py target/release/keelume
 ```
 
-CI runs them too: the English and budget checks once on Linux, the rest on each of the four native hosts. It packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.0 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
+CI runs them too: the English and budget checks once on Linux, the rest on each of the four native hosts. It packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.1 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
 
 ```sh
 cratelens check --strict-waivers --scenario dev --scenario release
@@ -31,7 +31,7 @@ These six rules keep the product small. CI checks the mechanical parts of the fi
 
 | Guardrail | What it requires |
 | --- | --- |
-| Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports most unreachable items as errors. It counts tests and implementations of traits from other crates, derives included, as uses, and it does not check fields or enum variants, so review rejects what only those keep alive. A unit test does not justify keeping an item that no command uses. The rule relies on `publish = false` in every package. |
+| Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports unreachable items as errors. It sets `include_tests = false`, so a test keeps nothing alive, and an implementation of a trait from another crate, derives included, counts only when its type is reachable. It does not check fields or enum variants, so review covers those. The rule relies on `publish = false` in every package. |
 | Budgets | `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap or extend the list. |
 | Black-box specifications | `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Every requirement can be tested by running the compiled binary. Leave out domain stories and Rust signatures. |
 | Vertical slices | A pull request delivers working commands with end-to-end tests against the compiled binary and focused unit tests. A library-only pull request is out of scope. |

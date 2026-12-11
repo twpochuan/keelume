@@ -21,11 +21,11 @@ BUDGETS = {
     "slice-3": (3900, 42),
     "slice-4": (5250, 55),
 }
-ACTIVE = "reset"
+ACTIVE = "slice-1"
 
 # Crates that local packages may depend on directly, named as in Cargo.lock.
 # Only the owner may extend this list, and every entry must be in use.
-ALLOWED_DEPENDENCIES = ()
+ALLOWED_DEPENDENCIES = ("serde", "serde_json", "toml")
 
 # Specification: maximum lines. No line may be wider than MAX_COLUMNS.
 SPECIFICATIONS = {"docs/REQUIREMENTS.md": 180, "docs/CORPUS.md": 120}
