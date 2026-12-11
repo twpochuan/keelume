@@ -115,7 +115,7 @@ fn doctor_fails_as_a_configuration_error_without_git() {
 
 #[test]
 fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
-    let invocations: [&[&str]; 19] = [
+    let invocations: [&[&str]; 22] = [
         &[],
         &["launch-canary"],
         &["doctor", "extra-canary"],
@@ -131,6 +131,9 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "extra-canary"],
         &["check", "--run"],
         &["check", "--base"],
+        &["check", "--base", "--allow-unconfigured"],
+        &["check", "--base", ""],
+        &["init", "--governance-dir", "-canary"],
         &["check", "--base", "HEAD", "--base", "HEAD"],
         &["check", "--format", "canary"],
         &["check", "--as-of", "2027-02-30"],

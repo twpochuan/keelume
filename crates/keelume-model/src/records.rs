@@ -110,6 +110,14 @@ pub enum Action {
     Release,
 }
 
+/// `.keelume-local.toml` at the work tree top, which has no `schema_version`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Local {
+    /// Paths under which untracked files stay out of a `WORKTREE` head.
+    pub ignore: Vec<String>,
+}
+
 /// One `{from, to}` entry of a decision's `rebinds`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

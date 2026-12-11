@@ -3,6 +3,7 @@
 
 use keelume_core::ports::Vcs;
 use std::{
+    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
     process::{self, Command},
@@ -12,7 +13,7 @@ use std::{
 pub(crate) type Files = Vec<(String, Vec<u8>)>;
 
 /// Runs Git in `dir`, pointing it at `index` when given, and returns its standard output.
-fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>, String> {
+fn git<A: AsRef<OsStr>>(dir: &Path, args: &[A], index: Option<&Path>) -> Result<Vec<u8>, String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir).args(args);
     if let Some(index) = index {
@@ -45,31 +46,41 @@ pub(crate) fn commit(dir: &Path, reference: &str) -> Result<String, String> {
     line(stdout)
 }
 
-/// The files under `dir` in `commit` for which `keep` holds, by path relative to `dir`.
-pub(crate) fn files(dir: &Path, commit: &str, keep: fn(&str) -> bool) -> Result<Files, String> {
-    let listing = git(dir, &["ls-tree", "-r", "-z", commit], None)?;
+/// The files of a root in `commit` for which `keep` holds, by path relative to the root: those
+/// under `prefix` in `dir`, which is `.keelume/` from the top or empty for `dir` itself. `None`
+/// when `commit` holds no file there.
+pub(crate) fn files(
+    dir: &Path,
+    commit: &str,
+    prefix: &str,
+    keep: fn(&str) -> bool,
+) -> Result<Option<Files>, String> {
+    let pathspec = format!("./{prefix}");
+    let listing = git(dir, &["ls-tree", "-r", "-z", commit, "--", &pathspec], None)?;
     let mut files = Vec::new();
     for entry in String::from_utf8_lossy(&listing).split('\0') {
-        // `<mode> <type> <object>\t<path>`
+        // `<mode> <type> <object>\t<path>`, the path relative to `dir`.
         let fields: Vec<&str> = entry.splitn(4, [' ', '\t']).collect();
         if let [_, "blob", object, path] = fields[..]
+            && let Some(path) = path.strip_prefix(prefix)
             && keep(path)
         {
             let bytes = git(dir, &["cat-file", "blob", object], None)?;
             files.push((path.to_owned(), bytes));
         }
     }
-    Ok(files)
+    Ok((!listing.is_empty()).then_some(files))
 }
 
 /// The tree of the head's files without `.keelume/` and `.keelume-local.toml` (CHECK-01):
 /// those of `commit`, or with `None` (`WORKTREE`) the index plus unstaged edits and the
-/// untracked files Git does not ignore. Git writes only a temporary copy of the index.
-pub(crate) fn tree(top: &Path, commit: Option<&str>) -> Result<String, String> {
+/// untracked files that neither Git nor an `ignore` path hides. Git writes only a temporary
+/// copy of the index.
+pub(crate) fn tree(top: &Path, commit: Option<&str>, ignore: &[String]) -> Result<String, String> {
     let index = git(top, &["rev-parse", "--git-path", "index"], None)?;
     let index = top.join(line(index)?);
     let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
-    let tree = write_tree(top, commit, &index, &copy);
+    let tree = write_tree(top, commit, ignore, &index, &copy);
     let _ = fs::remove_file(&copy);
     tree
 }
@@ -77,6 +88,7 @@ pub(crate) fn tree(top: &Path, commit: Option<&str>) -> Result<String, String> {
 fn write_tree(
     top: &Path,
     commit: Option<&str>,
+    ignore: &[String],
     index: &Path,
     copy: &Path,
 ) -> Result<String, String> {
@@ -84,13 +96,66 @@ fn write_tree(
         Some(commit) => git(top, &["read-tree", commit], Some(copy))?,
         None => {
             fs::copy(index, copy).map_err(|_| "the Git index cannot be copied")?;
-            git(top, &["add", "--all"], Some(copy))?
+            // Every tracked file's edits and deletions, then the untracked files outside the
+            // `ignore` paths, which thus never hide a tracked or staged file.
+            git(top, &["add", "-u"], Some(copy))?;
+            let excluded = ignore
+                .iter()
+                .map(|path| format!(":(exclude,literal){path}"));
+            let mut add = ["add", "--all", "--", "."].map(String::from).to_vec();
+            add.extend(excluded);
+            git(top, &add, Some(copy))?
         }
     };
-    let remove = ["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--"];
-    let governance = [".keelume", ".keelume-local.toml"];
-    git(top, &[&remove[..], &governance].concat(), Some(copy))?;
+    // `git rm --cached` keeps skip-worktree entries and those outside a sparse checkout, so
+    // each listed entry is removed by name instead.
+    let governance = ["ls-files", "-z", "--", ".keelume", ".keelume-local.toml"];
+    let listed = git(top, &governance, Some(copy))?;
+    let listed = String::from_utf8_lossy(&listed);
+    let mut remove = vec!["update-index", "--force-remove", "--"];
+    remove.extend(listed.split_terminator('\0'));
+    git(top, &remove, Some(copy))?;
     line(git(top, &["write-tree"], Some(copy))?)
+}
+
+/// The product paths that differ between the `base` commit and the head `tree`, both sides of
+/// a rename included (CHECK-01).
+pub(crate) fn changed(top: &Path, base: &str, tree: &str) -> Result<Vec<String>, String> {
+    let args = [
+        "diff-tree",
+        "-r",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        base,
+        tree,
+    ];
+    let names = git(top, &args, None)?;
+    let names = String::from_utf8_lossy(&names);
+    let products = names.split_terminator('\0').filter(|path| product(path));
+    Ok(products.map(String::from).collect())
+}
+
+/// The paths of index entries marked assume-unchanged or skip-worktree, or unmerged, each
+/// once, those of the in-repo root and the local file included (CHECK-01).
+pub(crate) fn hidden(top: &Path) -> Result<Vec<String>, String> {
+    let listing = git(top, &["ls-files", "-v", "-z"], None)?;
+    let mut paths = Vec::new();
+    for entry in String::from_utf8_lossy(&listing).split_terminator('\0') {
+        // `<tag> <path>`: `H` for an ordinary entry, and one entry per stage of an unmerged path.
+        if let Some((tag, path)) = entry.split_once(' ')
+            && tag != "H"
+        {
+            paths.push(path.to_owned());
+        }
+    }
+    paths.dedup();
+    Ok(paths)
+}
+
+/// Whether a path from the top is a product file rather than the in-repo root or local file.
+fn product(path: &str) -> bool {
+    !path.starts_with(".keelume/") && path != ".keelume-local.toml"
 }
 
 pub(crate) struct Git;

@@ -71,6 +71,8 @@ pub fn run() -> ExitCode {
     match written {
         Ok(code) => ExitCode::from(code),
         Err(message) => {
+            // One line, though a record key or file name in the reason holds a line break.
+            let message = message.replace(char::is_control, " ");
             let _ = writeln!(io::stderr(), "keelume: {message}");
             ExitCode::from(CONFIG_ERROR)
         }
@@ -95,12 +97,14 @@ fn named(governance_dir: Option<PathBuf>) -> Option<PathBuf> {
     governance_dir.or_else(|| env::var_os("KEELUME_DIR").map(PathBuf::from))
 }
 
-/// Checks that a named root lies in a Git work tree other than the product's, at `top`.
+/// Checks that a named root lies outside the product work tree at `top`, in a Git work tree.
 fn locate(root: &Path, top: &Path, init: bool) -> Result<(), String> {
     let dir = files::probe(root, init).ok_or("the named governance root does not exist")?;
+    if files::inside(root, top) {
+        return Err("the named governance root is inside the product work tree".to_owned());
+    }
     match git::top(&dir) {
-        Ok(other) if other != top => Ok(()),
-        Ok(_) => Err("the named governance root is inside the product work tree".to_owned()),
+        Ok(_) => Ok(()),
         Err(_) => Err("the named governance root is not in a Git work tree".to_owned()),
     }
 }
@@ -120,42 +124,44 @@ fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), 
 fn check(args: args::Check) -> Result<(String, u8), String> {
     let top = git::top(Path::new("."))?;
     let named = named(args.governance_dir);
-    let external = named.is_some();
-    let root = match named {
-        Some(root) => locate(&root, &top, false).map(|()| Some(root))?,
-        None => files::probe(&top.join(".keelume"), false),
-    };
-    if root.is_none() && !args.allow_unconfigured {
-        return Err("there is no governance root; run 'keelume init'".to_owned());
+    if let Some(root) = &named {
+        locate(root, &top, false)?;
     }
     let base = git::commit(&top, &args.base)?;
     let head = args.head.map(|head| git::commit(&top, &head)).transpose()?;
+    let (base_files, head_files) = sides(&top, named.as_deref(), &base, head.as_deref())?;
+    if head_files.is_none() && base_files.is_some() {
+        return Err("the head side has no governance root".to_owned());
+    } else if head_files.is_none() && !args.allow_unconfigured {
+        return Err("there is no governance root; run 'keelume init'".to_owned());
+    }
+    // The local file and the index's hidden entries matter only for a `WORKTREE` head.
+    let (ignore, hidden) = match head {
+        None => (files::ignore(&top)?, git::hidden(&top)?),
+        Some(_) => (Vec::new(), Vec::new()),
+    };
+    let tree_sha = git::tree(&top, head.as_deref(), &ignore)?;
     let mut facts = Facts {
-        trust_tier: match external {
-            true => "external-governance-dir",
-            false => "advisory-in-repo",
+        trust_tier: match named {
+            Some(_) => "external-governance-dir",
+            None => "advisory-in-repo",
         },
         policy_digest: None,
-        tree_sha: git::tree(&top, head.as_deref())?,
+        changed: git::changed(&top, &base, &tree_sha)?,
+        hidden,
+        tree_sha,
         as_of: args.as_of.unwrap_or_else(today),
     };
-    let report = match root {
+    let report = match head_files {
         None => check::observe(facts),
-        Some(root) => {
-            // The in-repo root is read at both commits, or on disk for `WORKTREE`. An external
-            // root's base side is its own repository's `HEAD`, absent before its first commit,
-            // and its head side is on disk.
-            let (base, head) = match external {
-                true => (git::commit(&root, "HEAD").ok(), None),
-                false => (Some(base), head),
-            };
-            let at = |commit: String| git::files(&root, &commit, decode::is_record);
-            let base = decode::root(&base.map_or(Ok(Vec::new()), at)?)?;
-            let head = head.map_or_else(|| files::records(&root), at)?;
-            let head = decode::root(&head)?.ok_or("the governance root has no keelume.toml")?;
+        Some(head_files) => {
+            let base = decode::root(&base_files.unwrap_or_default())?;
+            let head =
+                decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
             for side in base.iter().chain([&head]) {
                 side.validate(VERSION)?;
             }
+            files::contained(&top, &head.project.path, head.outputs())?;
             facts.policy_digest = Some(decode::digest(&head.digests()));
             check::judge(base.as_ref(), &head, facts)
         }
@@ -171,6 +177,33 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
         Format::Markdown => report::text(&report, true),
     };
     Ok((text, code))
+}
+
+/// The record files of the root's base and head sides, `None` for a side without a root: a
+/// checkout is unconfigured when neither side has one (CHECK-02).
+fn sides(
+    top: &Path,
+    named: Option<&Path>,
+    base: &str,
+    head: Option<&str>,
+) -> Result<(Option<git::Files>, Option<git::Files>), String> {
+    // An external root's base side is its own repository's `HEAD`, absent before its first
+    // commit, and its head side is on disk. The in-repo root is read at both commits, or on
+    // disk for `WORKTREE`.
+    let (dir, prefix, base, head) = match named {
+        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
+        None => (top, ".keelume/", Some(base.to_owned()), head),
+    };
+    let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
+    let base = base.map(|commit| at(&commit)).transpose()?.flatten();
+    let head = match head {
+        Some(commit) => at(commit)?,
+        None => {
+            let root = files::probe(&dir.join(prefix), false);
+            root.map(|root| files::records(&root)).transpose()?
+        }
+    };
+    Ok((base, head))
 }
 
 /// Today in UTC, the default `--as-of`.

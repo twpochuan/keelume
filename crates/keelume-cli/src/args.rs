@@ -75,6 +75,7 @@ pub(crate) fn parse(args: &[&str]) -> Option<Command> {
 }
 
 /// Reads `--flag VALUE` pairs and bare switches, refusing unknown, repeated and valueless flags.
+/// A value that is empty or starts with `-` is missing.
 fn flags<'a>(
     args: &[&'a str],
     valued: &[&str],
@@ -85,7 +86,9 @@ fn flags<'a>(
     while let Some(&flag) = args.next() {
         let value = match flag {
             _ if switches.contains(&flag) => "",
-            _ if valued.contains(&flag) => args.next()?,
+            _ if valued.contains(&flag) => args
+                .next()
+                .filter(|v| !v.is_empty() && !v.starts_with('-'))?,
             _ => return None,
         };
         if found.insert(flag, value).is_some() {

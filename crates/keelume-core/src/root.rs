@@ -2,6 +2,7 @@
 
 use keelume_model::records::{Decision, Invariant, Project};
 use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
 
 /// A record decoded from its root-relative `path`, with the digest of its content (STORE-03).
 pub struct Entry<T> {
@@ -31,6 +32,12 @@ impl Root {
         digests
     }
 
+    /// The `output` path of each check that has one.
+    pub fn outputs(&self) -> impl Iterator<Item = &String> {
+        let checks = self.project.record.checks.values();
+        checks.filter_map(|check| check.output.as_ref())
+    }
+
     pub fn decision(&self, id: &str) -> Option<&Decision> {
         let mut decisions = self.decisions.iter().map(|e| &e.record);
         decisions.find(|d| d.id == id)
@@ -54,6 +61,7 @@ impl Root {
         let mut timeouts = project.checks.values().filter_map(|c| c.timeout_seconds);
         let within = timeouts.all(|t| (1..=3600).contains(&t));
         ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
+        governance_paths(path, self.outputs())?;
         let declared = |entry: &String| match entry.split_once(':') {
             Some((check, case)) => !case.is_empty() && project.checks.contains_key(check),
             None => project.checks.contains_key(entry),
@@ -99,6 +107,8 @@ impl Root {
 
 const NAME: &str = "a name is not 1 to 64 of A-Za-z0-9_-";
 const DATE: &str = "a date is not a calendar date YYYY-MM-DD";
+const PATH: &str = "a governance path is not forward-slash and workspace-relative, or has an \
+    empty, '.', '..', '.git' or '.keelume' part";
 
 /// `Ok` when a rule holds, else the fault `<path>: <what>`.
 fn ensure(holds: bool, path: &str, what: &str) -> Result<(), String> {
@@ -113,6 +123,25 @@ fn stem(path: &str) -> Option<&str> {
 fn is_name(name: &str) -> bool {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     (1..=64).contains(&name.len()) && name.bytes().all(allowed)
+}
+
+/// Whether a forward-slash path has an empty, `.`, `..`, `.git` or `.keelume` component,
+/// compared ASCII case-insensitively after NFC (STORE-02).
+pub fn protected(path: &str) -> bool {
+    let path: String = path.nfc().collect();
+    let names = ["", ".", "..", ".git", ".keelume"];
+    path.split('/')
+        .any(|part| names.iter().any(|name| part.eq_ignore_ascii_case(name)))
+}
+
+/// Checks that the governance paths of the file at `path` are forward-slash, relative and
+/// free of protected components (STORE-02). A colon would name a drive on Windows.
+pub fn governance_paths<'a>(
+    path: &str,
+    mut paths: impl Iterator<Item = &'a String>,
+) -> Result<(), String> {
+    let valid = paths.all(|p| !p.contains(['\\', ':']) && !protected(p));
+    ensure(valid, path, PATH)
 }
 
 /// A prerelease identifier. Numeric identifiers rank below alphanumeric ones.
@@ -166,22 +195,14 @@ pub fn is_date(text: &str) -> bool {
     }
     let [year, month, day] = [0, 1, 2].map(|i| parts[i].parse::<usize>().unwrap_or(0));
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = [
-        31,
-        28 + usize::from(leap),
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    (1..=12).contains(&month) && (1..=days[month - 1]).contains(&day)
+    let days = match month {
+        2 => 28 + usize::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (1..=12).contains(&month) && (1..=days).contains(&day)
 }
+
 /// The calendar date `days` after 1970-01-01, by Howard Hinnant's `civil_from_days`.
 pub fn civil_date(days: u64) -> String {
     let shifted = days + 719_468;
@@ -199,7 +220,7 @@ pub fn civil_date(days: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_date, is_date, is_name, precedence};
+    use super::{civil_date, is_date, is_name, precedence, protected};
 
     #[test]
     fn semver_precedence_follows_the_specification() {
@@ -255,6 +276,35 @@ mod tests {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(11_016), "2000-02-29");
         assert_eq!(civil_date(20_833), "2027-01-15");
+    }
+
+    #[test]
+    fn protected_components_match_after_nfc_in_any_ascii_case() {
+        for path in [
+            "src/.Keelume/x",
+            "src/.\u{212A}eelume/x",
+            ".git/config",
+            "out/.GIT/o.xml",
+            "../o.xml",
+            "a/./b",
+            "a//b",
+            "/a",
+            "a/",
+            "",
+        ] {
+            assert!(protected(path), "{path}");
+        }
+        for path in [
+            "src/a.rs",
+            "tmp",
+            ".keelumex/a",
+            "src/.gitignore",
+            "a.git/b",
+            ".keelume-local.toml",
+            "...",
+        ] {
+            assert!(!protected(path), "{path}");
+        }
     }
 
     #[test]

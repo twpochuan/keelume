@@ -102,6 +102,19 @@ impl Scratch {
         }
         command.env("KEELUME_TEST_SECRET", SECRET_CANARY);
         command.env("GIT_CONFIG_NOSYSTEM", "1");
+        // A test run from a Git hook or with Git settings in its environment must not reach
+        // another repository, index or configuration.
+        for variable in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_CONFIG_GLOBAL",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_CONFIG_COUNT",
+        ] {
+            command.env_remove(variable);
+        }
         command
     }
 
@@ -198,7 +211,7 @@ impl Run {
             .strip_prefix("keelume: ")
             .expect("the reason is prefixed");
         let reason = reason.strip_suffix('\n').expect("the reason ends its line");
-        assert!(!reason.contains('\n'), "{self:?}");
+        assert!(!reason.contains(char::is_control), "{self:?}");
         reason.to_owned()
     }
 }
@@ -280,6 +293,13 @@ fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
     assert_eq!(entries.len(), 1);
     let written = fs::read_to_string(root.join("keelume.toml")).expect("init wrote the file");
     assert_eq!(written, init_text());
+    let status = demo.scratch.git(&demo.dir, &["status", "--porcelain"]);
+    assert_eq!(status, "?? .keelume/\n");
+    // A head commit without the root is unconfigured, whatever the disk holds.
+    let at_head = [&CHECK[..], &["--head", "HEAD"]].concat();
+    demo.keelume(&at_head).config_error();
+    let unconfigured = [&at_head[..], &["--allow-unconfigured"]].concat();
+    assert_eq!(demo.keelume(&unconfigured).report(0)["verdict"], "OBSERVED");
     assert_eq!(demo.keelume(&["init", "--in-repo"]).code, 0);
     assert_eq!(
         fs::read_to_string(root.join("keelume.toml")).unwrap(),
@@ -326,6 +346,19 @@ fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
     demo.scratch
         .keelume(&demo.dir, &CHECK, &environment)
         .config_error();
+
+    // A root in a Git repository nested in the product work tree is inside it too.
+    let nested = demo.scratch.repo("demo/gov");
+    for command in ["init", "check"] {
+        let run = demo.keelume(&[command, "--governance-dir", "gov"]);
+        let reason = run.config_error();
+        assert!(reason.contains("inside the product work tree"), "{reason}");
+    }
+    let names: Vec<_> = fs::read_dir(&nested)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, [".git"], "init wrote nothing there");
 }
 
 #[test]
@@ -431,6 +464,16 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
         assert_eq!(codes(&report, "findings"), found, "{name}");
         assert_eq!(report["obligations"][0]["verdict"], "INCOMPLETE");
     }
+    for (name, from, to) in [
+        ("p05-target", "target = \"INV-001\"", "target = \"INV-002\""),
+        ("p05-action", "\"exception\"", "\"approve\""),
+    ] {
+        let report = Demo::new(name, true, edit(DEC, from, to))
+            .check(&AS_OF)
+            .report(2);
+        let found = ["unauthorized_exception EXC-001"];
+        assert_eq!(codes(&report, "findings"), found, "{name}");
+    }
 
     let missing = |files: &mut BTreeMap<&str, String>| {
         files.remove(DEC);
@@ -442,19 +485,29 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
         files.get_mut(INV).unwrap().push_str(&second);
         let backing = decision("DEC-0002", "2027-01-10", "2027-02-10");
         files.insert(".keelume/decisions/DEC-0002.toml", backing);
+        // An unwaived invariant beside the conflict: CONFLICT outranks INCOMPLETE.
+        let unwaived = demo_files(false)[INV].replace("INV-001", "INV-002");
+        files.insert(".keelume/invariants/INV-002.toml", unwaived);
     });
     let report = demo.check(&AS_OF).report(2);
+    assert_eq!(report["verdict"], "CONFLICT");
     assert_eq!(
         codes(&report, "findings"),
         ["overlapping_exceptions INV-001"]
     );
-    for obligation in report["obligations"].as_array().unwrap() {
+    let obligations = report["obligations"].as_array().unwrap();
+    assert_eq!(obligations.len(), 4);
+    for obligation in &obligations[..2] {
         assert_eq!(obligation["verdict"], "CONFLICT");
         assert_eq!(
             obligation["witnesses"],
             json!(["EXC-001/DEC-0001", "EXC-002/DEC-0002"])
         );
         assert_eq!(obligation["overlap"], json!(["2027-01-10", "2027-01-31"]));
+    }
+    for obligation in &obligations[2..] {
+        assert_eq!(obligation["verdict"], "INCOMPLETE");
+        assert_eq!(obligation["witnesses"], json!([]));
     }
 }
 
@@ -489,6 +542,17 @@ fn p07_an_external_root_in_another_work_tree_is_trusted() {
         .keelume(&demo.dir, &by_variable, &environment)
         .report(0);
     assert_eq!(same, report);
+
+    // The base side is the root repository's own `HEAD`, so an uncommitted edit is a change.
+    let inv = root.join("invariants/INV-001.toml");
+    let text = fs::read_to_string(&inv).expect("the root holds INV-001");
+    write(
+        &inv,
+        &text.replace("Planned maintenance", "Planned upgrade"),
+    );
+    let edited = scratch.keelume(&demo.dir, &by_flag, &[]).report(0);
+    let modified = json!([{"id": "INV-001", "change": "modified"}]);
+    assert_eq!(edited["governance_changes"], modified);
 
     // `init` creates a named root in another work tree.
     let created = governance.join("new/root");
@@ -541,7 +605,26 @@ fn fault(name: &str, vary: impl FnOnce(&mut BTreeMap<&str, String>), file: &str)
 #[test]
 fn p08_faulty_records_are_configuration_errors_naming_the_file() {
     let control = Demo::new("p08", true, |_| {});
+    let local = control.dir.join(".keelume-local.toml");
+    write(&local, "ignore = [\"tmp\"]\n");
     assert_eq!(control.check(&AS_OF).report(0)["verdict"], "PASS");
+    // The local file holds only `ignore`, whose paths obey STORE-02. A head commit ignores it.
+    for text in [
+        "ignore = [\"../tmp\"]\n",
+        "ignore = [\"tmp\\\\x\"]\n",
+        "ignore = [\"c:tmp\"]\n",
+        "ignore = \"tmp\"\n",
+        "schema_version = 1\nignore = []\n",
+    ] {
+        write(&local, text);
+        let reason = control.check(&AS_OF).config_error();
+        assert!(
+            reason.starts_with(".keelume-local.toml: "),
+            "{text}: {reason}"
+        );
+        let at_head = [&AS_OF[..], &["--head", "HEAD"]].concat();
+        assert_eq!(control.check(&at_head).report(0)["verdict"], "PASS");
+    }
 
     let surfaces = "api = [\"unit:demo::ok\"]\nworker = [\"unit:demo::deny\"]\n";
     let cases = [
@@ -578,6 +661,18 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
         ),
         ("date", INV, "2027-01-31", "2027-02-30"),
         ("duplicate", INV, "id = \"EXC-001\"", "id = \"INV-001\""),
+        // The decoder names the unknown key, which holds a line break and an escape.
+        (
+            "line-break",
+            INV,
+            "revision = 1\n",
+            "revision = 1\n\"a\\nb\\u001b\" = 1\n",
+        ),
+        ("parent", PROJECT, "out/unit.xml", "../o.xml"),
+        ("dot-git", PROJECT, "out/unit.xml", "out/.GIT/o.xml"),
+        ("backslash", PROJECT, "out/unit.xml", "out\\\\unit.xml"),
+        ("absolute", PROJECT, "\"out/unit.xml\"", "\"/o.xml\""),
+        ("drive", PROJECT, "out/unit.xml", "C:/o.xml"),
     ];
     for (name, path, from, to) in cases {
         let file = path.strip_prefix(".keelume/").expect("a record");
@@ -606,21 +701,129 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
     let demo = Demo::new("p08-base", true, faulty);
     write(&demo.dir.join(INV), &demo_files(true)[INV]);
     demo.check(&AS_OF).config_error();
+
+    // `H` adding a product path with a protected component, in any case or after NFC.
+    for (name, path) in [
+        ("p08-case", "src/.Keelume/x"),
+        ("p08-kelvin", "src/.\u{212A}eelume/x"),
+    ] {
+        let demo = Demo::new(name, true, |_| {});
+        let added = BTreeMap::from([(path, "x\n".to_owned())]);
+        demo.scratch
+            .commit(&demo.dir, &added, "H adds a protected path");
+        let report = demo.check(&AS_OF).report(1);
+        assert_eq!(
+            codes(&report, "findings"),
+            [format!("protected_path {path}")]
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let demo = Demo::new("p08-link", true, |_| {});
+    let outside = demo.scratch.0.join("outside");
+    fs::create_dir_all(&outside).expect("the scratch directory is writable");
+    // A link to a directory out of the work tree, then one whose target does not exist yet.
+    for target in [outside.clone(), outside.join("missing")] {
+        symlink(&target, demo.dir.join("out")).expect("a link can be made");
+        let reason = demo.check(&AS_OF).config_error();
+        assert!(reason.starts_with("keelume.toml: "), "{target:?}: {reason}");
+        fs::remove_file(demo.dir.join("out")).expect("the link can be removed");
+        symlink(&target, demo.dir.join("tmp")).expect("a link can be made");
+        write(
+            &demo.dir.join(".keelume-local.toml"),
+            "ignore = [\"tmp\"]\n",
+        );
+        let reason = demo.check(&AS_OF).config_error();
+        let named = reason.starts_with(".keelume-local.toml: ");
+        assert!(named, "{target:?}: {reason}");
+        fs::remove_file(demo.dir.join("tmp")).expect("the link can be removed");
+    }
+}
+
+const STATEMENT: &str = "statement = \"Every demo request is authorized before it is served.\"";
+const DEC2: &str = ".keelume/decisions/DEC-0002.toml";
+
+/// The same record with a comment on every line, two keys swapped and CRLF line endings.
+fn rewrite(text: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(|l| format!("{l}  # note")).collect();
+    lines.swap(1, 2);
+    lines.join("\r\n")
+}
+
+/// `DEC-0002`, a live `amend` of INV-001 at `revision`. Nothing reads its `target_digest`
+/// before GUARD-01 (Slice 2).
+fn amend(revision: u32) -> String {
+    format!(
+        "schema_version = 1\nid = \"DEC-0002\"\naction = \"amend\"\ntarget = \"INV-001\"\n\
+         target_revision = {revision}\ntarget_digest = \"{}\"\nby = \"alice\"\n\
+         reason = \"A sharper statement\"\n",
+        "0".repeat(64)
+    )
+}
+
+#[test]
+fn p06_a_revision_rises_with_any_change_but_to_check_lists_and_exceptions() {
+    let sharper = "statement = \"Every demo request is authorized and logged.\"";
+    let demo = Demo::new("p06", true, |_| {});
+    let raised = demo_files(true)[INV]
+        .replace("revision = 1", "revision = 2")
+        .replace(STATEMENT, sharper);
+    let head = BTreeMap::from([(INV, raised), (DEC2, amend(2))]);
+    demo.scratch.commit(&demo.dir, &head, "H raises INV-001");
+    let report = demo.check(&AS_OF).report(0);
+    assert_eq!(report["verdict"], "PASS");
+    let changes = json!([
+        {"id": "DEC-0002", "change": "added"},
+        {"id": "INV-001", "change": "modified"},
+    ]);
+    assert_eq!(report["governance_changes"], changes);
+    // CRLF, comments and key order change no digest.
+    for (path, text) in &head {
+        write(&demo.dir.join(path), &rewrite(text));
+    }
+    assert_eq!(demo.check(&AS_OF).report(0), report);
+
+    // N: the same change with the revision kept, though a matching amend backs it.
+    let demo = Demo::new("p06-n", true, |_| {});
+    let kept = demo_files(true)[INV].replace(STATEMENT, sharper);
+    let head = BTreeMap::from([(INV, kept), (DEC2, amend(1))]);
+    demo.scratch
+        .commit(&demo.dir, &head, "H keeps the revision");
+    let report = demo.check(&AS_OF).report(1);
+    assert_eq!(codes(&report, "findings"), ["revision_not_raised INV-001"]);
 }
 
 #[test]
 fn record_digests_ignore_comments_key_order_layout_and_line_endings() {
     let demo = Demo::new("digests", true, |_| {});
     let before = demo.check(&AS_OF).report(0);
-    let mut lines: Vec<String> = demo_files(true)[INV]
-        .lines()
-        .map(|l| format!("{l}  # note"))
-        .collect();
-    lines.swap(1, 2);
-    write(&demo.dir.join(INV), &lines.join("\r\n"));
+    write(&demo.dir.join(INV), &rewrite(&demo_files(true)[INV]));
     let after = demo.check(&AS_OF).report(0);
     assert_eq!(after["governance_changes"], json!([]));
     assert_eq!(after["policy_digest"], before["policy_digest"]);
+
+    // A multi-line string keeps its line breaks, but not their CRLF form.
+    let multi_line = demo_files(true)[INV]
+        .replace("revision = 1", "revision = 2")
+        .replace(
+            STATEMENT,
+            "statement = \"\"\"\nEvery demo request is authorized\nbefore it is served.\"\"\"",
+        );
+    write(&demo.dir.join(INV), &multi_line);
+    let lf = demo.check(&AS_OF).report(0);
+    write(&demo.dir.join(INV), &multi_line.replace('\n', "\r\n"));
+    let crlf = demo.check(&AS_OF).report(0);
+    assert_eq!(crlf["policy_digest"], lf["policy_digest"]);
+
+    fs::remove_file(demo.dir.join(INV)).expect("INV-001 is on disk");
+    let report = demo.check(&AS_OF).report(2);
+    let deleted = json!([{"id": "INV-001", "change": "deleted"}]);
+    assert_eq!(report["governance_changes"], deleted);
+    assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
 }
 
 #[test]
@@ -663,5 +866,104 @@ fn a_head_ref_reads_the_root_and_tree_at_that_commit() {
         "the root is left out"
     );
     demo.check(&["--head", "nosuch"]).config_error();
+    demo.check(&["--base", "nosuch"]).config_error();
+
+    // A head commit's root is read from that commit, though it is gone from the disk.
+    let moved = demo.scratch.0.join("moved");
+    fs::rename(demo.dir.join(".keelume"), moved).expect("the root can move");
+    let without_root = demo
+        .check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
+        .report(0);
+    assert_eq!(without_root, at_head);
+
+    // A head side that lost the base side's root is no unconfigured checkout (CHECK-02).
+    let deleted = demo.check(&["--allow-unconfigured"]).config_error();
+    assert_eq!(deleted, "the head side has no governance root");
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "-am", "H deletes the root"]);
+    for head in ["WORKTREE", "HEAD"] {
+        for flags in [&[][..], &["--allow-unconfigured"]] {
+            let args = [&["--head", head][..], flags].concat();
+            let reason = demo.check(&args).config_error();
+            assert_eq!(reason, "the head side has no governance root", "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn p10_a_work_tree_head_holds_the_index_edits_and_unignored_files() {
+    let demo = Demo::new("p10", true, |_| {});
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let at_h = demo
+        .check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
+        .report(0);
+    let index_path = demo.dir.join(".git/index");
+    let index = fs::read(&index_path).expect("the checkout has an index");
+    let local = demo.dir.join(".keelume-local.toml");
+    write(&local, "ignore = [\"tmp\"]\n");
+    write(
+        &demo.dir.join("src/a.rs"),
+        "pub fn a() -> u32 {\n    3\n}\n",
+    );
+    let edited = demo.check(&AS_OF).report(0);
+    assert_ne!(edited["tree_sha"], at_h["tree_sha"]);
+    write(&demo.dir.join("tmp/x"), "scratch\n");
+    assert_eq!(demo.check(&AS_OF).report(0), edited);
+    assert_eq!(fs::read(&index_path).unwrap(), index, "the index is kept");
+    fs::remove_file(&local).expect("the local file is on disk");
+    let unignored = demo.check(&AS_OF).report(0);
+    assert_ne!(unignored["tree_sha"], edited["tree_sha"]);
+    write(&local, "ignore = [\"tmp\"]\n");
+
+    // N: `ignore` never hides a staged file, nor its unstaged edits.
+    git(&["add", "tmp/x"]);
+    let staged = demo.check(&AS_OF).report(0);
+    assert_eq!(staged["tree_sha"], unignored["tree_sha"]);
+    write(&demo.dir.join("tmp/x"), "edited\n");
+    let unstaged = demo.check(&AS_OF).report(0);
+    assert_ne!(unstaged["tree_sha"], staged["tree_sha"]);
+    git(&["rm", "-q", "-f", "--cached", "tmp/x"]);
+
+    // N: assume-unchanged, skip-worktree and unmerged entries hide the work tree, governance
+    // files included, which still stay out of the tree.
+    for path in ["src/a.rs", ".keelume/keelume.toml"] {
+        for flag in ["assume-unchanged", "skip-worktree"] {
+            git(&["update-index", &format!("--{flag}"), path]);
+            let report = demo.check(&AS_OF).report(2);
+            let found = [format!("hidden_index_entry {path}")];
+            assert_eq!(codes(&report, "findings"), found, "{flag}");
+            if path.starts_with(".keelume/") {
+                assert_eq!(report["tree_sha"], edited["tree_sha"], "{flag}");
+            }
+            git(&["update-index", &format!("--no-{flag}"), path]);
+        }
+    }
+    git(&["checkout", "-q", "--", "src/a.rs"]);
+    git(&["checkout", "-q", "-b", "side"]);
+    let waived = &demo_files(true)[INV];
+    write(&demo.dir.join("src/a.rs"), "pub fn a() {}\n");
+    write(&demo.dir.join(INV), &waived.replace("Planned", "Side"));
+    git(&["commit", "-q", "-am", "side"]);
+    git(&["checkout", "-q", "-"]);
+    write(&demo.dir.join("src/a.rs"), "pub fn b() {}\n");
+    write(&demo.dir.join(INV), &waived.replace("Planned", "Main"));
+    git(&["commit", "-q", "-am", "main"]);
+    let mut merge = demo.scratch.command("git", &demo.dir);
+    let merged = merge
+        .args(["merge", "-q", "side"])
+        .output()
+        .expect("git starts");
+    assert!(!merged.status.success(), "the merge conflicts");
+    // The record is resolved on disk, but the index still holds its unmerged entries.
+    write(&demo.dir.join(INV), waived);
+    let index = fs::read(&index_path).expect("the checkout has an index");
+    let report = demo.check(&AS_OF).report(2);
+    let found = [
+        "hidden_index_entry .keelume/invariants/INV-001.toml",
+        "hidden_index_entry src/a.rs",
+    ];
+    assert_eq!(codes(&report, "findings"), found);
+    assert_eq!(fs::read(&index_path).unwrap(), index, "the index is kept");
+
     demo.check(&["--base", "nosuch"]).config_error();
 }

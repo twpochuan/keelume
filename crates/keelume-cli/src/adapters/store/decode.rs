@@ -1,9 +1,12 @@
 //! Record bytes to typed records and their digests (STORE-01, STORE-03). No I/O.
 
-use keelume_core::root::{Entry, Root};
+use keelume_core::root::{Entry, Root, governance_paths};
+use keelume_model::records::Local;
 use serde::{Serialize, de::DeserializeOwned};
 
 const PROJECT: &str = "keelume.toml";
+/// The local file at the work tree top.
+pub(crate) const LOCAL: &str = ".keelume-local.toml";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// Whether a root-relative path is a record Keelume reads: `keelume.toml`, or a `.toml` file
@@ -36,26 +39,41 @@ pub(crate) fn root(files: &[(String, Vec<u8>)]) -> Result<Option<Root>, String> 
     Ok(Some(root))
 }
 
-/// Decodes one record. `schema_version` must be 1 before anything else is judged; the
-/// decoder then reports unknown, missing, duplicate and mistyped fields.
+/// Decodes one record with its digest.
 fn entry<T: DeserializeOwned + Serialize>(path: &str, bytes: &[u8]) -> Result<Entry<T>, String> {
-    let fault = |what: &str| format!("{path}: {what}");
-    let message = |error: toml::de::Error| fault(error.message());
-    if bytes.len() > MAX_BYTES {
-        return Err(fault("the file is over 4 MiB"));
-    }
-    let text = std::str::from_utf8(bytes).map_err(|_| fault("the file is not UTF-8"))?;
-    let mut table: toml::Table = text.parse().map_err(message)?;
-    if table.remove("schema_version") != Some(toml::Value::Integer(1)) {
-        return Err(fault("unsupported_schema_version"));
-    }
-    let record: T = table.try_into().map_err(message)?;
+    let record: T = decode(path, bytes, true)?;
     let (path, digest) = (path.to_owned(), digest(&record));
     Ok(Entry {
         path,
         digest,
         record,
     })
+}
+
+/// The `ignore` paths of `.keelume-local.toml`, which has no `schema_version` (STORE-02).
+pub(crate) fn ignore(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let local: Local = decode(LOCAL, bytes, false)?;
+    governance_paths(LOCAL, local.ignore.iter())?;
+    Ok(local.ignore)
+}
+
+/// Decodes the file at `path`. A `versioned` record's `schema_version` must be 1 before
+/// anything else is judged; the decoder then reports unknown, missing, duplicate and mistyped
+/// fields.
+fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Result<T, String> {
+    let fault = |what: &str| format!("{path}: {what}");
+    let message = |error: toml::de::Error| fault(error.message());
+    if bytes.len() > MAX_BYTES {
+        return Err(fault("the file is over 4 MiB"));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| fault("the file is not UTF-8"))?;
+    // A multi-line string would keep CRLF line endings, which a checkout may introduce.
+    let text = text.replace("\r\n", "\n");
+    let mut table: toml::Table = text.parse().map_err(message)?;
+    if versioned && table.remove("schema_version") != Some(toml::Value::Integer(1)) {
+        return Err(fault("unsupported_schema_version"));
+    }
+    table.try_into().map_err(message)
 }
 
 /// The lowercase hex SHA-256 of a value's JSON. Struct fields keep their declared order and

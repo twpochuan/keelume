@@ -1,23 +1,62 @@
-//! A governance root on disk: where it is, its records and `init`'s file. This is the only
-//! module that asks the host about paths.
+//! A governance root on disk: where it is, its records and `init`'s file, and the local file.
+//! This is the only module that asks the host about paths.
 
-use super::decode::is_record;
+use super::decode::{self, LOCAL, is_record};
 use std::{
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
-/// The existing directory from which Git places a root: the root itself, or for `init`, which
-/// may create it, its nearest existing ancestor. `None` when there is none.
+/// The existing entry from which Git places a root: the root itself, or for `init`, which may
+/// create it, its nearest existing ancestor. `None` when there is none.
 pub(crate) fn probe(root: &Path, init: bool) -> Option<PathBuf> {
     if !init {
         return root.is_dir().then(|| root.to_owned());
     }
-    let root = std::path::absolute(root).ok()?;
-    root.ancestors()
-        .find(|dir| dir.is_dir())
-        .map(Path::to_owned)
+    nearest(root)
+}
+
+/// The nearest of `path` and its ancestors that exists, though it be a dangling link.
+fn nearest(path: &Path) -> Option<PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    let exists = |entry: &&Path| entry.symlink_metadata().is_ok();
+    path.ancestors().find(exists).map(Path::to_owned)
+}
+
+/// Whether `path` lies in the work tree at `top` once the nearest existing entry of `path`,
+/// itself included, is resolved through symbolic links; a dangling one leaves it (GEN-04,
+/// STORE-02).
+pub(crate) fn inside(path: &Path, top: &Path) -> bool {
+    let path = nearest(path).and_then(|path| path.canonicalize().ok());
+    match (path, top.canonicalize()) {
+        (Some(path), Ok(top)) => path.starts_with(top),
+        _ => false,
+    }
+}
+
+/// Checks that each governance path of `file` stays in the work tree at `top` (STORE-02).
+pub(crate) fn contained<'a>(
+    top: &Path,
+    file: &str,
+    mut paths: impl Iterator<Item = &'a String>,
+) -> Result<(), String> {
+    match paths.all(|path| inside(&top.join(path), top)) {
+        true => Ok(()),
+        false => Err(format!("{file}: a governance path leaves the work tree")),
+    }
+}
+
+/// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file.
+pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
+    let bytes = match fs::read(top.join(LOCAL)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(format!("{LOCAL}: the file cannot be read")),
+    };
+    let paths = decode::ignore(&bytes)?;
+    contained(top, LOCAL, paths.iter())?;
+    Ok(paths)
 }
 
 /// The record files of a root on disk, sorted by root-relative path.
