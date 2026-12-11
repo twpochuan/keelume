@@ -32,21 +32,27 @@ These six rules keep the product small. CI checks the mechanical parts of the fi
 | Guardrail | What it requires |
 | --- | --- |
 | Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports most unreachable items as errors. It counts tests and implementations of traits from other crates, derives included, as uses, and it does not check fields or enum variants, so review rejects what only those keep alive. A unit test does not justify keeping an item that no command uses. The rule relies on `publish = false` in every package. |
-| Budgets | `tools/check-budgets.py` caps production Rust for the active milestone and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap. |
+| Budgets | `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap or extend the list. |
 | Black-box specifications | `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Every requirement can be tested by running the compiled binary. Leave out domain stories and Rust signatures. |
 | Vertical slices | A pull request delivers working commands with end-to-end tests against the compiled binary and focused unit tests. A library-only pull request is out of scope. |
 | Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the hand-written fixture in `tests/fixtures/dogfood/`. Each TOML file there stays within 35 lines and no check list appears twice. |
-| Owner review | One pull request per milestone. Report the line counts, file count, green four-host CI run and live command output, then wait for approval. |
+| Owner review | One pull request per milestone. Report the production and test code line counts, file count, green four-host CI run and live command output, then wait for approval. |
 
-| Milestone | Production lines | Production files |
+| Milestone | Production code lines | Production files |
 | --- | --- | --- |
-| Reset | 600 | 12 |
-| Slice 1 | 1,800 | 18 |
-| Slice 2 | 3,500 | 30 |
-| Slice 3 | 5,200 | 42 |
-| Slice 4, complete v2.0 | 7,000 | 55 |
+| Reset | 450 | 12 |
+| Slice 1 | 1,350 | 18 |
+| Slice 2 | 2,600 | 30 |
+| Slice 3 | 3,900 | 42 |
+| Slice 4, complete v2.0 | 5,250 | 55 |
 
-A production line is any physical line of a `.rs` file under `crates/`, except integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. The pull request that starts a milestone sets `ACTIVE` in the budget guard.
+A production code line is a line of a `.rs` file under `crates/` that is not blank and does not start with `//` once its indentation is removed, except in integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. Block comments count as code, so write comments with `//`. The guard counts test code lines by the same rule and reports them separately. The pull request that starts a milestone sets `ACTIVE` in the budget guard.
+
+A cap is a tripwire and not a target, so never compress code or delete comments to get under it. When the guard prints the 90 percent warning, stop and send the per-file counts to the owner, who decides whether to cut scope or move budget between milestones while the total stays the same.
+
+The guard reads files and lines, not Rust, so review covers what it cannot see: code pulled in with `#[path]` or `include!`, a path dependency that points outside `crates/`, and long lines kept by `#[rustfmt::skip]`. Keep a multi-line string fixture in a unit test module indented, or load it with `include_str!`, because a line that starts with `}` ends the test block for the guard and the rest of the block would count as production.
+
+Direct dependencies are limited to `ALLOWED_DEPENDENCIES` in the budget guard. The guard reads their names from `Cargo.lock`, so dev and build dependencies count too. A local package named `<name>` has its manifest at `crates/<name>/Cargo.toml` and appears once in `Cargo.lock`; local crates are never listed. Depending on a new external crate means adding its name to `ALLOWED_DEPENDENCIES` in the same pull request, which the owner reviews. An entry that no local package uses fails the check.
 
 ## Architecture
 
@@ -62,7 +68,7 @@ Keelume checks date windows, decisions, keyed evidence, path scope, reviews and 
 
 Write the direct version first. Use `std::path`, plain `git` commands, `#[derive(Serialize, Deserialize)]` with `deny_unknown_fields`, and one small validation step at each boundary. Do not defend against a platform quirk, hostile input or crash window unless a requirement in `docs/REQUIREMENTS.md` and a test on a real host call for it. Never add test-only hooks to production code. Store each fact once: a requirement owns its checks, and a WorkPackage inherits them.
 
-For scale, the path adapter needs about 60 to 90 lines, the Git adapter 120 to 160, the governance store 100 to 130, and record decoding 150 to 220.
+For scale, counting comments and blank lines, the path adapter needs about 60 to 90 lines, the Git adapter 120 to 160, the governance store 100 to 130, and record decoding 150 to 220.
 
 ## Privacy
 
