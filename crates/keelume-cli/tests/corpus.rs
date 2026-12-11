@@ -3204,6 +3204,7 @@ fn a_root_that_cannot_take_a_receipt_is_a_configuration_error_writing_nothing() 
 
 /// An `emit.py` body that prints a JUnit report of `demo::ok`, `demo::deny` and 1,000 more
 /// passed cases, whose receipt holds about 64 KiB.
+#[cfg(unix)]
 const MANY: &str = "many = \"\".join(f'<testcase name=\"c{i}\" classname=\"demo\"/>' \
     for i in range(1000))\n\
     sys.stdout.write('<testsuites><testsuite name=\"demo\"><testcase name=\"ok\" \
