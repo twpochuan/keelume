@@ -1,0 +1,10 @@
+schema_version = 1
+id = "ISS-001"
+revision = 1
+title = "Measure the cost of reading old receipts"
+status = "deferred"
+origin_ref = "REQ-01"
+user_origin = "CI operators want repeated checks to stay fast."
+current_binding = "WP-001"
+reason = "The fixture has only two receipts."
+revisit_conditions = "A project reports slow checks with a large receipt history."

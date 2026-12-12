@@ -16,7 +16,7 @@ keelume-model = { path = "../keelume-model" }
 roxmltree = { version = "0.21.2", default-features = false }
 serde = "1.0.230"
 serde_json = "1.0.157"
-toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "display"] }
 
 [lints]
 workspace = true

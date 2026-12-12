@@ -5,11 +5,14 @@
 //! (STATUS-01).
 
 use crate::evidence::{self, Evidence};
-use crate::guard;
 use crate::root::{Root, protected};
-use keelume_model::records::{Action, Exception, Invariant, Status};
+use crate::{
+    guard,
+    work::{self, Selection},
+};
+use keelume_model::records::{Action, Exception, ExecutionEnv, Invariant, Outcome, Status};
 use keelume_model::report::{
-    Change, CompactStatus, ExceptionState, Finding, Notice, Obligation, Pending, RecordDigest,
+    Change, CompactStatus, ExceptionState, Finding, Gap, Notice, Obligation, Pending, RecordDigest,
     Report, StatusView, Verdict,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +28,7 @@ pub fn preflight(
     changed: &[String],
     hidden: &[String],
     dirty: &[String],
+    selected: &Selection,
 ) -> Outcomes {
     let mut outcomes = Outcomes::new();
     let violation = Some(Verdict::Violation);
@@ -33,6 +37,27 @@ pub fn preflight(
     }
     for (subject, code) in base.iter().flat_map(|base| guard::guard(base, head)) {
         outcomes.insert((subject, code, violation.clone()));
+    }
+    for (subject, code) in guard::work_changes(base, head) {
+        outcomes.insert((subject, code, violation.clone()));
+    }
+    if !selected.packages.is_empty() {
+        for path in changed {
+            match selected
+                .packages
+                .iter()
+                .filter(|w| work::covers(w, path))
+                .count()
+            {
+                0 => {
+                    outcomes.insert((path.clone(), "out_of_scope", violation.clone()));
+                }
+                1 => (),
+                _ => {
+                    outcomes.insert((path.clone(), "collision", None));
+                }
+            }
+        }
     }
     for invariant in active(head) {
         for ex in &invariant.exceptions {
@@ -63,6 +88,8 @@ pub fn judge(
     report: &mut Report,
     evidence: &mut Evidence,
     mut outcomes: Outcomes,
+    selected: &Selection,
+    env: &ExecutionEnv,
 ) {
     evidence::deduplicate(&mut evidence.inputs);
     report.governance_changes = changes(base, head);
@@ -70,7 +97,54 @@ pub fn judge(
     for invariant in active(head) {
         judge_invariant(head, invariant, evidence, report, &mut outcomes);
     }
-    if report.obligations.is_empty() {
+    let mut add = |id: &str, code, verdict| {
+        outcomes.insert((id.to_owned(), code, Some(verdict)));
+    };
+    for w in &selected.packages {
+        if w.depends_on
+            .iter()
+            .any(|d| head.package(d).unwrap().status != "done")
+        {
+            add(&w.id, "unmet_dependency", Verdict::Violation)
+        }
+    }
+    for r in &selected.requirements {
+        if !head
+            .packages
+            .iter()
+            .any(|e| e.record.status != "withdrawn" && e.record.owns.contains(&r.id))
+        {
+            add(&r.id, "unowned_requirement", Verdict::Incomplete)
+        }
+        for surface in &r.surfaces {
+            let id = format!("{}/{surface}", r.id);
+            let (list, paired) = work::entries(r, surface);
+            let mut item = evidence::obligation(id, &head.project.record, &list, evidence);
+            if !paired {
+                item.verdict = item.verdict.max(Verdict::Incomplete);
+                item.missing.push(Gap {
+                    id: item.id.clone(),
+                    code: "unpaired_requirement",
+                });
+            }
+            report.obligations.push(item);
+        }
+    }
+    head.reviews(&selected.targets, &selected.scopes, &mut add);
+    for key in head.blockers(base, &report.tree_sha, env) {
+        add(&key, "open_finding", Verdict::Violation);
+    }
+    for i in head.issues.iter().map(|e| &e.record) {
+        let id = &i.current_binding;
+        if i.status == "open"
+            && (selected.targets.contains(id.as_str())
+                || selected.requirements.iter().any(|r| r.id == *id)
+                || active(head).any(|inv| inv.id == *id))
+        {
+            add(&i.id, "open_issue", Verdict::Violation)
+        }
+    }
+    if report.obligations.is_empty() && !head.plans.iter().any(|e| e.record.status == "active") {
         let subject = head.project.record.id.clone();
         outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
     }
@@ -88,14 +162,28 @@ pub fn judge(
     let verdicts = report.obligations.iter().map(|o| o.verdict.clone());
     let verdicts = verdicts.chain(report.findings.iter().map(|f| f.verdict.clone()));
     report.verdict = verdicts.fold(Verdict::Pass, Verdict::max);
+    if report.verdict == Verdict::Pass && report.counts.as_ref().is_some_and(|c| c.failed > 0) {
+        let failed = evidence
+            .inputs
+            .iter()
+            .filter(|i| i.results.iter().any(|r| r.outcome == Outcome::Fail));
+        for check in failed.map(|i| &i.check).collect::<BTreeSet<_>>() {
+            report.notices.push(Notice {
+                code: "unlisted_failed_case",
+                subject: check.clone(),
+            });
+        }
+    }
 }
 
 /// Records added, modified or deleted between the sides, receipts included, compared by digest.
 fn changes(base: Option<&Root>, head: &Root) -> Vec<Change> {
     fn digests(root: &Root) -> BTreeMap<&str, &str> {
-        let receipts = root.receipts.iter();
-        let receipts = receipts.map(|e| (e.record.id.as_str(), e.digest.as_str()));
-        root.digests().into_iter().chain(receipts).collect()
+        let mut all = root.governance();
+        for e in &root.receipts {
+            all.insert(&e.record.id, &e.digest);
+        }
+        all
     }
     let (before, after) = (base.map(digests).unwrap_or_default(), digests(head));
     let ids: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
@@ -181,7 +269,13 @@ fn waivers<'a>(head: &Root, invariant: &'a Invariant, as_of: &str) -> Vec<&'a Ex
 }
 
 /// Checks of unwaived obligations in byte order, once each (RUN-01).
-pub fn runs<'a>(head: &'a Root, as_of: &str, outcomes: &Outcomes, run: bool) -> BTreeSet<&'a str> {
+pub fn runs<'a>(
+    head: &'a Root,
+    as_of: &str,
+    outcomes: &Outcomes,
+    run: bool,
+    selected: &Selection<'a>,
+) -> BTreeSet<&'a str> {
     let blocked = outcomes.iter().any(|o| o.2 == Some(Verdict::Violation));
     if !run || blocked {
         return BTreeSet::new();
@@ -189,6 +283,13 @@ pub fn runs<'a>(head: &'a Root, as_of: &str, outcomes: &Outcomes, run: bool) -> 
     active(head)
         .filter(|inv| waivers(head, inv, as_of).is_empty())
         .flat_map(|inv| inv.surface_checks.values().flatten())
+        .chain(
+            selected
+                .requirements
+                .iter()
+                .flat_map(|r| r.positive_checks.values().chain(r.negative_checks.values()))
+                .flatten(),
+        )
         .filter_map(|entry| entry.split(':').next())
         .collect()
 }
@@ -225,7 +326,7 @@ fn state(exception: &Exception, as_of: &str) -> &'static str {
 /// finding, by ID and code.
 pub fn status(head: &Root, report: &Report) -> StatusView {
     let mut records = Vec::new();
-    for (id, digest) in head.digests() {
+    for (id, digest) in head.governance() {
         records.push(RecordDigest {
             id: id.to_owned(),
             digest: digest.to_owned(),
@@ -271,13 +372,30 @@ pub fn status(head: &Root, report: &Report) -> StatusView {
         as_of: report.as_of.clone(),
         records,
         exceptions,
+        deferred: head
+            .issues
+            .iter()
+            .filter(|e| e.record.status == "deferred")
+            .map(|e| e.record.id.clone())
+            .collect(),
         pending,
     }
 }
 
-/// The six keys of `status --compact`. `check` is the only shipped command that they may
-/// name, for every role.
-pub fn compact(view: &StatusView) -> CompactStatus {
+/// The next action concerns the project, independent of the caller's role.
+pub fn compact(view: &StatusView, role: &str) -> CompactStatus {
+    let codes = view.pending.iter().map(|p| p.code.unwrap_or_default());
+    let next = if codes.clone().any(|s| s.starts_with("unauthorized_")) {
+        "decide"
+    } else if !view.pending.is_empty()
+        && codes
+            .clone()
+            .all(|s| matches!(s, "missing_seat" | "stale_review"))
+    {
+        "review"
+    } else {
+        "check"
+    };
     // The pending items are sorted by ID, so a subject with several findings blocks once.
     let mut ids: Vec<&String> = view.pending.iter().map(|item| &item.id).collect();
     ids.dedup();
@@ -286,8 +404,12 @@ pub fn compact(view: &StatusView) -> CompactStatus {
         pending_count: view.pending.len(),
         blockers: ids.iter().take(10).map(|id| id.to_string()).collect(),
         truncated: ids.len() > 10,
-        next_permitted: vec!["check"],
-        next: "check",
+        next_permitted: match role {
+            "owner" => vec!["check", "decide"],
+            "verifier" => vec!["check", "review"],
+            _ => vec!["check"],
+        },
+        next,
     }
 }
 

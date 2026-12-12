@@ -98,32 +98,41 @@ pub(super) fn load(
     };
     let base = decode::root(&base_files.unwrap_or_default())?;
     let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
-    for side in base.iter().chain([&head]) {
-        side.validate(env!("CARGO_PKG_VERSION"))?;
-    }
     // A commit supplies its own links. A run also uses the paths on disk.
     let mut links = BTreeSet::new();
-    if let Some(c) = head.outputs().next().and(commit) {
+    if let Some(c) = commit.filter(|_| head.outputs().next().is_some() || !head.packages.is_empty())
+    {
         for link in git::links(top, c)? {
             links.insert(PathBuf::from(folded(&link)));
         }
     }
-    for path in head.outputs() {
+    let linked = |path: &String| {
         let in_commit = Path::new(&folded(path))
             .ancestors()
             .any(|p| links.contains(p));
-        if in_commit || ((commit.is_none() || args.run) && files::linked(top, &top.join(path))) {
-            return Err(files::OUTPUT_LINK.to_owned());
+        in_commit || ((commit.is_none() || args.run) && files::linked(top, &top.join(path)))
+    };
+    if head.outputs().any(linked) {
+        return Err(files::OUTPUT_LINK.to_owned());
+    }
+    for wp in &head.packages {
+        if wp.record.allowed_paths.iter().any(linked) {
+            return Err(format!(
+                "{}: allowed_paths contains a symbolic link",
+                wp.path
+            ));
         }
     }
     Ok(Some((base, head)))
 }
 
-/// The policy digest of the root on disk, `None` once it no longer decodes.
-pub(super) fn policy(top: &Path, named: Option<&Path>) -> Option<String> {
-    let files = on_disk(top, named, false).ok().flatten()?;
-    let root = decode::root(&files).ok().flatten()?;
-    Some(decode::digest(&root.digests()))
+/// Recheck all governance records that can change a judgment, excluding receipts.
+pub(super) fn stable(top: &Path, named: Option<&Path>, head: &Root) -> bool {
+    on_disk(top, named, false)
+        .ok()
+        .flatten()
+        .and_then(|files| decode::root(&files).ok().flatten())
+        .is_some_and(|root| root.governance() == head.governance())
 }
 
 /// The record files of the root on disk: the named one, else `.keelume/` at the top under its

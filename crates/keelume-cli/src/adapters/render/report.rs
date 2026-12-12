@@ -37,6 +37,7 @@ pub(crate) fn status(view: &StatusView, markdown: bool) -> String {
         field("as_of", &view.as_of),
         section("records", &view.records, markdown),
         section("exceptions", &view.exceptions, markdown),
+        section("deferred", &view.deferred, markdown),
         section("pending", &view.pending, markdown),
     ];
     lines.join("\n")
@@ -60,7 +61,7 @@ fn field(key: &str, value: &impl Serialize) -> String {
     format!("{key}: {}", json.trim_matches('"'))
 }
 
-fn section(key: &str, items: &[impl Serialize], markdown: bool) -> String {
+pub(crate) fn section(key: &str, items: &[impl Serialize], markdown: bool) -> String {
     let (heading, colon, bullet) = match markdown {
         true => ("\n## ", "\n", "- "),
         false => ("", ":", "  "),

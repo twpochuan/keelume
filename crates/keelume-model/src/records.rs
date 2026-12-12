@@ -181,3 +181,93 @@ pub enum Outcome {
     Skip,
     Error,
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub id: String,
+    pub revision: u32,
+    pub title: String,
+    pub status: String,
+    pub authors: Vec<String>,
+    pub requirements: Vec<Requirement>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub id: String,
+    pub revision: u32,
+    pub summary: String,
+    pub surfaces: Vec<String>,
+    pub positive_checks: BTreeMap<String, Vec<String>>,
+    pub negative_checks: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    pub id: String,
+    pub revision: u32,
+    pub plan: String,
+    pub title: String,
+    pub status: String,
+    pub authors: Vec<String>,
+    pub depends_on: Vec<String>,
+    pub owns: Vec<String>,
+    pub in_scope: Vec<String>,
+    pub out_of_scope: Vec<String>,
+    pub allowed_paths: Vec<String>,
+    pub risk_tags: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Issue {
+    pub id: String,
+    pub revision: u32,
+    pub title: String,
+    pub status: String,
+    pub origin_ref: String,
+    pub user_origin: String,
+    pub current_binding: String,
+    pub reason: Option<String>,
+    pub revisit_conditions: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Digests {
+    pub requirement: String,
+    pub verification: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Review {
+    pub target: String,
+    pub target_revision: u32,
+    pub target_digest: String,
+    pub seat: String,
+    pub reviewer: String,
+    pub scope: String,
+    pub notes: Option<String>,
+    pub reviewed_tree_sha: Option<String>,
+    pub reviewed_scope_digest: Option<String>,
+    pub requirement_coverage: String,
+    pub verification_sufficiency: String,
+    pub obligation_digests: BTreeMap<String, Digests>,
+    #[serde(default)]
+    pub findings: Vec<ReviewFinding>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFinding {
+    pub id: String,
+    pub severity: String,
+    pub obligation: String,
+    pub check: Option<String>,
+    pub status: String,
+    pub resolution_ref: Option<String>,
+}

@@ -97,6 +97,12 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
   after reactivation at a later revision -> 1 `unauthorized_change`.
 ## Slice 3
+- P14b (EVID-02) N: ambiguous plus one clear failure or skip -> 2 with both gaps. C: a clear pass adds no gap.
+  With a clear pass and failure, keep only those two conflict witnesses alongside the ambiguity.
+- P14c (EVID-02, RUN-02) C: an extra unselected failure -> PASS 0, `unlisted_failed_case` on run and reuse in every
+  format. N: require the whole check -> 1 `failed_case`, no such notice.
+- P15c (EVID-03, RUN-03) N: whitespace-only Go Action -> 3 on import, 2 `not_run` on successful child exit, no EV
+  and no older pass on reuse. C: unknown nonblank actions remain valid.
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
   `REQ-01` with no surface or entry, or a `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1
@@ -117,6 +123,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P22 (REVIEW-03) Planned with `pass` and P11's receipt. C: a `blocking` finding open at `B`, `resolved` at `H` with
   that receipt's ID as `resolution_ref` -> 0. N: still open -> 1 `open_finding`; its review deleted -> 2 keeping
   `open_finding`; `--finding` `resolved` without `resolution_ref` -> 3.
+  C: name the failing entry and cite a current EV passing it. N: another check, wrong case, failure, stale tree,
+  check digest or host -> 3 on write, `open_finding` on read. No locator requires the EV to pass the whole obligation.
+  Changing the locator or deleting the obligation cannot close the original finding.
 - P23 (ISSUE-01) Planned with `pass`, `--wp WP-001`. C: `ISS-001` `deferred` with `reason` and `revisit_conditions`,
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.

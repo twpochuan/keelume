@@ -1,8 +1,19 @@
-//! Slice 1 and Slice 2 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git
+//! Slices 1 through 3 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git
 //! checkouts of the `demo` fixture under the system temp directory.
 
 #[path = "corpus/attempts.rs"]
 mod attempts;
+#[path = "corpus/decisions.rs"]
+mod decisions;
+#[path = "corpus/extras.rs"]
+mod extras;
+#[path = "corpus/planned.rs"]
+mod planned;
+#[path = "corpus/review.rs"]
+mod review;
+#[path = "corpus/work.rs"]
+mod work;
+
 #[path = "corpus/cases.rs"]
 mod cases;
 #[path = "corpus/checks.rs"]

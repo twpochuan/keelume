@@ -40,7 +40,7 @@ pub struct Change {
     pub change: &'static str,
 }
 
-/// The judgment of one `<INV>/<surface>`.
+/// The judgment of one `<INV or REQ>/<surface>`.
 #[derive(Serialize)]
 pub struct Obligation {
     pub id: String,
@@ -82,6 +82,8 @@ pub struct StatusView {
     pub as_of: String,
     pub records: Vec<RecordDigest>,
     pub exceptions: Vec<ExceptionState>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deferred: Vec<String>,
     pub pending: Vec<Pending>,
 }
 

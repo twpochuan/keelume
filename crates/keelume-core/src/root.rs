@@ -1,6 +1,6 @@
 //! One side of a governance root, decoded by the caller, and the rules it must obey (STORE-01).
 
-use keelume_model::records::{Decision, Format, Invariant, Project, Receipt};
+use keelume_model::records::*;
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -15,6 +15,10 @@ pub struct Entry<T> {
 pub struct Root {
     pub project: Entry<Project>,
     pub invariants: Vec<Entry<Invariant>>,
+    pub plans: Vec<Entry<Plan>>,
+    pub packages: Vec<Entry<Package>>,
+    pub reviews: Vec<Entry<Review>>,
+    pub issues: Vec<Entry<Issue>>,
     pub decisions: Vec<Entry<Decision>>,
     /// The receipts in `evidence/`, which no policy digest covers.
     pub receipts: Vec<Entry<Receipt>>,
@@ -26,7 +30,11 @@ pub struct Root {
 }
 
 impl Root {
-    /// Each record's digest by ID, `keelume.toml` under the project ID.
+    pub fn requirements(&self) -> impl Iterator<Item = &Requirement> {
+        self.plans.iter().flat_map(|p| &p.record.requirements)
+    }
+
+    /// Each policy record's digest by ID, `keelume.toml` under the project ID.
     pub fn digests(&self) -> BTreeMap<&str, &str> {
         let project = &self.project;
         let mut digests = BTreeMap::from([(project.record.id.as_str(), project.digest.as_str())]);
@@ -36,7 +44,26 @@ impl Root {
         for entry in &self.decisions {
             digests.insert(&entry.record.id, &entry.digest);
         }
+        for entry in &self.plans {
+            digests.insert(&entry.record.id, &entry.digest);
+        }
+        for entry in &self.packages {
+            digests.insert(&entry.record.id, &entry.digest);
+        }
         digests
+    }
+
+    /// Changes during a run include reviews and issues, even though the published policy
+    /// digest excludes them. Concurrent receipt publication is expected.
+    pub fn governance(&self) -> BTreeMap<&str, &str> {
+        let mut all = self.digests();
+        for i in &self.issues {
+            all.insert(&i.record.id, &i.digest);
+        }
+        for review in &self.reviews {
+            all.insert(&review.path, &review.digest);
+        }
+        all
     }
 
     /// The `output` path of each check that has one.
@@ -99,6 +126,18 @@ impl Root {
             ensure(dated, path, DATE)?;
             register(path, &record.id)?;
         }
+        let check_entry = |path: &str, entry: &String| {
+            let (name, case) = entry.split_once(':').unzip();
+            let check = project.checks.get(name.unwrap_or(entry));
+            let unknown = "a check-list entry names no declared check";
+            ensure(check.is_some() && case != Some(""), path, unknown)?;
+            let lens = check.is_some_and(|c| c.format == Format::CratelensV2);
+            ensure(
+                !lens || case.is_none(),
+                path,
+                "a check-list entry names a case of a cratelens-v2 check",
+            )
+        };
         for Entry { path, record, .. } in &self.invariants {
             let named = stem(path) == Some(record.id.as_str()) && record.id.starts_with("INV-");
             ensure(named, path, "the id does not match the file name")?;
@@ -109,13 +148,7 @@ impl Root {
             let filled = lists.len() > 0 && lists.clone().all(|list| !list.is_empty());
             ensure(filled, path, "a surface or a check list is missing")?;
             for entry in lists.flatten() {
-                let (name, case) = entry.split_once(':').unzip();
-                let check = project.checks.get(name.unwrap_or(entry));
-                let unknown = "a check-list entry names no declared check";
-                ensure(check.is_some() && case != Some(""), path, unknown)?;
-                let lens = check.is_some_and(|c| c.format == Format::CratelensV2);
-                let what = "a check-list entry names a case of a cratelens-v2 check";
-                ensure(!lens || case.is_none(), path, what)?;
+                check_entry(path, entry)?;
             }
             for exception in &record.exceptions {
                 register(path, &exception.id)?;
@@ -125,10 +158,110 @@ impl Root {
                 ensure(decided, path, "an exception names no decision")?;
             }
         }
+        let named = |path: &str, id: &String, prefix: &str, status: &str| {
+            ensure(
+                id.starts_with(prefix) && stem(path) == Some(id),
+                path,
+                "invalid record ID",
+            )?;
+            let valid = if prefix == "ISS-" {
+                matches!(status, "open" | "deferred" | "resolved" | "withdrawn")
+            } else {
+                matches!(status, "active" | "done" | "withdrawn")
+            };
+            ensure(valid, path, "invalid status")
+        };
+        for entry in &self.plans {
+            let (path, p) = (&entry.path, &entry.record);
+            named(path, &p.id, "PLAN-", &p.status)?;
+            register(path, &p.id)?;
+            ensure(p.authors.iter().all(|a| is_name(a)), path, NAME)?;
+            for r in &p.requirements {
+                register(path, &r.id)?;
+                let lists = r.positive_checks.iter().chain(&r.negative_checks);
+                let valid = r.id.starts_with("REQ-")
+                    && r.surfaces.iter().all(|s| is_name(s))
+                    && r.surfaces.iter().collect::<BTreeSet<_>>().len() == r.surfaces.len()
+                    && lists.clone().next().is_some();
+                ensure(valid, path, "invalid requirement")?;
+                for (surface, list) in lists {
+                    ensure(
+                        r.surfaces.contains(surface) && !list.is_empty(),
+                        path,
+                        "invalid check list",
+                    )?;
+                    for entry in list {
+                        check_entry(path, entry)?;
+                    }
+                }
+            }
+        }
+        let mut owners = BTreeSet::new();
+        let mut dependencies = BTreeMap::new();
+        for entry in &self.packages {
+            let (path, w) = (&entry.path, &entry.record);
+            named(path, &w.id, "WP-", &w.status)?;
+            register(path, &w.id)?;
+            governance_paths(path, w.allowed_paths.iter())?;
+            let valid = w.authors.iter().all(|a| is_name(a))
+                && w.risk_tags
+                    .iter()
+                    .all(|tag| project.review_seats.get(tag).is_some_and(|v| !v.is_empty()))
+                && !w.in_scope.iter().any(|s| w.out_of_scope.contains(s));
+            ensure(valid, path, "invalid scope, author or risk tag")?;
+            let plan = self
+                .plans
+                .iter()
+                .find(|p| p.record.id == w.plan)
+                .ok_or_else(|| format!("{path}: unknown plan"))?;
+            for id in &w.owns {
+                let owns = plan.record.requirements.iter().any(|r| r.id == *id);
+                ensure(
+                    owns && (w.status == "withdrawn" || owners.insert(id)),
+                    path,
+                    "invalid ownership",
+                )?;
+            }
+            dependencies.insert(&w.id, (path, &w.depends_on));
+        }
+        // Each pass removes the packages whose dependencies have already been checked.
+        let mut done = BTreeSet::new();
+        while let Some((_, (path, _))) = dependencies.first_key_value() {
+            let ready: Vec<_> = dependencies
+                .iter()
+                .filter(|(_, (_, deps))| deps.iter().all(|d| done.contains(d)))
+                .map(|(id, _)| *id)
+                .collect();
+            if ready.is_empty() {
+                return Err(format!("{path}: invalid dependency graph"));
+            }
+            for id in ready {
+                dependencies.remove(id);
+                done.insert(id);
+            }
+        }
+        for entry in &self.issues {
+            let (path, i) = (&entry.path, &entry.record);
+            named(path, &i.id, "ISS-", &i.status)?;
+            register(path, &i.id)?;
+            let valid = i.status != "deferred"
+                || [&i.reason, &i.revisit_conditions]
+                    .iter()
+                    .all(|v| v.as_ref().is_some_and(|s| !s.trim().is_empty()));
+            ensure(valid, path, "incomplete deferral")?;
+        }
         for Entry { path, record, .. } in &self.receipts {
             let named = stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
             register(path, &record.id)?;
+        }
+        for entry in &self.issues {
+            let id = &entry.record.current_binding;
+            let known = self.invariants.iter().any(|e| e.record.id == *id)
+                || self.plans.iter().any(|e| e.record.id == *id)
+                || self.packages.iter().any(|e| e.record.id == *id)
+                || self.requirements().any(|r| r.id == *id);
+            ensure(known, &entry.path, "unknown binding")?;
         }
         Ok(())
     }
@@ -150,7 +283,7 @@ fn stem(path: &str) -> Option<&str> {
     name.rsplit_once('.').map(|(stem, _)| stem)
 }
 
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     (1..=64).contains(&name.len()) && name.bytes().all(allowed)
 }

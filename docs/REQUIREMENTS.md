@@ -31,9 +31,9 @@ work/WP-*.toml  id revision plan title status(active|done|withdrawn) authors dep
 decisions/DEC-NNNN.toml  id action(amend|withdraw|exception|approve|rebind|release) target target_revision?
   target_digest by reason scope? valid_from? expires_on? rebinds?([{from, to}])
 reviews/<target>/<seat>.toml  target target_revision target_digest seat reviewer scope(spec|implementation) notes?
-  reviewed_tree_sha?(required iff implementation) requirement_coverage verification_sufficiency(pass|fail)
+  reviewed_tree_sha? reviewed_scope_digest? requirement_coverage verification_sufficiency(pass|fail)
   obligation_digests(<REQ> = {requirement, verification}) [[findings]]?(id severity(blocking|major|minor)
-  obligation status(open|resolved|invalidated) resolution_ref?)
+  obligation check? status(open|resolved|invalidated) resolution_ref?)
 issues/ISS-*.toml  id revision title status(open|resolved|deferred|withdrawn) origin_ref user_origin current_binding
   reason? revisit_conditions?
 spikes/SPK-*.toml  id title status(active|adopted|dropped) notes adopted_into?
@@ -76,7 +76,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
-  No component of an `output` may be a symbolic link in the selected head or on disk when running.
+  No component of an `output` or WP `allowed_paths` entry may be a symbolic link in the head or on disk when running.
 - STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records. A decision binds an INV's
   digest without `[[exceptions]]`.
@@ -149,11 +149,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
   (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
-  For each case report ambiguity separately and compare only inputs resolving it once. Keep any conflict among them.
+  Report ambiguity separately. Keep the conflict, failure or non-execution of the unambiguous inputs.
+  From Slice 3, PASS with failed cases in credited inputs adds one `unlisted_failed_case` notice per affected check.
+  Show its check ID in all formats. Exit remains 0. A selected pass does not certify the entire test suite.
 - EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
   case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
-  action. Every event needs a nonempty `Action`, every test a nonempty package and every pass a final package action.
+  action. Every event needs a nonblank `Action`, every test a nonempty package and every pass a final package action.
   Unfinished tests, tests in a package with a Go `(cached)` result summary and packages failing without a failed test
   (case `<Package>`) are `not_executed`. An entry `E` names each case whose ID is `E` or ends in `::E`.
   `cratelens-v2` output is one case (`:<case>` entries exit 3),
@@ -162,39 +164,47 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
   bound to the base INV's revision and STORE-03 digest, else VIOLATION `unauthorized_change`. Altered DECs and EVs
   are VIOLATION `decision_changed` and `evidence_changed`.
-- WORK-01 (Slice 3) `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); INVs
-  stay judged and active Plans avert `no_active_commitments`. Each surface of a selected Plan's or WP's requirement is
+- WORK-01 (Slice 3) `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); take
+  their union by ID. Keep INVs. Active Plans avert `no_active_commitments`. Each selected requirement surface is
   an obligation `<REQ>/<surface>` over its positive and negative entries. INCOMPLETE: no active or done owner
   (`unowned_requirement`); no positive or negative entry, or a surface without one (`unpaired_requirement`).
-- WORK-02 (Slice 3) Exit 3: a requirement owned twice, a surface outside `surfaces`, an entry in `in_scope` and
-  `out_of_scope`, a `depends_on` cycle. A selected WP depending on one not `done` is VIOLATION `unmet_dependency`.
+- WORK-02 (Slice 3) Exit 3: a requirement owned twice, no entries at all, a surface outside `surfaces`, an entry in
+  both `in_scope` and `out_of_scope`, a `depends_on` cycle. An unfinished dependency gives VIOLATION `unmet_dependency`.
 - WORK-03 (Slice 3) With WPs selected, changed product paths (both rename sides) must lie by whole components in their
   `allowed_paths`, else VIOLATION `out_of_scope`; a path in two is notice `collision`; `ignore` hides no file there.
-- GUARD-02 (Slice 3) STORE-05 and GUARD-01 cover PLAN and WP files (STORE-05 also ISS); new ones need a live `approve`.
+- GUARD-02 (Slice 3) STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped
+  `approve` for the current revision and digest. STORE-05 also covers issues. Issue changes follow ISSUE-01.
 - IMPACT-01 (Slice 3) `impact` reads the root at `BASE` and `HEAD` of its repository (bad ref: exit 3), printing per INV
   and requirement both sides' `requirement_digest` and `verification_digest` and a `class`: `unchanged`,
   `verification_only_changed`, `requirement_changed` (also if new), `removed` (absent or withdrawn) or `unknown` (a side
   not decoding: exit 2; else 0). The first digest covers `id`, `revision`, `statement` or `summary`, `beneficiaries`,
   surfaces and `[[exceptions]]`, the second check lists and the `[checks.<name>]` named, nothing else.
+  JSON holds `entries` by ID with `base` and `head` digest pairs (null if absent), `class`, and lists `unknown_sides`.
 - DECIDE-01 (Slice 3) `decide` writes `decisions/DEC-NNNN.toml` from its flags and the target's current `revision` and
   digest, printing the ID, exit 0. Exit 3, writing nothing: an unknown target; `exception` or `release` without
   `--scope`; `exception` without `--valid-from` and a later `--expires`; `rebind` without `--rebind` or ISS target.
 - REVIEW-01 (Slice 3) `review` replaces only `reviews/<target>/<seat>.toml`, recording the target's `revision` and
   digest and both digests of each requirement it owns or holds; it prints that path, exit 0. `--spec-only` (the `--plan`
-  default) records `spec`, `--candidate REF` (the `--wp` default, `HEAD`) `implementation` and REF's `tree_sha`.
+  default) records `spec`, `--candidate REF` (the `--wp` default, `HEAD`) `implementation` and REF's product `tree_sha`.
+  WP implementation reviews store `reviewed_scope_digest` over the recursive Git entries under `allowed_paths`.
 - REVIEW-02 (Slice 3) A Plan needs the `default` seats, a WP those of its `risk_tags` (none: `default`); unknown seats
   exit 3. A seat is met by a review passing both conclusions with all digests current, for a WP an `implementation`
   whose files under `allowed_paths` at `reviewed_tree_sha` equal the candidate's; else INCOMPLETE `missing_seat` or
   `stale_review`, but a current `fail` is VIOLATION `review_failed`. A target author, or an actor holding another of its
   seats, cannot review: `review` exits 1 writing nothing, `check` reports VIOLATION `self_review` or `reviewer_reused`.
-- REVIEW-03 (Slice 3) `--finding` takes a JSON object of `[[findings]]` fields; bad JSON, an `obligation` outside the
-  target, `resolved` without an `EV-*` `resolution_ref`, or `invalidated` without a live `approve` on the target scoped
-  to the finding `id` exits 3. A `blocking` finding `open` or so unbacked is VIOLATION `open_finding`; one open on the
-  base side stays open unless closed so backed, even if it, its review or obligation is deleted.
+- REVIEW-03 (Slice 3) `--finding` takes one JSON object per finding. Malformed data, an `obligation` outside the target,
+  an undeclared `check` or unsupported closure exits 3 without writing. Match by target and finding ID across seats.
+  Keep `<REQ>/<surface>` and its optional entry `check` fixed. For `resolved`, `resolution_ref` names
+  one stored EV credited under EVID-01 for the candidate tree (HEAD by default) and host. That EV alone must pass
+  EVID-02 for the specified entry or, if omitted, the whole obligation. Recheck against the head when judging.
+  `invalidated` needs a live `approve` binding the target revision and digest, scoped to the finding ID.
+  An open or unsupported blocking finding gives VIOLATION `open_finding`. One open at base persists until backed
+  even if its finding, review or obligation disappears. A known finding may then be invalidated.
 - ISSUE-01 (Slice 3) An `open` issue whose `current_binding` is a judged INV, Plan, requirement or WP is VIOLATION
   `open_issue`; a `deferred` one needs `reason` and `revisit_conditions` (else exit 3) and `status` lists it. From the
   base side, a changed `origin_ref` or `user_origin`, a deleted issue, `current_binding` moved without a live `rebind`
   on it naming that `from` and `to`, or `withdrawn` without a live `withdraw` is VIOLATION `issue_changed`.
+  Bind rebinds to the new version and withdrawals to the base version. Full status lists deferred IDs in `deferred`.
 - DIFF-01 (Slice 4) `diff` compares two saved `keelume-report` v1 files without Git or a root, showing changed verdicts,
   governance changes, findings and obligations; exit 0, or 3 if either does not decode.
 - HOOK-01 (Slice 4) `hook install` writes `pre-commit` and `pre-push` hooks marked `# keelume hook` running

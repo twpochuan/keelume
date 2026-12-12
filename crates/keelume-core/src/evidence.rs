@@ -1,7 +1,7 @@
 //! Evidence for check-list entries: which inputs count (EVID-01), which cases an entry names
 //! (EVID-03) and what each entry of an obligation is owed (EVID-02).
 
-use crate::root::Root;
+use crate::{digest::sha256_hex, root::Root};
 use keelume_model::records::{CaseResult, Counts, ExecutionEnv, Outcome, Project, Receipt};
 use keelume_model::report::{Gap, Obligation, Verdict};
 use std::cmp::Reverse;
@@ -206,7 +206,7 @@ fn judge_case(
         }
         Some((Reverse(Verdict::Conflict), "contradictory_evidence"))
     } else {
-        first.filter(|_| !ambiguous)
+        first
     };
     let ambiguity = ambiguous.then_some((Reverse(Verdict::Incomplete), "ambiguous_locator"));
     gap.into_iter().chain(ambiguity)
@@ -228,5 +228,65 @@ fn label(check: &str, case: &str) -> String {
     match case {
         "" => check.to_owned(),
         _ => format!("{check}:{case}"),
+    }
+}
+
+pub fn hex(text: &str, width: usize) -> bool {
+    text.len() == width
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Only policy-declared case components are public. Represent everything else by stable
+/// digests, keeping the separators used by suffix locators. An old receipt becomes readable
+/// when a previously opaque component is later declared.
+pub fn case_ids(head: &Root) -> impl Fn(&str, &mut [CaseResult], bool) {
+    let opaque = |part: &str| format!("#{}", sha256_hex(part.as_bytes()));
+    let mut public = BTreeMap::new();
+    let lists = head
+        .invariants
+        .iter()
+        .flat_map(|i| i.record.surface_checks.values());
+    let requirements = head
+        .requirements()
+        .flat_map(|r| r.positive_checks.values().chain(r.negative_checks.values()));
+    let named = lists
+        .chain(requirements)
+        .flatten()
+        .filter_map(|s| s.split_once(':'));
+    let required = head.project.record.checks.iter().flat_map(|(name, check)| {
+        check
+            .required_ids
+            .iter()
+            .flatten()
+            .map(|id| (name.as_str(), id.as_str()))
+    });
+    for (name, id) in named.chain(required) {
+        let table = public.entry(name).or_insert_with(BTreeMap::new);
+        for part in id.split("::") {
+            table.insert(opaque(part), part);
+        }
+    }
+    move |check, cases, stored| {
+        let table = public.get(check);
+        for case in cases {
+            let encode = |part: &str| {
+                if part.is_empty() {
+                    return String::new();
+                }
+                let known = stored && part.strip_prefix('#').is_some_and(|h| hex(h, 64));
+                let key = if known { part.to_owned() } else { opaque(part) };
+                table
+                    .and_then(|parts| parts.get(&key))
+                    .map_or(key, |id| id.to_string())
+            };
+            case.id = case
+                .id
+                .split("::")
+                .map(encode)
+                .collect::<Vec<_>>()
+                .join("::");
+        }
     }
 }

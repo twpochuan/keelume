@@ -22,19 +22,24 @@ fn p09_status_lists_digests_exception_states_and_pending_items() {
         let exception = r#"{"id":"EXC-001","invariant":"INV-001","state":"active"}"#;
         assert!(run.stdout.contains(exception), "{format}: {run:?}");
     }
-    // `--role` changes nothing while `check` is the only command it may permit.
-    for role in [
-        &[][..],
-        &["--role", "maker"],
-        &["--role", "verifier"],
-        &["--role", "owner"],
+    // The role limits permitted commands without changing the project's next step.
+    for (role, permitted) in [
+        (&[][..], json!(["check"])),
+        (&["--role", "maker"], json!(["check"])),
+        (&["--role", "verifier"], json!(["check", "review"])),
+        (&["--role", "owner"], json!(["check", "decide"])),
     ] {
         let run = status(
             &demo,
             &[&["--compact", "--format", "json"][..], role].concat(),
         );
         assert_eq!((run.code, run.stderr.as_str()), (0, ""));
-        assert_eq!(run.stdout, P09_COMPACT, "{role:?}");
+        let mut expected: serde_json::Value = serde_json::from_str(P09_COMPACT).unwrap();
+        expected["next_permitted"] = permitted;
+        assert_eq!(run.report(0), expected, "{role:?}");
+        if role.is_empty() {
+            assert_eq!(run.stdout, P09_COMPACT);
+        }
     }
     let lines = "policy_digest: 04a527710f2c52a42270900e841f16dac43b7543b4b613f7d35a9cdc697812e8\n\
                  pending_count: 0\nblockers: []\ntruncated: false\nnext_permitted: [\"check\"]\n\
@@ -75,6 +80,10 @@ fn p09_status_lists_digests_exception_states_and_pending_items() {
     assert_eq!(view["pending"], pending);
     let active = json!([{"id": "EXC-001", "invariant": "INV-001", "state": "active"}]);
     assert_eq!(view["exceptions"], active);
+    for role in ["maker", "owner", "verifier"] {
+        let compact = status(&demo, &["--compact", "--format", "json", "--role", role]).report(0);
+        assert_eq!(compact["next"], "decide");
+    }
     // A subject with two findings is pending twice but blocks once: a staged protected path
     // marked assume-unchanged.
     let demo = Demo::new("p09-twice", true, |_| {});

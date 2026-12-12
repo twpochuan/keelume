@@ -64,16 +64,16 @@ fn help_lists_the_implemented_commands() {
     assert_eq!((code, stderr.as_str()), (0, ""));
     assert!(stdout.starts_with("Keelume checks project commitments"));
     assert!(stdout.contains("\nUsage: keelume <COMMAND>\n"));
-    for command in ["init", "status", "check", "doctor"] {
+    for command in [
+        "init", "status", "check", "doctor", "impact", "review", "decide",
+    ] {
         assert!(stdout.contains(&format!("\n  {command} ")), "{command}");
     }
     // Only `check` takes `--run` and `--report-dir`.
     for flag in [" [--run] ", " [--report-dir DIR]\n"] {
         assert_eq!(stdout.matches(flag).count(), 1, "{flag}");
     }
-    let unshipped = [
-        "impact", "diff", "decide", "review", "spike", "hotfix", "release", "hook",
-    ];
+    let unshipped = ["diff", "spike", "hotfix", "release-check", "hook"];
     for command in unshipped {
         assert!(!stdout.contains(command), "{command}");
     }
@@ -127,7 +127,7 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["--version", "--help"],
         &["--governance-dir", "/private/canary"],
         &["DOCTOR"],
-        &["impact", "HEAD", "HEAD"],
+        &["impact", "HEAD"],
         &["init", "extra-canary"],
         &["init", "--in-repo", "--in-repo"],
         &["init", "--in-repo", "--governance-dir", "/private/canary"],

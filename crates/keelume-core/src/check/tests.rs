@@ -72,6 +72,10 @@ fn root(waivers: Vec<(Exception, Decision)>) -> Root {
     };
     Root {
         project: entry(project),
+        plans: vec![],
+        packages: vec![],
+        issues: vec![],
+        reviews: vec![],
         invariants: vec![entry(invariant)],
         decisions,
         receipts: Vec::new(),
@@ -132,7 +136,7 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
         waiver(6, "alpha", "other", "2027-01-01", "2027-12-31"),
         waiver(7, "beta", "beta", "2027-01-03", "2027-01-18"),
     ]);
-    let violations = super::preflight(None, &root, &[], &[], &[]);
+    let violations = super::preflight(None, &root, &[], &[], &[], &Default::default());
     let mut report = Report {
         as_of: "2027-01-15".to_owned(),
         ..Report::default()
@@ -143,6 +147,11 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
         &mut report,
         &mut Default::default(),
         violations,
+        &Default::default(),
+        &keelume_model::records::ExecutionEnv {
+            os: String::new(),
+            arch: String::new(),
+        },
     );
     assert!(report.verdict == Verdict::Conflict);
     let findings: Vec<(&str, &str)> = report

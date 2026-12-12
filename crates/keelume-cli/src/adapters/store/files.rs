@@ -36,6 +36,19 @@ fn child(dir: &Path, name: &str) -> Option<PathBuf> {
         .then(|| dir.join(name))
 }
 
+/// A writer must not replace another seat or create a record the reader cannot see.
+pub(crate) fn destination(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let mut dir = root.to_owned();
+    for name in relative.split('/') {
+        let path = dir.join(name);
+        if path.is_symlink() || (present(&path) && child(&dir, name).is_none()) {
+            return Err("invalid record destination".into());
+        }
+        dir = path;
+    }
+    Ok(dir)
+}
+
 /// The in-repo root, `.keelume/` at the work tree top, under exactly that name (GEN-04).
 pub(crate) fn in_repo(top: &Path) -> Option<PathBuf> {
     child(top, ".keelume").filter(|root| root.is_dir())
@@ -163,12 +176,30 @@ pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
 /// exactly, as in a commit.
 pub(crate) fn records(root: &Path, receipts: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut paths = Vec::from_iter(child(root, "keelume.toml").map(|_| "keelume.toml".to_owned()));
-    let dirs = ["invariants", "decisions"];
+    let dirs = [
+        "invariants",
+        "decisions",
+        "work",
+        "plans",
+        "issues",
+        "reviews",
+    ];
     for dir in dirs.into_iter().chain(receipts.then_some("evidence")) {
-        let entries = child(root, dir).and_then(|dir| fs::read_dir(dir).ok());
-        for entry in entries.into_iter().flatten().flatten() {
-            if let Some(name) = entry.file_name().to_str() {
-                paths.push(format!("{dir}/{name}"));
+        let Some(folder) = child(root, dir).filter(|p| p.is_dir()) else {
+            continue;
+        };
+        for entry in fs::read_dir(folder)
+            .map_err(|_| "cannot list records")?
+            .flatten()
+        {
+            let name = format!("{dir}/{}", entry.file_name().to_string_lossy());
+            if dir == "reviews" && entry.path().is_dir() {
+                let reviews = fs::read_dir(entry.path()).map_err(|_| "cannot list reviews")?;
+                for seat in reviews.flatten() {
+                    paths.push(format!("{name}/{}", seat.file_name().to_string_lossy()));
+                }
+            } else {
+                paths.push(name);
             }
         }
     }

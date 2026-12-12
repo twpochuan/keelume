@@ -1,7 +1,11 @@
 //! Git, run as a child process with an argument vector and never through a shell. Only parsed
 //! values leave this module: never Git's own messages.
 
+use crate::adapters::store::decode::MAX_BYTES;
+use keelume_core::{digest::sha256_hex, work::covers};
+use keelume_model::records::Package;
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
@@ -11,6 +15,8 @@ use std::{
 
 /// Files by relative path, with their bytes.
 pub(crate) type Files = Vec<(String, Vec<u8>)>;
+/// Product tree, changed paths and one scope digest per selected WP.
+pub(crate) type Snapshot = (String, Vec<String>, BTreeMap<String, String>);
 
 /// The setting under which `git add` takes every file of a sparse checkout's work tree.
 const UNSPARSE: &str = "core.sparseCheckout=false";
@@ -126,7 +132,10 @@ pub(crate) fn files(
             objects.push((path, object));
         }
     }
-    let files = blobs(dir, objects).map_err(|_| "a Git command failed")?;
+    let files = blobs(dir, objects).map_err(|error| match error.kind() {
+        io::ErrorKind::Other if error.get_ref().is_some() => error.to_string(),
+        _ => "a Git command failed".to_owned(),
+    })?;
     Ok((!listing.is_empty()).then_some(files))
 }
 
@@ -149,18 +158,23 @@ fn blobs(dir: &Path, objects: Vec<(&str, &str)>) -> io::Result<Files> {
             .trim_end()
             .parse()
             .map_err(|_| io::ErrorKind::InvalidData)?;
+        if size > MAX_BYTES {
+            return Err(io::Error::other(format!("{path}: the file is over 4 MiB")));
+        }
         let mut bytes = vec![0; size + 1];
         output.read_exact(&mut bytes)?;
         bytes.pop(); // Git appends a newline even for a blob with no final newline.
         Ok((path.to_owned(), bytes))
     };
-    let files = objects.into_iter().map(read).collect();
+    let files: io::Result<Files> = objects.into_iter().map(read).collect();
     drop(output);
-    // wait closes stdin and reaps Git, including when a blob could not be read.
-    if !child.wait()?.success() {
+    // Rejecting a large blob can stop Git mid-write. Reap it and keep the named record error.
+    let status = child.wait();
+    let files = files?;
+    if !status?.success() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    files
+    Ok(files)
 }
 
 /// Only link names matter. No output may traverse one, regardless of its target.
@@ -181,7 +195,8 @@ impl Worktree {
         commit: Option<&str>,
         ignore: &[String],
         base: Option<&str>,
-    ) -> Result<(String, Vec<String>), String> {
+        packages: &[&Package],
+    ) -> Result<Snapshot, String> {
         let index = &self.index;
         let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
         let temporary = index.with_file_name(format!("keelume-{}.objects", process::id()));
@@ -195,17 +210,39 @@ impl Worktree {
         ];
         fs::create_dir_all(&temporary)
             .map_err(|_| "a temporary Git directory cannot be created")?;
-        let tree = write_tree(&self.top, commit, ignore, index, &copy, &env).and_then(|tree| {
-            let paths = match base {
-                Some(base) => changed(&self.top, base, &tree, &env)?,
-                None => Vec::new(),
-            };
-            Ok((tree, paths))
-        });
+        let tree =
+            write_tree(&self.top, commit, ignore, index, &copy, &env, packages).and_then(|tree| {
+                let paths = match base {
+                    Some(base) => changed(&self.top, base, &tree, &env)?,
+                    None => Vec::new(),
+                };
+                let mut scopes = BTreeMap::new();
+                if !packages.is_empty() {
+                    let listing = git(&self.top, &["ls-tree", "-rz", &tree], &env)?;
+                    for wp in packages {
+                        scopes.insert(wp.id.clone(), scope(&listing, wp));
+                    }
+                }
+                Ok((tree, paths, scopes))
+            });
         let _ = fs::remove_file(&copy);
         let _ = fs::remove_dir_all(&temporary);
         tree
     }
+}
+
+/// Hash the original recursive Git records in order, once per entry even for nested prefixes.
+fn scope(listing: &[u8], wp: &Package) -> String {
+    let mut entries = Vec::new();
+    for entry in listing.split(|&b| b == 0) {
+        if let Some(tab) = entry.iter().position(|&b| b == b'\t')
+            && covers(wp, &String::from_utf8_lossy(&entry[tab + 1..]))
+        {
+            entries.extend_from_slice(entry);
+            entries.push(0);
+        }
+    }
+    sha256_hex(&entries)
 }
 
 fn write_tree(
@@ -215,6 +252,7 @@ fn write_tree(
     index: &Path,
     copy: &Path,
     env: &Env,
+    packages: &[&Package],
 ) -> Result<String, String> {
     match commit {
         Some(commit) => drop(git(top, &["read-tree", commit], env)?),
@@ -253,6 +291,9 @@ fn write_tree(
             if !added.is_ok_and(|status| matches!(status.code(), Some(0 | 1))) {
                 return Err("a Git command failed".to_owned());
             }
+            if !ignore.is_empty() && !packages.is_empty() {
+                add_selected(top, env, packages)?;
+            }
         }
     };
     // Only the private index is changed. --sparse also removes skip-worktree entries.
@@ -268,6 +309,24 @@ fn write_tree(
     ];
     git(top, &remove, env)?;
     line(git(top, &["write-tree"], env)?)
+}
+
+/// Only files missed by the private index and visible to Git can override a local ignore.
+fn add_selected(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
+    let args = ["ls-files", "--others", "--exclude-standard", "-z"];
+    let names = git(top, &[&args[..], &PRODUCT].concat(), env)?;
+    let names = String::from_utf8(names).map_err(|_| "Git printed a path that is not UTF-8")?;
+    let add = ["-c", UNSPARSE, "--literal-pathspecs", "add", "--"];
+    let mut args = Vec::from(add);
+    args.extend(
+        names
+            .split_terminator('\0')
+            .filter(|p| packages.iter().any(|wp| covers(wp, p))),
+    );
+    if args.len() > add.len() {
+        git(top, &args, env)?;
+    }
+    Ok(())
 }
 
 /// The product paths that differ between the `base` commit and the head `tree`, both sides of
