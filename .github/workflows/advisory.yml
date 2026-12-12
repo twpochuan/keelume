@@ -11,6 +11,10 @@ jobs:
   compare:
     name: Advisory handoff
     if: github.event.action != 'edited' || github.event.changes.base != null
+    # Keep this on the job so a title or body edit leaves the current comparison running.
+    concurrency:
+      group: keelume-advisory-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     continue-on-error: true

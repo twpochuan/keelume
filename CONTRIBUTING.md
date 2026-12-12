@@ -15,16 +15,17 @@ unset KEELUME_DIR
 cargo build --locked
 k=target/debug/keelume
 "$k" status --compact
-"$k" status
 ```
 
-Compact status exits zero even with pending items. Read full status for deferred issues and truncated lists.
-A fresh checkout usually lacks local evidence. Read the active Plan and any relevant WP, decisions and reviews
-before changing a requirement. PLAN-001 retains the PR 6 regressions and the base and receipt checks.
-WP-001 records the adoption work. A completed WP owns its requirements without constraining later edits.
+Compact status exits zero even with pending items. Use full `status` for deferred issues or a truncated list.
+A fresh checkout usually lacks local evidence.
 
-For substantive changes, reuse or update a Plan and give each requirement an owner in a scoped WP.
-Keep the paired checks in the Plan. A small edit within existing commitments needs no new records.
+- For small edits within existing commitments, including routine CI maintenance, skip new records.
+- For a bug fix, use the existing requirement and add a regression test where needed.
+- For substantive changes, read the relevant decisions and reviews, update or create a Plan and assign
+  each requirement to a scoped WP. Keep the paired checks in the Plan. PLAN-001 retains the PR 6
+  regressions and base and receipt checks. The completed WP-001 records adoption without limiting later edits.
+
 Use `decide` to record actual authority and reasons. New Plans and WPs need unscoped approval for the
 version that reaches the PR head. Use `review` after an independent reader checks the assertions and
 the committed candidate. Identify AI reviewers as such in the notes. Never represent an agent as the owner.
@@ -32,29 +33,30 @@ These records are unsigned. Review changes to the policy and its commands before
 
 ### Comparing a pull request
 
-Fetch the target branch and pin its commit. For an existing PR use its actual base and head SHAs.
-Check uncommitted work with `"$k" check --base "$base"`. After committing, run the following at the
-clean PR head with cargo-nextest 0.9.152 and CrateLens v0.1.2 on PATH.
+Pin the target commit. For an existing PR use its actual base SHA. Plain `check` compares against HEAD
+and can miss a requirement removed in a commit. Use the work tree to include the latest local attempt.
 
 ```sh
 git fetch origin main
 base=$(git rev-parse origin/main)
-head=$(git rev-parse HEAD)
-"$k" impact "$base" "$head"
-"$k" check --base "$base" --head "$head" --run
 "$k" check --base "$base"
 ```
 
-Inspect `impact` when requirements or checks change. A missing governance side makes impact unknown
-(exit 2), including the first adoption PR. Still run the comparison. Plain `check` compares HEAD with
-the working tree and can miss a requirement removed in a commit. The last command above keeps the trusted
-base and reads local receipts. A committed `--head` reads committed evidence unless supplied more proof.
-Only active Plans and WPs are selected by default. To review a completed scope, add both `--plan PLAN-001`
-and `--wp WP-001` to the appropriate comparison.
+Keep the [native checks](#checks). Read the verdict, findings, notices and gaps. If the only issue is
+`no_evidence` because checks have not run for this tree, leave the local result as INCOMPLETE and let
+the PR advisory collect evidence. Exit 2 can also mean CONFLICT. Investigate failures and timeouts.
 
-The separate **Keelume advisory** workflow repeats the comparison with the event SHAs on PR code and
-base changes. Read the exit codes, verdict, counts and notices in its summary and JSON reports.
-Workflow completion alone says nothing about the verdict. Required CI still tests the merge candidate.
+When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
+A missing governance side makes impact unknown (exit 2). By default, `check` selects only active Plans
+and WPs. To include the completed adoption work, add `--plan PLAN-001 --wp WP-001`.
+
+For diagnosis or a new closure receipt, use `"$k" check --base "$base" --run` with cargo-nextest 0.9.152
+and CrateLens v0.1.2 on PATH. Start from a clean candidate for receipts. A later `check --base "$base"`
+reads them locally. A committed `--head` reads committed evidence unless supplied more proof.
+
+The **Keelume advisory** workflow runs impact and fresh checks on the exact PR base and head on code or base
+changes. Read the SHAs, exit codes, verdict, counts and notices in its summary and JSON reports. Workflow
+success alone says nothing about the verdict. Required CI still tests the merge candidate.
 
 ### What travels with a handoff
 
@@ -62,12 +64,13 @@ Commit the policy, commitments, decisions, independent reviews and unresolved or
 change. Keep local settings, locks and routine receipts (including failures) out of Git. Put reports under `target/`.
 If a blocking resolution needs an EV, inspect it for privacy and stage just its referenced file with
 `git add -f -- .keelume/evidence/EV-<id>.json` using the actual ID. Never edit a committed receipt.
-Only the worktree remembers its latest attempt. Even a matching committed receipt can predate a failed
-local attempt, so rerun on the receiving host. A new closure needs matching tree, check and host evidence.
+A new closure needs matching tree, check and host evidence. Only the worktree remembers its latest attempt.
+Repeat the check on the receiving host when fresh local proof is needed. A committed pass can predate a failure.
 
-Leave the base, candidate, commands, results, outstanding IDs and next decision in the PR so a fresh agent
-can resume from the clone. Note concrete catches, extra work and friction worth removing when observed.
-Use those observations to inform the owner's Slice 4 decision. Skip empty reporting for small edits.
+For routine edits, summarize the change, verification and any remaining risk. Link the CI and advisory
+results instead of copying logs. At the 90% budget warning, link the CI step with per-file counts.
+For substantive handoffs, include the base, head, relevant records, outstanding IDs and next decision.
+Note concrete catches or avoidable work when observed to inform the owner's Slice 4 decision.
 
 ## Checks
 
