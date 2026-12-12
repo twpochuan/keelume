@@ -61,12 +61,15 @@ GIT = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
        "GIT_AUTHOR_NAME": "Keelume Heldout", "GIT_AUTHOR_EMAIL": "heldout@example.com",
        "GIT_COMMITTER_NAME": "Keelume Heldout", "GIT_COMMITTER_EMAIL": "heldout@example.com",
        "GIT_AUTHOR_DATE": STAMP, "GIT_COMMITTER_DATE": STAMP}
-# Per call: the run whose output each check is given, the exit code, the verdict and
-# `counts.failed`. The nextest and CrateLens outputs are the same in every call.
+# Per call: the run whose output each check is given, the exit code, the verdict and `counts`
+# as (passed, failed, skipped), which the pinned projects and producers fix. The nextest and
+# CrateLens outputs are the same in every call.
 RUST = {"nextest": "nextest", "cratelens": "cratelens"}
-CALLS = {"H-1": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h1"}, 0, "PASS", 0),
-         "H-2": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h2"}, 1, "VIOLATION", 1),
-         "H-3": (RUST | {"pytest": "pytest-h3", "gotest": "gotest-h3"}, 2, "INCOMPLETE", 0)}
+CALLS = {"H-1": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h1"}, 0, "PASS", (122, 0, 39)),
+         "H-2": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h2"}, 1, "VIOLATION",
+                 (121, 1, 39)),
+         "H-3": (RUST | {"pytest": "pytest-h3", "gotest": "gotest-h3"}, 2, "INCOMPLETE",
+                 (89, 0, 71))}
 # An obligation reads `direct` and lists the input of each check it names, also when every
 # entry of it has a gap (EVID-01).
 METHOD = "direct"
@@ -231,13 +234,14 @@ def surfaces(work):
 
 
 def view(report):
-    """The report fields the gate compares (GEN-05), kept in this one place:
-    `counts.failed`, then each obligation's ID, verdict, `evidence_method`, `evidence` as a list
-    of `raw_sha256` strings, and its gaps as (code, id) pairs in any order."""
+    """The report fields the gate compares (GEN-05), kept in this one place: `counts` as
+    (passed, failed, skipped), then each obligation's ID, verdict, `evidence_method`, `evidence`
+    as a list of `raw_sha256` strings, and its gaps as (code, id) pairs in any order."""
     obligations = sorted((item["id"], item["verdict"], item["evidence_method"], item["evidence"],
                           sorted((gap["code"], gap["id"]) for gap in item["missing"]))
                          for item in report["obligations"])
-    return report["counts"]["failed"], obligations
+    counts = tuple(report["counts"][key] for key in ("passed", "failed", "skipped"))
+    return counts, obligations
 
 
 def expected(call, entries, digests):
@@ -294,8 +298,10 @@ def judge(top, keelume):
     places = [str(top), str(Path.home()), str(REPOSITORY), str(keelume.parent),
               *filter(None, map(os.environ.get, ("RUNNER_TEMP", "GITHUB_WORKSPACE")))]
     expect(git(work, "rev-parse", "HEAD") == record["composed"]["heldout"], "HEAD is not heldout")
+    expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
+           "the work tree is not clean before the first call")
     reports = {}
-    for call, (given, code, verdict, failed) in CALLS.items():
+    for call, (given, code, verdict, counts) in CALLS.items():
         if call == "H-2":
             inject(work)
         if call == "H-3":
@@ -316,7 +322,7 @@ def judge(top, keelume):
                   report["verdict"], report["findings"], report["notices"])
         expect(header == (1, "advisory-in-repo", [], verdict, [], []), f"{call}: shows {header}")
         digests = {check: runs[name]["sha256"] for check, name in given.items()}
-        shown, wanted = view(report), (failed, expected(call, surfaces(work), digests))
+        shown, wanted = view(report), (counts, expected(call, surfaces(work), digests))
         expect(shown == wanted, f"{call}: shows\n{shown}\nnot\n{wanted}")
         expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
                f"{call}: a file changed in the work tree")

@@ -105,12 +105,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s; only stdout is kept, to 4 MiB. A run is
   INCOMPLETE, crediting nothing, on `not_run` (no start or decodable output), `timeout`, `signal`, `output_truncated`,
   `unreaped` (pipes open 5 s past exit), `command_failed` (nonzero exit, no failure), `tree_changed` (unignored `output`
-  too), or `policy_changed`. Others on a clean `HEAD` (its tree, no entry hidden) write a `keelume-receipt` v1 with the
-  host's `execution_env`. `--report-dir DIR` also writes `DIR/keelume-report.json` and `.md`.
+  too), or `policy_changed`. Others on a clean `HEAD` (its tree, no entry hidden) write a `keelume-receipt` v1 (4 MiB at
+  most) with the host's `execution_env`. `--report-dir DIR` also writes `DIR/keelume-report.json` and `.md`.
 - EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side receipts count too.
   Exit 3: an undeclared check or one named `receipt`, an unreadable or malformed input. Receipts credit on equal
-  `tree_sha`, `check_id`, `check_digest` (of `[checks.<name>]`) and `execution_env`; equal-`raw_sha256` inputs count
-  once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
+  `tree_sha`, `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; inputs equal in `raw_sha256` and results
+  count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
 - EVID-02 (Slice 2) Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases

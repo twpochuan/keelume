@@ -42,7 +42,7 @@ Commands:
                  [--format text|json|markdown] [--governance-dir DIR]
   check          Judge a change against the active commitments of the root
                  [--base REF] [--head REF|WORKTREE] [--run] [--allow-unconfigured]
-                 [--as-of DATE] [--evidence CHECK=PATH]... [--report-dir DIR]
+                 [--as-of DATE] [--evidence CHECK=PATH|receipt=PATH]... [--report-dir DIR]
                  [--format text|json|markdown] [--governance-dir DIR]
   doctor         Report the Keelume version, the native target and the Git version
 
@@ -154,9 +154,11 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
         written.push((dir.join("keelume-report.md"), markdown));
     }
     if let Some((root, receipts)) = &due {
-        // A receipt that exists stays as it is (STORE-04).
+        // A receipt that exists stays as it is (STORE-04), and one that no reader would take,
+        // over 4 MiB with its line break, is not written (RUN-02).
         let file = |r: &Receipt| Some((files::receipt(root, &r.id)?, report::json(r)));
-        written.extend(receipts.iter().filter_map(file));
+        let readable = |(_, text): &(PathBuf, String)| text.len() < decode::MAX_BYTES;
+        written.extend(receipts.iter().filter_map(file).filter(readable));
     }
     files::write(&written)?;
     drop(lock);

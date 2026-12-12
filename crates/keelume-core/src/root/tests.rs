@@ -22,6 +22,7 @@ fn links_resolve_one_component_at_a_time_from_the_link_directory() {
         ("CASE", "src"),
         ("case", ".git"),
         ("caf\u{e9}", "src"),
+        ("slash", "src/"),
     ]
     .map(|(path, target)| (path.to_owned(), target.to_owned()))
     .into();
@@ -35,6 +36,7 @@ fn links_resolve_one_component_at_a_time_from_the_link_directory() {
         // `..` leaves the directory a link leads to, not the link's own.
         ("back", Some("x")),
         ("caf\u{e9}/x", Some("src/x")),
+        ("slash/x", Some("src/x")),
         // A link in another letter case or normalization, which only some hosts meet,
         // whether or not the tree also holds one in this spelling.
         ("OUT/x", None),

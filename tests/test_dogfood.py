@@ -188,9 +188,12 @@ def run_checks(executable):
     for report in reports:
         obligations = {item["id"]: (item["verdict"], item["evidence_method"], item["missing"])
                        for item in report["obligations"]}
+        # No case of either check may fail, named by an invariant or not.
         expect(report["verdict"] == "PASS" and report["findings"] == []
+               and report["counts"]["failed"] == 0
                and obligations == {item: ("PASS", "direct", []) for item in PENDING},
-               f"check judges {report['verdict']}, {report['findings']} and {obligations}")
+               f"check judges {report['verdict']}, {report['findings']}, {report['counts']} "
+               f"and {obligations}")
     expect(len(receipts) == 2 and all(name.startswith("EV-") and name.endswith(".json")
                                       for name in receipts), f"the runs left {receipts}")
     expect(compact["pending_count"] == 0, f"status --compact prints {compact}")

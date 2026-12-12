@@ -153,16 +153,18 @@ fn write_tree(
             copied.map_err(|_| "the Git index cannot be copied")?;
             // Every tracked file's edits and deletions, then the untracked files outside the
             // `ignore` paths, which thus never hide a tracked or staged file. Neither call
-            // reads a file of the root, whose entries leave the tree below with the local
-            // file's. A sparse checkout would refuse an untracked file outside its cone, which
-            // the head holds; skip-worktree entries stay as they are either way.
+            // reads a file of a root that Git does not ignore, and the root's entries leave the
+            // tree below with the local file's. A sparse checkout would refuse an untracked
+            // file outside its cone, which the head holds; skip-worktree entries stay as they
+            // are either way.
             let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
             git(top, &update, env)?;
-            // `git add` fails when told to leave out an untracked path that Git ignores, which
-            // it leaves out by itself, so only the other paths are named.
+            // `git add` fails when told to leave out a path that Git's own patterns ignore,
+            // whatever the index holds of it. Git adds no untracked file there by itself, so
+            // only the other paths are named.
             let mut excluded = Vec::new();
             for path in ignore.iter().map(String::as_str).chain([".keelume"]) {
-                if git(top, &["check-ignore", "-q", "--", path], env).is_err() {
+                if git(top, &["check-ignore", "-q", "--no-index", "--", path], env).is_err() {
                     excluded.push(format!(":(exclude,literal){path}"));
                 }
             }

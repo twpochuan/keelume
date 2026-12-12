@@ -38,9 +38,10 @@ pub(crate) fn run(
     output: Option<&Path>,
     timeout: u64,
 ) -> Result<Ran, &'static str> {
-    // A file left by an earlier run must not pass for this one's evidence.
+    // A file left by an earlier run must not pass for this one's evidence. None is left where
+    // the path is free or, as Unix alone tells apart, runs through a file.
     if let Some(Err(error)) = output.map(fs::remove_file)
-        && error.kind() != ErrorKind::NotFound
+        && !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
     {
         return Err("not_run");
     }

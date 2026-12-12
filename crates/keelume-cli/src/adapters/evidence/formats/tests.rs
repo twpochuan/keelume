@@ -348,3 +348,17 @@ fn a_go_package_that_fails_without_a_failed_test_is_not_hidden_by_a_longer_packa
     let cases = expected(&[("ex/ab::TestX", "fail"), ("ex/a", "error")]);
     assert_eq!(read(Format::GoTest, go), cases);
 }
+
+#[test]
+fn a_cached_go_package_does_not_skip_the_tests_of_a_longer_package_name() {
+    let go = r#"{"Action":"run","Package":"ex/a","Test":"TestX"}
+{"Action":"pass","Package":"ex/a","Test":"TestX","Elapsed":0}
+{"Action":"output","Package":"ex/a","Output":"ok  \tex/a\t(cached)\n"}
+{"Action":"pass","Package":"ex/a","Elapsed":0}
+{"Action":"run","Package":"ex/ab","Test":"TestY"}
+{"Action":"pass","Package":"ex/ab","Test":"TestY","Elapsed":0}
+{"Action":"pass","Package":"ex/ab","Elapsed":0}
+"#;
+    let cases = expected(&[("ex/a::TestX", "skip"), ("ex/ab::TestY", "pass")]);
+    assert_eq!(read(Format::GoTest, go), cases);
+}

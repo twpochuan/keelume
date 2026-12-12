@@ -315,6 +315,10 @@ fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
     for list in ["governance_changes", "obligations", "findings", "notices"] {
         assert_eq!(observed[list], json!([]), "{list}");
     }
+    // A file named `.keelume` is no root either.
+    write(&demo.dir.join(".keelume"), "x\n");
+    assert_eq!(demo.check(&["--allow-unconfigured"]).report(0), observed);
+    fs::remove_file(demo.dir.join(".keelume")).unwrap();
 
     let init = demo.keelume(&["init", "--in-repo"]);
     assert_eq!((init.code, init.stderr.as_str()), (0, ""));
@@ -768,7 +772,8 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
         }
     }
 
-    // A decision file not named `DEC-NNNN` and a file over 4 MiB.
+    // A decision file not named `DEC-NNNN`, an INV file named `INV-001.old` and a file over
+    // 4 MiB.
     let renamed = |files: &mut BTreeMap<&str, String>| {
         let text = files.remove(DEC).unwrap().replace("DEC-0001", "DEC-1");
         files.insert(".keelume/decisions/DEC-1.toml", text);
@@ -776,6 +781,11 @@ fn p08_faulty_records_are_configuration_errors_naming_the_file() {
         *inv = inv.replace("DEC-0001", "DEC-1");
     };
     fault("p08-renamed", renamed, "decisions/DEC-1.toml");
+    let dotted = |files: &mut BTreeMap<&str, String>| {
+        let text = files.remove(INV).unwrap();
+        files.insert(".keelume/invariants/INV-001.old.toml", text);
+    };
+    fault("p08-dotted", dotted, "invariants/INV-001.old.toml");
     let padding = format!("# {}\n", "x".repeat(4 * 1024 * 1024));
     let large = |files: &mut BTreeMap<&str, String>| {
         files.get_mut(DEC).unwrap().push_str(&padding);
@@ -1322,6 +1332,19 @@ fn a_root_and_an_ignore_path_that_git_ignores_too_are_judged_as_any_other() {
     write(&demo.dir.join(".keelume-local.toml"), local);
     write(&demo.dir.join("tmp/x"), "scratch\n");
     assert_eq!(demo.check(&AS_OF).report(2), plain);
+    // Nor does it matter that the index holds files there: the committed root under a pattern
+    // of the repository's exclude file, and a file added under `out/`, which `ignore` names
+    // and never hides.
+    write(&demo.dir.join(".git/info/exclude"), ".keelume/\n");
+    assert_eq!(demo.check(&AS_OF).report(2), plain);
+    demo.scratch.git(&demo.dir, &["add", "-f", "out/pass.xml"]);
+    let staged = demo.check(&AS_OF).report(2);
+    assert_ne!(staged["tree_sha"], plain["tree_sha"]);
+    write(
+        &demo.dir.join(".keelume-local.toml"),
+        "ignore = [\"tmp\"]\n",
+    );
+    assert_eq!(demo.check(&AS_OF).report(2), staged);
 
     // A root on disk that no commit holds, since `.gitignore` hides it: every record is new,
     // the tree is the commit's, and a run leaves its receipt in that root.
@@ -1818,9 +1841,9 @@ fn p13_native_output_is_cited_by_its_digest_and_counts_once() {
         assert_eq!(obligation["evidence_method"], "direct");
         assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
     }
-    // The same file twice, and another file of equal bytes, are one input.
-    write(&demo.dir.join("out/copy.xml"), &junit(""));
-    let copy = ["--evidence", "unit=out/copy.xml"];
+    // The same file twice, and another file of equal bytes whose path holds `=`, are one input.
+    write(&demo.dir.join("out/a=copy.xml"), &junit(""));
+    let copy = ["--evidence", "unit=out/a=copy.xml"];
     let again = demo.check(&[WITH_PASS, WITH_PASS, copy].concat()).report(0);
     assert_eq!(again, report);
     for format in ["text", "markdown"] {
@@ -1912,11 +1935,13 @@ fn p13_a_receipt_is_reused_from_another_commit_and_direct_from_the_head_commit()
 
 #[test]
 fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_differ() {
-    // Two checks given one file each keep it as their own input.
+    // Two checks given one file each keep it as their own input, which a surface naming both
+    // cites once.
     let demo = Demo::new("p13-equal-bytes", false, |files| {
         let other = "\n[checks.other]\ncommand = [\"python3\", \"emit.py\"]\nformat = \"junit\"\n";
         files.get_mut(PROJECT).unwrap().push_str(other);
-        edit(INV, "[\"unit:demo::deny\"]", "[\"other:demo::deny\"]")(files);
+        let both = "[\"other:demo::deny\", \"unit:demo::deny\"]";
+        edit(INV, "[\"unit:demo::deny\"]", both)(files);
     });
     let check = |specs: &[&str], code| {
         let args: Vec<&str> = specs.iter().flat_map(|spec| ["--evidence", spec]).collect();
@@ -1924,6 +1949,7 @@ fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_dif
     };
     let report = check(&["unit=out/pass.xml", "other=out/pass.xml"], 0);
     assert_eq!(report["counts"]["passed"], 4);
+    assert_eq!(report["obligations"][1]["evidence"], json!([PASS_SHA256]));
     let worker = owed("INCOMPLETE", &["no_evidence other:demo::deny"]);
     let report = check(&["unit=out/pass.xml"], 2);
     assert_eq!(gaps(&report), [owed("PASS", &[]), worker.clone()]);
@@ -3241,21 +3267,46 @@ fn a_root_that_cannot_take_a_receipt_is_a_configuration_error_writing_nothing() 
     assert_eq!(receipts(&root).len(), 1);
 }
 
-/// An `emit.py` body that prints a JUnit report of `demo::ok`, `demo::deny` and 1,000 more
-/// passed cases, whose receipt holds about 64 KiB.
-#[cfg(unix)]
-const MANY: &str = "many = \"\".join(f'<testcase name=\"c{i}\" classname=\"demo\"/>' \
-    for i in range(1000))\n\
-    sys.stdout.write('<testsuites><testsuite name=\"demo\"><testcase name=\"ok\" \
-    classname=\"demo\"/><testcase name=\"deny\" classname=\"demo\"/>' + many + \
-    '</testsuite></testsuites>')\n";
+/// An `emit.py` body that prints a JUnit report of `demo::ok`, `demo::deny` and `count` more
+/// passed cases, each of which adds about 60 bytes to the receipt.
+fn many(count: usize) -> String {
+    format!(
+        "many = \"\".join(f'<testcase name=\"c{{i}}\" classname=\"demo\"/>' \
+         for i in range({count}))\n\
+         sys.stdout.write('<testsuites><testsuite name=\"demo\"><testcase name=\"ok\" \
+         classname=\"demo\"/><testcase name=\"deny\" classname=\"demo\"/>' + many + \
+         '</testsuite></testsuites>')\n"
+    )
+}
+
+/// RUN-02: a receipt over 4 MiB, which no reader would take, is not written, so the root stays
+/// readable.
+#[test]
+fn a_receipt_over_4_mib_is_not_written() {
+    let demo = Demo::new("receipt-large", false, |files| {
+        edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
+        files.insert("emit.py", emit(&many(75_000)));
+    });
+    let report = with_run(&demo, &[]).report(0);
+    assert_eq!(report["counts"]["passed"], 75_002);
+    assert_eq!(receipts(&demo.dir.join(".keelume")), [""; 0]);
+    assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
+    // One of 60,000 more cases, about 3.5 MiB, is written and read back.
+    write(&demo.dir.join("emit.py"), &emit(&many(60_000)));
+    demo.scratch
+        .git(&demo.dir, &["commit", "-q", "-a", "-m", "fewer cases"]);
+    with_run(&demo, &[]).report(0);
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+    assert_eq!(demo.check(&AS_OF).report(0)["counts"]["passed"], 60_002);
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
+}
 
 #[cfg(unix)]
 #[test]
 fn a_run_killed_while_it_writes_a_receipt_leaves_no_receipt() {
     let demo = Demo::new("receipt-killed", false, |files| {
         edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
-        files.insert("emit.py", emit(MANY));
+        files.insert("emit.py", emit(&many(1000)));
     });
     let root = demo.dir.join(".keelume");
     // The host stops Keelume once it writes past 16 blocks of 512 or 1,024 bytes, which only the
@@ -3506,10 +3557,10 @@ fn incomplete(demo: &Demo, code: &str) {
     assert_eq!(receipts(&root), before, "{code}");
 }
 
-/// An `emit.py` body that leaves a descendant holding its stdout for 10 s, in the temp
-/// directory so that the scratch directory can go.
+/// An `emit.py` body that leaves a descendant holding its stdout for 8 s, 3 s past RUN-02's
+/// bound, in the temp directory so that the scratch directory can go.
 const LINGER: &str = "import subprocess\n\
-    linger = \"import os, tempfile, time; os.chdir(tempfile.gettempdir()); time.sleep(10)\"\n\
+    linger = \"import os, tempfile, time; os.chdir(tempfile.gettempdir()); time.sleep(8)\"\n\
     subprocess.Popen([sys.executable, \"-c\", linger], stdout=sys.stdout)\n";
 
 /// An `emit.py` body that prints 5 MiB.
@@ -3998,6 +4049,22 @@ fn an_output_that_is_no_regular_file_is_no_evidence_and_is_never_opened() {
     incomplete(&demo, "not_run");
     let elapsed = start.elapsed();
     assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+}
+
+/// RUN-01: where a regular file stands for the directory of an `output`, there is no output
+/// to delete, so the command runs on every host; here it makes that directory.
+#[test]
+fn an_output_under_a_regular_file_is_absent_and_the_command_runs() {
+    let body = "import os\nos.remove(\"out/dir\")\nos.mkdir(\"out/dir\")\n\
+        shutil.copy(\"out/pass.xml\", \"out/dir/unit.xml\")\n";
+    let demo = Demo::new("output-under-file", false, |files| {
+        edit(PROJECT, "out/unit.xml", "out/dir/unit.xml")(files);
+        files.insert("emit.py", emit(body));
+    });
+    write(&demo.dir.join("out/dir"), "a file\n");
+    let report = with_run(&demo, &[]).report(0);
+    assert_eq!(report["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
 }
 
 #[test]

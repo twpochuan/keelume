@@ -173,7 +173,9 @@ jobs:
           path: |
             ${{ runner.temp }}/heldout/work/target/heldout/
             ${{ runner.temp }}/heldout/work/target/nextest/heldout/junit.xml
+            target/nextest/ci/junit.xml
           if-no-files-found: ignore
+          overwrite: true
 
   distribution:
     name: Assemble SHA256SUMS
