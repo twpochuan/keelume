@@ -48,10 +48,10 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
         assert_eq!((run.code, run.stderr.as_str()), (0, ""));
         assert!(
             run.stdout
-                .starts_with("schema_version: 1\ntrust_tier: advisory-in-repo\n")
+                .contains("schema_version: 1\ntrust_tier: advisory-in-repo\n")
         );
         assert!(run.stdout.contains("\ncounts: null\n"));
-        assert!(run.stdout.contains("\nverdict: PASS\n"));
+        assert_eq!(run.stdout.matches("verdict: PASS\n").count(), 1);
     }
 
     // N: without the exception each check-list entry lacks evidence, on any date. The default

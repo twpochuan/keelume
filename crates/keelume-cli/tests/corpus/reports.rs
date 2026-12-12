@@ -1,6 +1,10 @@
-//! P11: writing reports, acquiring the root lock and handling publication errors.
+//! P11 and P24-P25: report publication, comparison endpoints and visible violations.
 
-use super::fixture::{AS_OF, CHECK, Demo, status, write};
+use super::fixture::{
+    AS_OF, CHECK, Demo, INV, SECRET_CANARY, USER_CANARY, demo_files, edit, init_text, put, status,
+    write,
+};
+use super::planned::{commit, decide};
 use super::{PASS_SHA256, UNCLEAN, UNWRITTEN, WITH_PASS, receipts, reported, taken, with_run};
 use serde_json::json;
 use std::{fs, process::Stdio, sync::mpsc, thread, time::Duration, time::Instant};
@@ -202,4 +206,142 @@ fn checks_at_once_leave_whole_report_files() {
         );
         assert_eq!(fs::read_dir(demo.dir.join("out/r")).unwrap().count(), 2);
     }
+}
+
+#[test]
+fn p24_comparison_identifies_resolved_endpoints() {
+    let demo = Demo::new("p24", false, |_| {});
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let head = git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let base = git(&["rev-parse", "B"]).trim().to_owned();
+    let local = demo.keelume(&["check"]);
+    assert_eq!(local.code, 2);
+    let expected = format!("comparison: HEAD ({head}) -> WORKTREE\n");
+    assert!(local.stdout.starts_with(&expected));
+
+    git(&["tag", SECRET_CANARY, "B"]);
+    git(&["tag", USER_CANARY, "HEAD"]);
+    let refs = ["check", "--base", SECRET_CANARY, "--head", USER_CANARY];
+    let save = ["--format", "markdown", "--report-dir", "out/r"];
+    let pinned = demo.keelume(&[&refs[..], &AS_OF, &save].concat());
+    assert_eq!(pinned.code, 2);
+    let expected = format!("- comparison: {base} -> {head}\n");
+    assert!(pinned.stdout.starts_with(&expected));
+    let dir = demo.dir.join("out/r");
+    assert_eq!(reported(&dir, "keelume-report.md"), pinned.stdout);
+    assert_eq!(
+        reported(&dir, "keelume-report.json"),
+        demo.check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
+            .stdout
+    );
+}
+
+#[test]
+fn p24_external_policy_has_its_own_baseline() {
+    let demo = Demo::new("p24-external", false, |_| {});
+    let root = demo.scratch.repo("governance");
+    write(&root.join("keelume.toml"), &init_text());
+    let args = ["check", "--base", "B", "--head", "HEAD"];
+    let check = || {
+        let run = demo
+            .scratch
+            .keelume(&demo.dir, &args, &[("KEELUME_DIR", &root)]);
+        assert_eq!(run.code, 2);
+        run.stdout
+    };
+    assert_eq!(
+        check().lines().nth(1),
+        Some("governance: no external base -> WORKTREE")
+    );
+    demo.scratch.commit(&root, &Default::default(), "Adopt");
+    assert_eq!(
+        check().lines().nth(1),
+        Some("governance: external HEAD -> WORKTREE")
+    );
+}
+
+#[test]
+fn p25_missing_evidence_does_not_hide_unauthorized_changes() {
+    let demo = Demo::new("p25", false, |_| {});
+    let plain = demo.keelume(&CHECK[..3]);
+    assert_eq!(plain.code, 2);
+    assert!(
+        plain
+            .stdout
+            .contains("verdict: INCOMPLETE\nviolations: 0\nincomplete_obligations: 2\n")
+    );
+
+    put(
+        &demo,
+        INV,
+        &demo_files(false)[INV].replace("revision = 1", "revision = 2"),
+    );
+    commit(&demo);
+    let mixed = demo.keelume(&CHECK[..3]);
+    assert_eq!(mixed.code, 2);
+    assert!(mixed.stdout.lines().skip(1).take(4).eq([
+        "verdict: INCOMPLETE",
+        "violations: 1",
+        "  unauthorized_change: \"INV-001\"",
+        "incomplete_obligations: 2",
+    ]));
+    let save = ["--format", "markdown", "--report-dir", "out/r"];
+    let md = demo.keelume(&[&CHECK[..3], &save].concat());
+    assert_eq!(md.code, 2);
+    assert!(md.stdout.lines().skip(1).take(4).eq([
+        "- verdict: INCOMPLETE",
+        "- violations: 1",
+        "  - unauthorized_change: \"INV-001\"",
+        "- incomplete_obligations: 2",
+    ]));
+    assert_eq!(
+        reported(&demo.dir.join("out/r"), "keelume-report.md"),
+        md.stdout
+    );
+
+    let pass = [&CHECK[..3], &WITH_PASS].concat();
+    let conflict = demo.keelume(&[&pass[..], &["--evidence", "unit=out/fail.xml"]].concat());
+    assert_eq!(conflict.code, 2);
+    assert!(conflict.stdout.lines().skip(1).take(3).eq([
+        "verdict: CONFLICT",
+        "violations: 1",
+        "  unauthorized_change: \"INV-001\"",
+    ]));
+    let violation = demo.keelume(&pass);
+    assert_eq!(violation.code, 1);
+    assert!(
+        violation
+            .stdout
+            .contains("verdict: VIOLATION\nviolations: 1\n")
+    );
+    decide(&demo, "amend", "INV-001", &[]);
+    let accepted = demo.keelume(&pass);
+    assert_eq!(accepted.code, 0);
+    assert!(
+        accepted
+            .stdout
+            .contains("verdict: PASS\nviolations: 0\nincomplete_obligations: 0\n")
+    );
+}
+
+#[test]
+fn p25_a_failed_case_survives_an_incomplete_obligation() {
+    let demo = Demo::new(
+        "p25-mixed",
+        false,
+        edit(
+            INV,
+            r#""unit:demo::ok""#,
+            r#""unit:demo::ok", "unit:demo::absent""#,
+        ),
+    );
+    let run = demo.keelume(&["check", "--evidence", "unit=out/fail.xml"]);
+    assert_eq!(run.code, 2);
+    assert!(run.stdout.lines().skip(1).take(4).eq([
+        "verdict: INCOMPLETE",
+        "violations: 1",
+        "  failed_case: \"INV-001/api\"",
+        "incomplete_obligations: 1",
+    ]));
+    assert!(run.stdout.contains("missing_required_id"));
 }

@@ -1,5 +1,5 @@
 # Keelume v2 requirements, observed by running the compiled `keelume`
-A requirement and the commands and flags it defines ship in its tagged milestone. Commands but `diff` and `doctor` take
+A requirement and the commands and flags it defines ship in its tagged milestone. Commands except `doctor` take
 `--governance-dir DIR`. `F` is `text|json|markdown`, DATE `YYYY-MM-DD` (`--as-of`: today, UTC). Root records hold
 `schema_version = 1`; `?` marks optional fields, `(a|b)` values; check lists map surfaces to `<check>[:<case>]`.
 ```text
@@ -7,18 +7,11 @@ keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
 keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--evidence SPEC]...
-  [--allow-unconfigured] [--require-signed-decisions] [--as-of DATE] [--report-dir DIR] [--format F]
-keelume diff <BASE.json> <HEAD.json> [--format markdown|json]
+  [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
 keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
   --verification-sufficiency pass|fail [--spec-only | --candidate REF] [--finding JSON]... [--notes TEXT]
-keelume spike <start|note|adopt|drop> <ID> [--title TEXT] [--text TEXT] [--into ID]
-keelume hotfix <start|check|verify-merge-back> <ID> --from-tag TAG [--rollback-ref REF] [--merged-into BRANCH]
-  [--run] [--evidence SPEC]... [--as-of DATE] [--format F]
-keelume release-check --candidate REF --integrator ACTOR [--run] [--evidence SPEC]... [--require-signed-decisions]
-  [--require-release-decision] [--as-of DATE] [--format F]
-keelume hook <install|status|uninstall> [--run-checks]
 keelume doctor
 keelume.toml  id min_keelume_version [review_seats](default = [seats], <risk tag> = [seats])
   [checks.<name>](command format(junit|go-test|cratelens-v2) output? required_ids? timeout_seconds?(1-3600, 300))
@@ -36,7 +29,6 @@ reviews/<target>/<seat>.toml  target target_revision target_digest seat reviewer
   obligation check? status(open|resolved|invalidated) resolution_ref?)
 issues/ISS-*.toml  id revision title status(open|resolved|deferred|withdrawn) origin_ref user_origin current_binding
   reason? revisit_conditions?
-spikes/SPK-*.toml  id title status(active|adopted|dropped) notes adopted_into?
 .keelume-local.toml  ignore  (untracked, at the work tree top)
 evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os arch) raw_sha256 commit_sha counts
   results([{id, outcome(pass|fail|skip|error)}])
@@ -56,13 +48,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - DOCTOR-01 (Reset) `doctor` prints exactly `Version: <version>`, `Target: <GEN-03 triple>` and
   `Git: <dotted numeric version>`, no verdict, exit 0; else it exits 3 with `keelume: this platform has no native
   Keelume release` or, failing only Git, `keelume: Git is unavailable`.
-- GEN-04 (Slice 1) Commands but `diff` and `doctor` need a Git work tree; the root is `--governance-dir`, else
+- GEN-04 (Slice 1) Commands except `doctor` need a Git work tree; the root is `--governance-dir`, else
   `KEELUME_DIR`, else top-level `.keelume/`; an external root's base side is its own `HEAD`, head side its files.
   Exit 3: no root (but `init`, CHECK-02), a missing named root (but `init`), one in the work tree or out of Git.
-- GEN-05 (Slice 1) `--format` (default `text`; `diff`: `markdown`) alters no verdict or exit: `json` is one
-  `keelume-report` v1 object, identical on all targets; `text` and `markdown` open with its fields before `obligations`
-  as `key: value` lines. `check`, `hotfix` and `release-check` reports hold in order `schema_version`, `trust_tier`
-  (`external-governance-dir` (external root), else `signed-decisions` under `--require-signed-decisions`, else
+- GEN-05 (Slice 1) `--format` (default `text`) alters no verdict or exit. The `check` JSON report is one
+  `keelume-report` v1 object, identical on all targets. It holds, in order, `schema_version`, `trust_tier`
+  (`external-governance-dir` for an external root, else
   `advisory-in-repo`), `governance_changes` (`{id, change}`: `added`, `modified`, `deleted` since the base side),
   `policy_digest`, `counts` (measured `passed`, `failed`, `skipped`, or `null`), `tree_sha`, `as_of`, `verdict`,
   `obligations` (`<INV or REQ>/<surface>`, with `verdict`, `evidence_method`, `evidence`, `missing` `{code, id}` gaps,
@@ -92,8 +83,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - STATUS-01 (Slice 1) `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0.
   An INV with exceptions also shows the `bound_digest` without them, for writing a decision.
   `--compact` prints `policy_digest`, `pending_count`, `blockers` (first 10 by ID), `truncated`, `next_permitted`
-  (shipped ones of `check`, plus `review` for `--role verifier`, `decide`, `release-check` for `owner`) and `next`
-  (`check`, or if shipped `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
+  (`check`, plus `review` for `--role verifier` or `decide` for `--role owner`) and `next`
+  (`check`, or `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
 - CHECK-01 (Slice 1) `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at
@@ -218,25 +209,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   base side, a changed `origin_ref` or `user_origin`, a deleted issue, `current_binding` moved without a live `rebind`
   on it naming that `from` and `to`, or `withdrawn` without a live `withdraw` is VIOLATION `issue_changed`.
   Bind rebinds to the new version and withdrawals to the base version. Full status lists deferred IDs in `deferred`.
-- DIFF-01 (Slice 4) `diff` compares two saved `keelume-report` v1 files without Git or a root, showing changed verdicts,
-  governance changes, findings and obligations; exit 0, or 3 if either does not decode.
-- HOOK-01 (Slice 4) `hook install` writes `pre-commit` and `pre-push` hooks marked `# keelume hook` running
-  `keelume check` (adding `--run` under `--run-checks` and any `--governance-dir`), blocking on nonzero exits;
-  `pre-push` judges pushed refs from the remote's old tip, so `--no-verify` commits still block. An unmarked hook stays
-  (`install` exits 3); `uninstall` drops marked ones; `hook status` prints `pre-commit:`, `pre-push:` lines
-  (`installed`, `absent`, `foreign`). For agent `UserPromptSubmit` and `Stop` hooks, `status --compact --format json`
-  and `check --format json` ignore stdin and print one JSON object; `verdict` is `PASS` only when `check` passes.
-- SPIKE-01 (Slice 4) `spike start <ID> --title TEXT` writes an `active` `spikes/<ID>.toml`; `note --text TEXT` appends;
-  `drop` sets `dropped`; `adopt --into ID` sets `adopted` given an existing INV, PLAN or WP and a live `approve` on the
-  spike. Other uses, a reused ID or a spike not `active` exit 3. `status` lists active spikes; verdicts ignore spikes.
-- HOTFIX-01 (Slice 4) `hotfix` exits 3 unless TAG, `--rollback-ref` (`start`) and `--merged-into` (`verify-merge-back`)
-  resolve. `start` writes nothing; `start` and `check` are VIOLATION `not_from_tag` unless `HEAD` descends from TAG, and
-  `check` judges active INVs like `check --base TAG`. `verify-merge-back` is VIOLATION `not_merged_back` unless each
-  `TAG..HEAD` commit or a patch-equivalent is on BRANCH, and judges active INVs like `check --base TAG --head BRANCH`.
-- RELEASE-01 (Slice 4) `release-check` needs a commit `--candidate` (`WORKTREE`: exit 3) and judges like
-  `check --base REF --head REF` with all non-withdrawn Plans and WPs selected. An `--integrator` who authored or
-  reviewed one is VIOLATION `integrator_not_fresh`. `--require-release-decision` needs a live `release` decision on the
-  project ID scoped to the candidate's `tree_sha`, else INCOMPLETE `no_release_decision`.
-- SIGN-01 (Slice 4) Under `--require-signed-decisions` decisions count only if `ssh-keygen -Y verify` accepts their
-  `DEC-NNNN.toml.sig` for namespace `keelume`, principal `by` and the root's base-side `allowed_signers`; else
-  INCOMPLETE `unsigned_decision` (no `.sig`), VIOLATION `invalid_signature` or INCOMPLETE `verifier_unavailable`.
+- CHECK-04 (Slice 4) Text and Markdown `check` reports open with `comparison: BASE -> CANDIDATE` for the product.
+  Show resolved full commit IDs, labeling the default or explicit HEAD base as `HEAD (<id>)`. A work tree candidate
+  reads `WORKTREE`. Never echo other ref names. For an external root, add `governance: external HEAD -> WORKTREE`
+  or `governance: no external base -> WORKTREE` when no base policy exists. Do not disclose the directory.
+- CHECK-05 (Slice 4) Next show `verdict`, then `violations` and its count. List each VIOLATION finding by code and
+  subject, then one `failed_case` per obligation with at least one failing gap, naming the obligation. Keep these
+  visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
+  counts obligations judged INCOMPLETE. The two counts can overlap. Use bullets for this opening in Markdown.
+  Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. Saved Markdown
+  matches Markdown stdout. The opening adds no fields to JSON v1.

@@ -55,6 +55,9 @@ pub struct Obligation {
 /// Why a check-list entry is not credited.
 #[derive(Serialize)]
 pub struct Gap {
+    /// Keep the original judgment even when a worse gap determines the obligation verdict.
+    #[serde(skip)]
+    pub verdict: Verdict,
     pub code: &'static str,
     pub id: String,
 }

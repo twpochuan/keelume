@@ -178,7 +178,7 @@ pub(crate) fn obligation(
         evidence: evidence.into_iter().cloned().collect(),
         missing: gaps
             .into_iter()
-            .map(|(_, id, code)| Gap { code, id })
+            .map(|(Reverse(verdict), id, code)| Gap { verdict, code, id })
             .collect(),
         witnesses: witnesses.into_iter().collect(),
         overlap: overlap.into_iter().collect(),

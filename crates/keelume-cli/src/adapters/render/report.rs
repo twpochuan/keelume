@@ -1,7 +1,7 @@
 //! `check` reports and `status` views as JSON, text or markdown (GEN-05, STATUS-01). Formats
 //! change no verdict.
 
-use keelume_model::report::{CompactStatus, Report, StatusView};
+use keelume_model::report::{CompactStatus, Report, StatusView, Verdict};
 use serde::Serialize;
 
 /// One JSON object: a `keelume-report` v1 or a `status` view.
@@ -9,10 +9,59 @@ pub(crate) fn json(value: &impl Serialize) -> String {
     serde_json::to_string_pretty(value).expect("a report serializes to JSON")
 }
 
-/// The fields before `obligations` as `key: value` lines, then each obligation, finding and
-/// notice on its own line. Markdown adds `## ` headings and `- ` bullets.
-pub(crate) fn text(report: &Report, markdown: bool) -> String {
-    let lines = [
+/// Comparison details belong to the human-readable view, outside the JSON v1 contract.
+pub(crate) struct CheckReport {
+    pub data: Report,
+    pub base: String,
+    pub from_head: bool,
+    pub candidate: Option<String>,
+    /// For an external root, whether its HEAD supplied a policy.
+    pub external_base: Option<bool>,
+}
+
+pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
+    let report = &view.data;
+    let findings = report
+        .findings
+        .iter()
+        .filter(|f| f.verdict == Verdict::Violation)
+        .map(|f| (f.code, &f.subject));
+    let failed = report.obligations.iter().filter_map(|o| {
+        let gap = o.missing.iter().find(|g| g.verdict == Verdict::Violation)?;
+        Some((gap.code, &o.id))
+    });
+    let violations: Vec<_> = findings.chain(failed).collect();
+    let incomplete = report
+        .obligations
+        .iter()
+        .filter(|o| o.verdict == Verdict::Incomplete)
+        .count();
+
+    let bullet = if markdown { "- " } else { "" };
+    let base = &view.base;
+    let candidate = view.candidate.as_deref().unwrap_or("WORKTREE");
+    let comparison = if view.from_head {
+        format!("HEAD ({base}) -> {candidate}")
+    } else {
+        format!("{base} -> {candidate}")
+    };
+    let mut lines = vec![format!("{bullet}comparison: {comparison}")];
+    if let Some(present) = view.external_base {
+        let policy = if present {
+            "external HEAD"
+        } else {
+            "no external base"
+        };
+        lines.push(format!("{bullet}governance: {policy} -> WORKTREE"));
+    }
+    lines.push(format!("{bullet}{}", field("verdict", &report.verdict)));
+    lines.push(format!("{bullet}violations: {}", violations.len()));
+    for (code, subject) in violations {
+        lines.push(format!("  {bullet}{code}: {}", compact_json(subject)));
+    }
+    lines.push(format!("{bullet}incomplete_obligations: {incomplete}"));
+    lines.push(String::new());
+    lines.extend([
         field("schema_version", &report.schema_version),
         field("trust_tier", &report.trust_tier),
         field("governance_changes", &report.governance_changes),
@@ -20,11 +69,10 @@ pub(crate) fn text(report: &Report, markdown: bool) -> String {
         field("counts", &report.counts),
         field("tree_sha", &report.tree_sha),
         field("as_of", &report.as_of),
-        field("verdict", &report.verdict),
         section("obligations", &report.obligations, markdown),
         section("findings", &report.findings, markdown),
         section("notices", &report.notices, markdown),
-    ];
+    ]);
     lines.join("\n")
 }
 

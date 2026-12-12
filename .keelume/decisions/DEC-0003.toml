@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0003"
+action = "approve"
+target = "PLAN-002"
+target_revision = 1
+target_digest = "72e8bf23d0cc66c3f3db8b51ee3ff66aa0917a51faddd3427657506d0ba9f6f2"
+by = "slice4-agent"
+reason = "Record the owner-authorized Slice 4 comparison and violation summaries. Merge and release remain separate decisions."

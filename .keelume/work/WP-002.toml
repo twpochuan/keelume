@@ -1,0 +1,18 @@
+schema_version = 1
+id = "WP-002"
+revision = 1
+plan = "PLAN-002"
+title = "Clarify the opening of text and Markdown check reports"
+status = "done"
+authors = ["slice4-agent"]
+depends_on = []
+owns = ["REQ-03", "REQ-04"]
+in_scope = ["Product and governance comparisons", "Violation summaries", "Saved Markdown and CLI regression tests"]
+out_of_scope = ["JSON schema changes", "New commands", "Verdict or receipt changes", "Release"]
+allowed_paths = [
+  "crates/keelume-cli/src/lib.rs", "crates/keelume-cli/src/adapters/render/report.rs",
+  "crates/keelume-model/src/report.rs", "crates/keelume-core/src/check.rs", "crates/keelume-core/src/evidence.rs",
+  "crates/keelume-cli/tests/corpus.rs", "crates/keelume-cli/tests/corpus",
+  "docs", "AGENTS.md", "CONTRIBUTING.md", "tools/check-budgets.py", "tests/test_budgets.py",
+]
+risk_tags = []

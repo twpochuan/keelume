@@ -44,7 +44,8 @@ base=$(git rev-parse origin/main)
 
 Keep the [native checks](#checks). Read the verdict, findings, notices and gaps. If the only issue is
 `no_evidence` because checks have not run for this tree, leave the local result as INCOMPLETE and let
-the PR advisory collect evidence. Exit 2 can also mean CONFLICT. Investigate failures and timeouts.
+the PR advisory collect evidence. Exit 2 can mean CONFLICT or INCOMPLETE. Missing evidence can leave the
+verdict INCOMPLETE even with a VIOLATION such as `unauthorized_change`. Investigate failures and timeouts.
 
 When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
 A missing governance side makes impact unknown (exit 2). By default, `check` selects only active Plans
@@ -70,7 +71,7 @@ Repeat the check on the receiving host when fresh local proof is needed. A commi
 For routine edits, summarize the change, verification and any remaining risk. Link the CI and advisory
 results instead of copying logs. At the 90% budget warning, link the CI step with per-file counts.
 For substantive handoffs, include the base, head, relevant records, outstanding IDs and next decision.
-Note concrete catches or avoidable work when observed to inform the owner's Slice 4 decision.
+Note concrete mistakes caught or avoidable work when observed.
 
 ## Checks
 
@@ -118,11 +119,11 @@ These six rules keep the product small. CI checks the mechanical parts of the fi
 | Slice 1 | 1,500 | 18 |
 | Slice 2 | 2,600 | 30 |
 | Slice 3 | 4,300 | 42 |
-| Slice 4, complete v2.0 | 5,250 | 55 |
+| Slice 4 | 5,250 | 55 |
 
 A production code line is a line of a `.rs` file under `crates/` that is not blank and does not start with `//` once its indentation is removed, except in integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. Block comments count as code, so write comments with `//`. The guard counts test code lines by the same rule and reports them separately. The pull request that starts a milestone sets `ACTIVE` in the budget guard.
 
-A cap is a tripwire and not a target, so never compress code or delete comments to get under it. At the 90 percent warning (3,870 lines for Slice 3), report per-file counts to the owner. Unless the owner has already authorized continuing within the cap, stop for a scope or budget decision.
+A cap is a tripwire and not a target, so never compress code or delete comments to get under it. At the 90 percent warning (4,725 lines for Slice 4), report per-file counts to the owner. Unless the owner has already authorized continuing within the cap, stop for a scope or budget decision.
 
 The guard reads files and lines, not Rust, so review covers what it cannot see: code pulled in with `#[path]` or `include!`, a path dependency that points outside `crates/`, and long lines kept by `#[rustfmt::skip]`. Keep a multi-line string fixture in a unit test module indented, or load it with `include_str!`, because a line that starts with `}` ends the test block for the guard and the rest of the block would count as production.
 
@@ -150,7 +151,7 @@ Output, diagnostics, reports and written records name product files by forward-s
 
 ## Reviewing a slice
 
-Use the [roadmap](docs/ROADMAP.md) for the product boundary and the trial before Slice 4.
+Use the [roadmap](docs/ROADMAP.md) for the product boundary and findings from the handoff trial.
 Check correctness, regression, practicality, simplicity, proportionality and maintainability.
 Trace each judgment to one implementation in `keelume-core`. In an isolated copy, invert one shared rule,
 rebuild the CLI and compare each affected command, report and written record with the original. Include an

@@ -1,0 +1,19 @@
+schema_version = 1
+target = "PLAN-002"
+target_revision = 1
+target_digest = "72e8bf23d0cc66c3f3db8b51ee3ff66aa0917a51faddd3427657506d0ba9f6f2"
+seat = "maintainer"
+reviewer = "s4-plan-reader"
+scope = "spec"
+notes = "Independent AI static review of PLAN-002 and its five test locators covered product and external baselines, mixed outcomes, saved Markdown, privacy and JSON v1. Suggested a conflict control."
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-03]
+requirement = "1ca9164f00a125167ec09a9aa6829b0cdbbd076b2794d89daee950e8047954b5"
+verification = "de378a6aa9f1d26b2db40a487c03bae6d96f37f5a82c1b0aff43611bafea1011"
+
+[obligation_digests.REQ-04]
+requirement = "444eed378cbadfe4d6890d682cb8b63f3bd8ae887071a3d67c621a47b643808b"
+verification = "bee7da57bb50a7126850a5b2694017fd0850f106705ed4915ec567472024c473"
