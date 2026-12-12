@@ -152,9 +152,12 @@ jobs:
             d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
           fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.1/cratelens-v0.1.1-$host.tar.gz" \
             f891eca3f1b11328236e7d72974b4e2f4c9870e93b22f0492204872d9c47ab32 "$RUNNER_TEMP/cratelens"
-          # CrateLens 0.1.1 loads its driver into exactly this compiler.
+          # CrateLens 0.1.1 loads its driver into exactly this compiler. The components that
+          # rust-toolchain.toml names come with it: rustup would else install them inside the
+          # first check that Keelume runs here, which failed in half of the runs.
           rustup toolchain install 1.97.1 --profile minimal --no-self-update \
-            --component rustc-dev --component llvm-tools-preview
+            --component rustc-dev --component llvm-tools-preview \
+            --component clippy --component rustfmt
           python -m pip install --no-deps --only-binary :all: --require-hashes \
             -r tests/fixtures/heldout/requirements.txt
           mkdir "$RUNNER_TEMP/keelume"

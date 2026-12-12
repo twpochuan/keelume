@@ -10,7 +10,8 @@ same `policy_digest`, since record digests ignore line endings, layout and comme
 
 With `--run` it copies the root into this repository instead, where `check --run` runs Keelume's
 own tests and architecture policy and judges their outputs. That needs cargo-nextest and
-CrateLens on PATH and a clean checkout, which it leaves as it found it.
+CrateLens on PATH, the pinned toolchain with every component that rust-toolchain.toml names, and
+a clean checkout, which it leaves as it found it.
 """
 
 import json
