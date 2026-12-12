@@ -1,5 +1,5 @@
 //! P22: keep blocking findings open until a receipt or approval supports closure.
-use super::super::fixture::PROJECT;
+use super::super::fixture::{PROJECT, status};
 use super::super::{STORED, head, receipt, receipts, taken};
 use super::*;
 use serde_json::json;
@@ -364,19 +364,24 @@ fn p22_an_uncommitted_finding_cannot_establish_a_removed_obligation_on_reread() 
     judged(&demo, 2, "open_finding");
 }
 
+fn resolved_without_proof(name: &str, severity: &str) -> (Demo, String) {
+    let demo = planned(name);
+    let (tree, base) = head(&demo);
+    let proof = receipt(&tree, &base).to_string();
+    put(&demo, STORED, &proof);
+    let mut resolved = close(blocking(), "resolved", "EV-0123456789ab");
+    resolved["severity"] = json!(severity);
+    assert_eq!(file_finding(&demo, &resolved).code, 0);
+    // The base carries a non-blocking resolution without its cited receipt.
+    fs::remove_file(demo.dir.join(STORED)).unwrap();
+    rebase_demo(&demo);
+    (demo, proof)
+}
+
 #[test]
 fn p22_promoting_a_finding_to_blocking_requires_current_proof() {
     for severity in ["minor", "major"] {
-        let demo = planned("p22-promotion");
-        let (tree, base) = head(&demo);
-        let proof = receipt(&tree, &base).to_string();
-        put(&demo, STORED, &proof);
-        let mut resolved = close(blocking(), "resolved", "EV-0123456789ab");
-        resolved["severity"] = json!(severity);
-        assert_eq!(file_finding(&demo, &resolved).code, 0);
-        // The base carries a non-blocking resolution without its cited receipt.
-        fs::remove_file(demo.dir.join(STORED)).unwrap();
-        rebase_demo(&demo);
+        let (demo, proof) = resolved_without_proof("p22-promotion", severity);
         demo.check(&WITH_PASS).report(0);
 
         let seat = fs::read_to_string(demo.dir.join(WP_REVIEW)).unwrap();
@@ -385,4 +390,24 @@ fn p22_promoting_a_finding_to_blocking_requires_current_proof() {
         put(&demo, STORED, &proof);
         demo.check(&[]).report(0);
     }
+}
+
+#[test]
+fn p22_compact_status_tracks_proof_after_promotion() {
+    let (demo, proof) = resolved_without_proof("p22-compact-promotion", "minor");
+    // A separate run satisfies the ordinary obligations without supplying the cited receipt.
+    demo.check(&["--run"]).report(0);
+    let assert_compact = |expected: &[&str]| {
+        let view = status(&demo, &["--compact", "--format", "json"]).report(0);
+        assert_eq!(view["blockers"], json!(expected));
+        assert_eq!(view["pending_count"], expected.len());
+    };
+    assert_compact(&[]);
+
+    let seat = fs::read_to_string(demo.dir.join(WP_REVIEW)).unwrap();
+    put(&demo, WP_REVIEW, &seat.replace("minor", "blocking"));
+    assert_compact(&["WP-001/F-1"]);
+
+    put(&demo, STORED, &proof);
+    assert_compact(&[]);
 }
