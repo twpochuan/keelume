@@ -2,7 +2,8 @@
 //! records that no decision may alter (GUARD-01).
 
 use crate::root::{Entry, Root};
-use keelume_model::records::{Action, Decision, Status};
+use keelume_model::records::{Action, Decision, Invariant, Status};
+use std::collections::BTreeSet;
 
 /// The subject and code of each VIOLATION in the change from `base` to `head`. A changed
 /// `keelume.toml` needs a live `amend` of the head project ID with its digest; an invariant
@@ -19,7 +20,11 @@ pub(crate) fn guard(base: &Root, head: &Root) -> Vec<(String, &'static str)> {
     }
     for old in base.invariants.iter().map(|entry| &entry.record) {
         let mut after = head.invariants.iter().map(|entry| &entry.record);
-        let authorized = match after.find(|new| new.id == old.id) {
+        let current = after.find(|new| new.id == old.id);
+        if current.is_some_and(|new| !revised(old, new)) {
+            findings.push((old.id.clone(), "revision_not_raised"));
+        }
+        let authorized = match current {
             None => decided(head, Action::Withdraw, &old.id, |_| true),
             Some(new) if old.status == Status::Active && new.status == Status::Withdrawn => {
                 decided(head, Action::Withdraw, &old.id, |_| true)
@@ -60,6 +65,19 @@ pub(crate) fn live(side: &Root, id: &str) -> bool {
 /// The records of `base` that `head` lacks or holds with another digest: none of `head` has
 /// its digest, which covers its ID.
 fn altered<'a, T>(base: &'a [Entry<T>], head: &[Entry<T>]) -> impl Iterator<Item = &'a Entry<T>> {
+    let present: BTreeSet<_> = head.iter().map(|entry| &entry.digest).collect();
     base.iter()
-        .filter(|old| head.iter().all(|new| new.digest != old.digest))
+        .filter(move |old| !present.contains(&old.digest))
+}
+
+/// Whether an invariant's head revision is not below its base one, and above it when anything
+/// changed but the check lists and the exceptions (STORE-05). The set of surfaces counts.
+pub(crate) fn revised(base: &Invariant, head: &Invariant) -> bool {
+    let unchanged = base.title == head.title
+        && base.status == head.status
+        && base.authority == head.authority
+        && base.beneficiaries == head.beneficiaries
+        && base.statement == head.statement
+        && base.surface_checks.keys().eq(head.surface_checks.keys());
+    head.revision > base.revision || (head.revision == base.revision && unchanged)
 }

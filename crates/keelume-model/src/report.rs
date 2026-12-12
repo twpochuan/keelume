@@ -89,6 +89,8 @@ pub struct StatusView {
 pub struct RecordDigest {
     pub id: String,
     pub digest: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bound_digest: Option<String>,
 }
 
 /// An invariant's exception and its state at `as_of`: `upcoming`, `active` or `expired`.

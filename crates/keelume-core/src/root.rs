@@ -68,10 +68,12 @@ impl Root {
             path,
             "the default review seats are missing or empty",
         )?;
-        let commands = project
-            .checks
-            .values()
-            .all(|check| !check.command.is_empty());
+        let commands = project.checks.values().all(|check| {
+            check
+                .command
+                .first()
+                .is_some_and(|program| !program.is_empty())
+        });
         ensure(commands, path, "a check has an empty command")?;
         let minimum = precedence(&project.min_keelume_version);
         ensure(minimum.is_some(), path, "min_keelume_version is not SemVer")?;
@@ -139,10 +141,7 @@ impl Root {
             }
         }
         for Entry { path, record, .. } in &self.receipts {
-            let hex = record.id.strip_prefix("EV-").filter(|hex| hex.len() == 12);
-            let lowercase = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-            let hex = hex.is_some_and(|hex| hex.bytes().all(lowercase));
-            let named = hex && stem(path) == Some(record.id.as_str());
+            let named = stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
             let id = &record.id;
             ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;

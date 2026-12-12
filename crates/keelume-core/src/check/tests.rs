@@ -1,11 +1,9 @@
 #![cfg(test)]
 
-use super::{Facts, judge, revised};
-use crate::evidence::Evidence;
+use super::{Facts, judge};
+use crate::guard::revised;
 use crate::root::{Entry, Root};
-use keelume_model::records::{
-    Action, Decision, Exception, ExecutionEnv, Invariant, Project, Status,
-};
+use keelume_model::records::{Action, Decision, Exception, Invariant, Project, Status};
 use keelume_model::report::Verdict;
 use std::collections::BTreeMap;
 
@@ -78,7 +76,7 @@ fn root(waivers: Vec<(Exception, Decision)>) -> Root {
         decisions,
         receipts: Vec::new(),
         check_digests: BTreeMap::new(),
-        bound_digests: BTreeMap::new(),
+        bound_digests: BTreeMap::from([("INV-001".to_owned(), "0".repeat(64))]),
     }
 }
 
@@ -90,6 +88,8 @@ fn facts() -> Facts {
         as_of: "2027-01-15".to_owned(),
         changed: Vec::new(),
         hidden: Vec::new(),
+        dirty: Vec::new(),
+        run_codes: Vec::new(),
     }
 }
 
@@ -145,17 +145,8 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
         waiver(6, "alpha", "other", "2027-01-01", "2027-12-31"),
         waiver(7, "beta", "beta", "2027-01-03", "2027-01-18"),
     ]);
-    let evidence = Evidence {
-        inputs: Vec::new(),
-        receipts: Vec::new(),
-        env: ExecutionEnv {
-            os: "linux".to_owned(),
-            arch: "x86_64".to_owned(),
-        },
-        commit: None,
-        run_codes: Vec::new(),
-    };
-    let report = judge(None, &root, facts(), evidence);
+    let violations = super::governance(None, &root, &facts());
+    let report = judge(None, &root, facts(), Vec::new(), violations);
     assert!(report.verdict == Verdict::Conflict);
     let findings: Vec<(&str, &str)> = report
         .findings

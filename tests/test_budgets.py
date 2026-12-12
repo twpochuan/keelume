@@ -222,9 +222,9 @@ class BudgetGuardTest(GuardTree):
             for name in names))
 
     def test_rejects_long_wide_or_missing_specifications(self):
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 180)
-        self.write("docs/CORPUS.md", ("x" * 119 + "\u00e9\n") * 120)
-        summary = "docs/REQUIREMENTS.md: 180 of 180 lines.\ndocs/CORPUS.md: 120 of 120 lines.\n"
+        self.write("docs/REQUIREMENTS.md", "requirement\n" * 220)
+        self.write("docs/CORPUS.md", ("x" * 119 + "\u00e9\n") * 150)
+        summary = "docs/REQUIREMENTS.md: 220 of 220 lines.\ndocs/CORPUS.md: 150 of 150 lines.\n"
         self.assertIn(summary, self.scan(0))
         self.write("docs/REQUIREMENTS.md", "narrow\n" + "x" * 121 + "\n")
         self.write("docs/CORPUS.md", "x" * 118 + "   \n")
@@ -232,13 +232,13 @@ class BudgetGuardTest(GuardTree):
         wide = "1 lines wider than 120 columns, first at line"
         self.assertIn(f"docs/REQUIREMENTS.md: {wide} 2", output)
         self.assertIn(f"docs/CORPUS.md: {wide} 1", output)
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 181)
-        self.assertIn("docs/REQUIREMENTS.md: 181 lines; the cap is 180", self.scan(1))
+        self.write("docs/REQUIREMENTS.md", "requirement\n" * 221)
+        self.assertIn("docs/REQUIREMENTS.md: 221 lines; the cap is 220", self.scan(1))
         self.write("docs/REQUIREMENTS.md", "narrow\n" + ("x" * 121 + "\n") * 2)
         expected = "docs/REQUIREMENTS.md: 2 lines wider than 120 columns, first at line 2"
         self.assertIn(expected, self.scan(1))
-        self.write("docs/CORPUS.md", "case\n" * 121)
-        self.assertIn("docs/CORPUS.md: 121 lines; the cap is 120", self.scan(1))
+        self.write("docs/CORPUS.md", "case\n" * 151)
+        self.assertIn("docs/CORPUS.md: 151 lines; the cap is 150", self.scan(1))
         (self.root / "docs" / "CORPUS.md").unlink()
         self.assertIn("docs/CORPUS.md: the specification is missing", self.scan(1))
 
@@ -264,8 +264,8 @@ class BudgetGuardTest(GuardTree):
                          "Budget 'reset': 1 of 450 production code lines in 1 of 12 production "
                          "files; 0 test code lines.\n"
                          "Direct dependencies: none.\n"
-                         "docs/REQUIREMENTS.md: 1 of 180 lines.\n"
-                         "docs/CORPUS.md: 1 of 120 lines.\n"
+                         "docs/REQUIREMENTS.md: 1 of 220 lines.\n"
+                         "docs/CORPUS.md: 1 of 150 lines.\n"
                          "crates/keelume-core/src/blob.bin: banned core vocabulary 'booking'\n")
 
     def test_checks_the_checkout_that_holds_the_guard_without_an_argument(self):

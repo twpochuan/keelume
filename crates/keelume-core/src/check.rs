@@ -4,7 +4,7 @@
 //! EVID-02), and the checks that `--run` runs (RUN-01). `status` views the same judgment
 //! (STATUS-01).
 
-use crate::evidence::{self, Evidence, Input};
+use crate::evidence::{self, Input};
 use crate::guard;
 use crate::root::{Root, protected};
 use keelume_model::records::{Action, Exception, Invariant, Status};
@@ -15,7 +15,6 @@ use keelume_model::report::{
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the caller established about the change before any judgment.
-#[derive(Clone)]
 pub struct Facts {
     pub trust_tier: &'static str,
     pub policy_digest: Option<String>,
@@ -25,11 +24,13 @@ pub struct Facts {
     pub changed: Vec<String>,
     /// The paths of assume-unchanged, skip-worktree or unmerged index entries.
     pub hidden: Vec<String>,
+    pub dirty: Vec<String>,
+    pub run_codes: Vec<(String, &'static str)>,
 }
 
 /// Findings, with their verdict, and notices, without one, by subject and code: the order in
 /// which a report lists them.
-type Outcomes = BTreeSet<(String, &'static str, Option<Verdict>)>;
+pub type Outcomes = BTreeSet<(String, &'static str, Option<Verdict>)>;
 
 /// A report that judges nothing: `OBSERVED`, for a checkout without a root (CHECK-02).
 pub fn observe(facts: Facts) -> Report {
@@ -48,44 +49,59 @@ pub fn observe(facts: Facts) -> Report {
     }
 }
 
-/// Judges the head side of a change against its base side, `None` when the root is new, with
-/// the evidence the caller gathered.
-pub fn judge(base: Option<&Root>, head: &Root, facts: Facts, evidence: Evidence) -> Report {
+/// Governance violations block execution. Compute them once, before collecting run evidence.
+pub fn governance(base: Option<&Root>, head: &Root, facts: &Facts) -> Outcomes {
     let mut outcomes = Outcomes::new();
-    // A run that credits nothing is INCOMPLETE under each of its RUN-02 codes.
-    for (check, code) in &evidence.run_codes {
+    let violation = Some(Verdict::Violation);
+    for path in facts.changed.iter().filter(|path| protected(path)) {
+        outcomes.insert((path.clone(), "protected_path", violation.clone()));
+    }
+    for (subject, code) in base.iter().flat_map(|base| guard::guard(base, head)) {
+        outcomes.insert((subject, code, violation.clone()));
+    }
+    for invariant in active(head) {
+        for ex in &invariant.exceptions {
+            if !authorized(head, invariant, ex) {
+                outcomes.insert((ex.id.clone(), "unauthorized_exception", violation.clone()));
+            }
+        }
+    }
+    outcomes
+}
+
+fn active(head: &Root) -> impl Iterator<Item = &Invariant> {
+    head.invariants
+        .iter()
+        .map(|e| &e.record)
+        .filter(|i| i.status == Status::Active)
+}
+
+/// Judge the obligations once all requested evidence is available.
+pub fn judge(
+    base: Option<&Root>,
+    head: &Root,
+    facts: Facts,
+    mut inputs: Vec<Input>,
+    mut outcomes: Outcomes,
+) -> Report {
+    for (check, code) in &facts.run_codes {
         outcomes.insert((check.clone(), *code, Some(Verdict::Incomplete)));
     }
-    let inputs = evidence::credited(head, &facts.tree_sha, evidence);
-    for path in facts.changed.iter().filter(|path| protected(path)) {
-        outcomes.insert((path.clone(), "protected_path", Some(Verdict::Violation)));
-    }
+    evidence::deduplicate(&mut inputs);
     for path in &facts.hidden {
         let incomplete = Some(Verdict::Incomplete);
         outcomes.insert((path.clone(), "hidden_index_entry", incomplete));
     }
+    for path in &facts.dirty {
+        outcomes.insert((path.clone(), "dirty_submodule", Some(Verdict::Incomplete)));
+    }
     let mut report = observe(facts);
     report.governance_changes = changes(base, head);
     report.counts = evidence::counts(&inputs);
-    for (subject, code) in base.iter().flat_map(|base| guard::guard(base, head)) {
-        outcomes.insert((subject, code, Some(Verdict::Violation)));
-    }
-    let before = base.iter().flat_map(|base| &base.invariants);
-    for old in before.map(|e| &e.record) {
-        let mut after = head.invariants.iter().map(|e| &e.record);
-        if let Some(new) = after.find(|new| new.id == old.id)
-            && !revised(old, new)
-        {
-            let violation = Some(Verdict::Violation);
-            outcomes.insert((old.id.clone(), "revision_not_raised", violation));
-        }
-    }
-    let invariants = head.invariants.iter().map(|e| &e.record);
-    let active: Vec<&Invariant> = invariants.filter(|i| i.status == Status::Active).collect();
-    for invariant in &active {
+    for invariant in active(head) {
         judge_invariant(head, invariant, &inputs, &mut report, &mut outcomes);
     }
-    if active.is_empty() {
+    if report.obligations.is_empty() {
         let subject = head.project.record.id.clone();
         outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
     }
@@ -131,18 +147,6 @@ fn changes(base: Option<&Root>, head: &Root) -> Vec<Change> {
     changes
 }
 
-/// Whether an invariant's head revision is not below its base one, and above it when anything
-/// changed but the check lists and the exceptions (STORE-05). The set of surfaces counts.
-fn revised(base: &Invariant, head: &Invariant) -> bool {
-    let unchanged = base.title == head.title
-        && base.status == head.status
-        && base.authority == head.authority
-        && base.beneficiaries == head.beneficiaries
-        && base.statement == head.statement
-        && base.surface_checks.keys().eq(head.surface_checks.keys());
-    head.revision > base.revision || (head.revision == base.revision && unchanged)
-}
-
 /// Adds an active invariant's exception outcomes and one obligation per surface. Its active,
 /// authorized exceptions waive every surface; two of them on one scope conflict. Without them,
 /// each surface is judged over the `inputs`.
@@ -154,15 +158,10 @@ fn judge_invariant(
     outcomes: &mut Outcomes,
 ) {
     for exception in &invariant.exceptions {
-        let subject = exception.id.clone();
-        if !authorized(head, invariant, exception) {
-            let violation = Some(Verdict::Violation);
-            outcomes.insert((subject.clone(), "unauthorized_exception", violation));
-        }
         // An upcoming or expired exception is a notice under the name of its state.
         let state = state(exception, &report.as_of);
         if state != "active" {
-            outcomes.insert((subject, state, None));
+            outcomes.insert((exception.id.clone(), state, None));
         }
     }
     let waivers = waivers(head, invariant, &report.as_of);
@@ -214,19 +213,14 @@ fn waivers<'a>(head: &Root, invariant: &'a Invariant, as_of: &str) -> Vec<&'a Ex
     invariant.exceptions.iter().filter(waives).collect()
 }
 
-/// The checks that `check --run` runs after the first judgment `report` (RUN-01), each once, in
-/// byte order of the name: those that the unwaived obligations of the head side name, and none
-/// once the report holds a VIOLATION, as a finding or as a failed case beside any other gap.
-pub fn runs<'a>(head: &'a Root, report: &Report) -> BTreeSet<&'a str> {
+/// Checks of unwaived obligations in byte order, once each (RUN-01).
+pub fn runs<'a>(head: &'a Root, as_of: &str, violations: &Outcomes) -> BTreeSet<&'a str> {
     let mut checks = BTreeSet::new();
-    let violation = |f: &Finding| f.verdict == Verdict::Violation;
-    let failed = |o: &Obligation| o.missing.iter().any(|gap| gap.code == "failed_case");
-    if report.findings.iter().any(violation) || report.obligations.iter().any(failed) {
+    if !violations.is_empty() {
         return checks;
     }
-    let as_of = &report.as_of;
-    for invariant in head.invariants.iter().map(|e| &e.record) {
-        if invariant.status == Status::Active && waivers(head, invariant, as_of).is_empty() {
+    for invariant in active(head) {
+        if waivers(head, invariant, as_of).is_empty() {
             // An entry is `<check>:<case>`, or a bare `<check>`.
             for entry in invariant.surface_checks.values().flatten() {
                 let (check, _) = entry.split_once(':').unwrap_or((entry, ""));
@@ -243,6 +237,8 @@ fn authorized(head: &Root, invariant: &Invariant, exception: &Exception) -> bool
     let matches = head.decision(&exception.decision).is_some_and(|d| {
         d.action == Action::Exception
             && d.target == invariant.id
+            && d.target_revision == Some(invariant.revision)
+            && d.target_digest == head.bound_digests[&invariant.id]
             && d.scope.as_ref() == Some(&exception.scope)
             && d.valid_from.as_ref() == Some(&exception.valid_from)
             && d.expires_on.as_ref() == Some(&exception.expires_on)
@@ -271,6 +267,11 @@ pub fn status(head: &Root, report: &Report) -> StatusView {
         records.push(RecordDigest {
             id: id.to_owned(),
             digest: digest.to_owned(),
+            bound_digest: head
+                .bound_digests
+                .get(id)
+                .filter(|bound| *bound != digest)
+                .cloned(),
         });
     }
     let mut exceptions = Vec::new();

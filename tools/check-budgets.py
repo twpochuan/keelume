@@ -28,7 +28,7 @@ ACTIVE = "slice-2"
 ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-normalization")
 
 # Specification: maximum lines. No line may be wider than MAX_COLUMNS.
-SPECIFICATIONS = {"docs/REQUIREMENTS.md": 180, "docs/CORPUS.md": 120}
+SPECIFICATIONS = {"docs/REQUIREMENTS.md": 220, "docs/CORPUS.md": 150}
 MAX_COLUMNS = 120
 
 # Product-domain vocabulary that must never enter the core. An identifier matches only

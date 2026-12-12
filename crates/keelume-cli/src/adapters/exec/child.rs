@@ -91,7 +91,7 @@ pub(crate) fn run(
     let over = |bytes: &Vec<u8>| bytes.len() > MAX_BYTES;
     let (truncated, unreaped) = (stdout.as_ref().is_some_and(over), stdout.is_none());
     let evidence = match output {
-        Some(path) => files::output(path),
+        Some(path) => files::output(top, path),
         None => stdout.unwrap_or_default(),
     };
     if truncated || over(&evidence) {

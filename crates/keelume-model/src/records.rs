@@ -155,7 +155,7 @@ pub struct ExecutionEnv {
 }
 
 /// Cases by outcome: `skipped` holds every case that neither passed nor failed.
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Counts {
     pub passed: usize,
@@ -164,7 +164,7 @@ pub struct Counts {
 }
 
 /// One case an output reported, under the ID its format gives it (EVID-03).
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 pub struct CaseResult {
     pub id: String,
@@ -173,7 +173,7 @@ pub struct CaseResult {
 
 /// How a case ended. `skip` covers a skipped or cached case, `error` an errored or unfinished
 /// one; neither passes.
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
     Pass,

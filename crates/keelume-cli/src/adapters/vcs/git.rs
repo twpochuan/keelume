@@ -1,12 +1,11 @@
 //! Git, run as a child process with an argument vector and never through a shell. Only parsed
 //! values leave this module: never Git's own messages.
 
-use keelume_core::ports::Vcs;
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
     fs,
-    io::{self, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
 };
@@ -27,6 +26,8 @@ type Env<'a> = [(&'a str, &'a OsStr)];
 /// Git in `dir` with the environment variables `env`, reading nothing and showing no message.
 fn command<A: AsRef<OsStr>>(dir: &Path, args: &[A], env: &Env) -> Command {
     let mut command = Command::new("git");
+    // Even a temporary index would otherwise leave sharedindex files in the real repository.
+    command.args(["-c", "core.splitIndex=false"]);
     command.arg("-C").arg(dir).args(args);
     command.envs(env.iter().copied());
     command.stdin(Stdio::null()).stderr(Stdio::null());
@@ -54,6 +55,33 @@ pub(crate) fn top(dir: &Path) -> Result<PathBuf, String> {
     line(stdout).map(PathBuf::from)
 }
 
+/// Each linked worktree has a distinct Git directory, even when sharing objects and refs.
+pub(crate) fn private_dir(top: &Path) -> Result<PathBuf, String> {
+    line(git(top, &["rev-parse", "--absolute-git-dir"], &[])?).map(PathBuf::from)
+}
+
+/// Match one literal path in the index including staged deletions, or among ignored
+/// untracked files only. An unborn branch has no HEAD entries.
+pub(crate) fn listed(
+    top: &Path,
+    path: &str,
+    has_head: bool,
+    ignored: bool,
+) -> Result<bool, String> {
+    let mut args = vec!["--literal-pathspecs", "ls-files", "-z"];
+    if has_head {
+        args.push("--with-tree=HEAD");
+    }
+    if ignored {
+        args.extend(["--others", "--ignored", "--exclude-standard"]);
+    }
+    args.extend(["--", path]);
+    let bytes = git(top, &args, &[])?;
+    Ok(bytes
+        .split(|b| *b == 0)
+        .any(|entry| entry == path.as_bytes()))
+}
+
 /// The commit that `reference` names in the repository of `dir` (CHECK-01).
 pub(crate) fn commit(dir: &Path, reference: &str) -> Result<String, String> {
     let peeled = format!("{reference}^{{commit}}");
@@ -73,19 +101,53 @@ pub(crate) fn files(
 ) -> Result<Option<Files>, String> {
     let pathspec = format!("./{prefix}");
     let listing = git(dir, &["ls-tree", "-r", "-z", commit, "--", &pathspec], &[])?;
-    let mut files = Vec::new();
-    for entry in String::from_utf8_lossy(&listing).split('\0') {
+    let listing = String::from_utf8_lossy(&listing);
+    let mut objects = Vec::new();
+    for entry in listing.split('\0') {
         // `<mode> <type> <object>\t<path>`, the path relative to `dir`; mode `120000` for a link.
         let fields: Vec<&str> = entry.splitn(4, [' ', '\t']).collect();
         if let [mode, "blob", object, path] = fields[..]
             && let Some(path) = path.strip_prefix(prefix)
             && keep(mode, path)
         {
-            let bytes = git(dir, &["cat-file", "blob", object], &[])?;
-            files.push((path.to_owned(), bytes));
+            objects.push((path, object));
         }
     }
+    let files = blobs(dir, objects).map_err(|_| "a Git command failed")?;
     Ok((!listing.is_empty()).then_some(files))
+}
+
+/// Read each reply before writing the next object ID, so neither pipe can fill and stall Git.
+fn blobs(dir: &Path, objects: Vec<(&str, &str)>) -> io::Result<Files> {
+    if objects.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = command(dir, &["cat-file", "--batch=%(objectsize)"], &[])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let input = child.stdin.as_mut().expect("piped input");
+    let mut output = BufReader::new(child.stdout.take().expect("piped output"));
+    let read = |(path, object): (&str, &str)| {
+        writeln!(input, "{object}")?;
+        let mut header = String::new();
+        output.read_line(&mut header)?;
+        let size: usize = header
+            .trim_end()
+            .parse()
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        let mut bytes = vec![0; size + 1];
+        output.read_exact(&mut bytes)?;
+        bytes.pop(); // Git appends a newline even for a blob with no final newline.
+        Ok((path.to_owned(), bytes))
+    };
+    let files = objects.into_iter().map(read).collect();
+    drop(output);
+    // wait closes stdin and reaps Git, including when a blob could not be read.
+    if !child.wait()?.success() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    files
 }
 
 /// The symbolic links of `commit`'s tree, by path from the top, with the target text that
@@ -230,21 +292,43 @@ pub(crate) fn hidden(top: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
+/// Gitlinks capture new commits but not edits or untracked files in a submodule (CHECK-01).
+pub(crate) fn dirty_submodules(top: &Path) -> Result<Vec<String>, String> {
+    let args = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "-uno",
+        "--ignore-submodules=none",
+        "--no-renames",
+    ];
+    let status = git(top, &args, &[])?;
+    let mut paths = Vec::new();
+    for entry in String::from_utf8_lossy(&status).split_terminator('\0') {
+        // Ordinary records: 1 XY S<commit><modified><untracked> mH mI mW hH hI path
+        let fields: Vec<_> = entry.splitn(9, ' ').collect();
+        if let ["1", _, state, _, _, _, _, _, path] = fields[..]
+            && state.starts_with('S')
+            && state.contains(['M', 'U'])
+        {
+            paths.push(path.to_owned());
+        }
+    }
+    Ok(paths)
+}
+
 /// Whether a path from the top is a product file rather than the in-repo root or local file.
 fn product(path: &str) -> bool {
     !path.starts_with(".keelume/") && path != ".keelume-local.toml"
 }
 
-pub(crate) struct Git;
-
-impl Vcs for Git {
-    fn version(&self) -> Option<String> {
-        let output = Command::new("git").arg("--version").output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        parse_version(&String::from_utf8_lossy(&output.stdout))
+pub(crate) fn version() -> Option<String> {
+    let output = Command::new("git").arg("--version").output().ok()?;
+    if !output.status.success() {
+        return None;
     }
+    parse_version(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// Keeps only the dotted number from a banner such as `git version 2.47.1.windows.1`,

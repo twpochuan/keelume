@@ -6,8 +6,9 @@ output or written file may show. The fixture's Waived and Planned parts are opt-
 ## Fixture
 `demo` ignores `out/`; `B` holds `emit.py`, `src/a.rs` and `.keelume/`; `H`, checked out, edits `src/a.rs` on it.
 Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is `keelume check --base B --format json`.
-- `keelume.toml`: as `init` writes it, but `id = "demo"`, seat `authority = ["review", "security"]` and `[checks.unit]`
-  running `["python3", "emit.py"]`, `format = "junit"`, `output = "out/unit.xml"`.
+- `keelume.toml`: as `init` writes it, with `id = "demo"`, `min_keelume_version = "2.0.0-dev.0"` and the extra seat
+  `authority = ["review", "security"]`. `[checks.unit]` runs `["python3", "emit.py"]`, `format = "junit"`,
+  `output = "out/unit.xml"`.
 - `INV-001`: `active`, `revision = 1`, `api = ["unit:demo::ok"]`, `worker = ["unit:demo::deny"]`; Waived: `EXC-001`,
   scope `window`, 2027-01-02 to 2027-01-31, backed by the matching `exception` decision `DEC-0001`.
 - `out/pass.xml` passes JUnit cases `demo::ok`, `demo::deny`; `fail` and `skip` variants change `demo::ok`; `emit.py`
@@ -30,8 +31,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `expired`; `DEC-0001` with another `expires_on`, or withdrawn, -> 2 keeping `unauthorized_exception` (with `pass`,
   Slice 2 on: 1); no `DEC-0001` -> 3; a second backed, active `window` exception -> 2 `overlapping_exceptions`.
 - P06 (STORE-05, STORE-03, GEN-05) C: Waived; `H` raising INV-001 to `revision = 2` with a new `statement` and a live
-  `amend` `DEC-0002` of its revision and digest -> 0, both in `governance_changes`; CRLF, comments and key order change
-  no digest. N: `revision = 1`, amend matching -> 1 `revision_not_raised`.
+  `amend` `DEC-0002` plus a new matching waiver decision -> 0; CRLF, comments and key order change no digest.
+  N: `revision = 1`, matching decisions -> 1 `revision_not_raised`. Keeping the old waiver at revision 2 with `pass`
+  -> 1 `unauthorized_exception`. Changing only a check list also invalidates the old waiver's digest.
 - P07 (GEN-03, GEN-04) C: Waived, its root committed in another Git work tree at the canary path, named by flag or
   `KEELUME_DIR` -> 0, `external-governance-dir`. N: an invalid INV-001 there, or that root outside Git -> 3.
 - P08 (STORE-01, STORE-02) C: Waived with `.keelume-local.toml` `ignore = ["tmp"]` -> 0. N: `schema_version = 2`
@@ -66,6 +68,20 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   digest taken without EXC-001, or deleting INV-002 with a live `withdraw` -> 0. N: no or stale `amend` -> 1
   `unauthorized_change`, as for INV-002 deleted unbacked or `keelume.toml` edited without an `amend` of `demo`; editing
   `DEC-0001` or a receipt committed at `B` -> 1 `decision_changed`, `evidence_changed`.
+- P11a (RUN-01, STORE-04) C: rerun on an ignored stale output -> 0. N: empty program, tracked, staged or unignored
+  existing output, local settings as output, a report in the root or a directory replacing either report file -> 3,
+  no command or data loss. A new output link to a passing file -> 2 `not_run`.
+  A concurrent second run in the same checkout -> 3; runs in separate checkouts sharing one root both persist.
+- P12a (RUN-02, CHECK-01) C: a clean submodule allows a receipt. N: edits or untracked files there -> 2
+  `dirty_submodule`, no receipt. Tracked local settings -> 3. A first check changing product or index visibility
+  -> 2 `tree_changed`, no later check runs even if it would restore the original tree.
+- P13a (RUN-03, EVID-01) C: same tree and check, run pass, fail, pass -> 0, 1, 0; plain check after each agrees,
+  two immutable receipts, two cases counted each time. N: rerun without `demo::deny` -> 2 `missing_required_id`
+  even with an explicit pass. Timeout then plain check -> 2, no old pass. Explicit failure plus pass -> 2 CONFLICT.
+- P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
+  N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
+- P15a (STORE-01, EVID-03) N: wrong XML root, Go test with no package, a bad receipt ID, hash or counts -> 3
+  as explicit input. A malformed stored receipt or TOML field -> 3 naming the file without echoing its values.
 ## Slice 3
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,

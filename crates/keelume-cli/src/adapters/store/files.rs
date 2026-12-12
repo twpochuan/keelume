@@ -115,9 +115,13 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
 
 /// The bytes that a run left at its `output` path, none unless a regular file is there: a pipe
 /// or a device would keep its reader waiting past every bound of a run (RUN-02).
-pub(crate) fn output(path: &Path) -> Vec<u8> {
-    let regular = path.is_file().then(|| read(path).ok()).flatten();
-    regular.unwrap_or_default()
+pub(crate) fn output(top: &Path, path: &Path) -> Vec<u8> {
+    let file = path.symlink_metadata().is_ok_and(|m| m.is_file());
+    if file && within(path, top).is_some() {
+        read(path).unwrap_or_default()
+    } else {
+        Vec::new()
+    }
 }
 
 /// The bytes of an evidence input, which may hold no more than a record (EVID-01).
@@ -139,9 +143,10 @@ pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
 
 /// The record files of a root on disk, sorted by root-relative path. Each name is matched
 /// exactly, as in a commit.
-pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub(crate) fn records(root: &Path, receipts: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut paths = Vec::from_iter(child(root, "keelume.toml").map(|_| "keelume.toml".to_owned()));
-    for dir in ["invariants", "decisions", "evidence"] {
+    let dirs = ["invariants", "decisions"];
+    for dir in dirs.into_iter().chain(receipts.then_some("evidence")) {
         let entries = child(root, dir).and_then(|dir| fs::read_dir(dir).ok());
         for entry in entries.into_iter().flatten().flatten() {
             if let Some(name) = entry.file_name().to_str() {
@@ -158,10 +163,42 @@ pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     paths.into_iter().map(record).collect()
 }
 
-/// Takes the lock of the root at `root` on its file `.keelume.lock`, asking every 100 ms for
-/// 10 s while another process holds it (STORE-04). The lock lasts until the returned file is
-/// dropped. The file stays empty and is never deleted, so that every writer locks one file.
-pub(crate) fn lock(root: &Path) -> Result<fs::File, String> {
+const WRITE_ERROR: &str = "a report file or a receipt cannot be written";
+
+/// Reject both report destinations before either is staged or a command starts.
+pub(crate) fn reports(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
+    let paths = ["keelume-report.json", "keelume-report.md"].map(|name| dir.join(name));
+    if within(dir, root).is_some()
+        || !nearest(dir).is_some_and(|p| p.is_dir())
+        || paths.iter().any(|p| p.is_dir())
+    {
+        return Err(WRITE_ERROR.to_owned());
+    }
+    Ok(paths)
+}
+
+pub(crate) fn present(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// Resolve aliases and relative names before deriving an opaque local key.
+pub(crate) fn identity(root: &Path) -> String {
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    decode::sha256_hex(real.as_os_str().as_encoded_bytes())
+}
+
+/// The latest attempt in this work tree. An empty marker suppresses all automatic credit.
+pub(crate) fn selected(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(id) => Ok(Some(id.trim().to_owned())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("cannot read the last check attempt".to_owned()),
+    }
+}
+
+/// Wait up to ten seconds for a root writer. A competing work tree run fails immediately.
+/// The empty file stays in place. The lock lasts until the returned handle is dropped.
+pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
     let file = fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -172,9 +209,10 @@ pub(crate) fn lock(root: &Path) -> Result<fs::File, String> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
-            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+            Err(TryLockError::WouldBlock) if wait && Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(100));
             }
+            Err(_) if !wait => return Err("the work tree is locked".to_owned()),
             Err(_) => return Err("the governance root is locked".to_owned()),
         }
     }
@@ -184,13 +222,12 @@ pub(crate) fn lock(root: &Path) -> Result<fs::File, String> {
 /// exists: it stays as it is (STORE-04).
 pub(crate) fn receipt(root: &Path, id: &str) -> Option<PathBuf> {
     let path = root.join("evidence").join(format!("{id}.json"));
-    path.symlink_metadata().is_err().then_some(path)
+    (!present(&path)).then_some(path)
 }
 
 /// Writes each text and a final line break as its file, creating its directory when missing.
 /// Every one is first written whole beside its file, under a name of this process, and renamed
-/// once all of them are: no reader sees part of a file (STORE-04), and a fault leaves none of
-/// these (GEN-02).
+/// once all are staged. Readers always see a whole file (STORE-04).
 pub(crate) fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
     let temporary = |path: &Path| path.with_added_extension(format!("{}.tmp", process::id()));
     let stage = |(path, text): &(PathBuf, String)| {
@@ -204,7 +241,7 @@ pub(crate) fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
             let _ = fs::remove_file(temporary(path));
         }
     }
-    written.map_err(|_| "a report file or a receipt cannot be written".to_owned())
+    written.map_err(|_| WRITE_ERROR.to_owned())
 }
 
 /// Creates the root and its `keelume.toml`, unless that file exists: then it keeps every byte

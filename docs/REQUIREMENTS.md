@@ -46,10 +46,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   malformed or non-Unicode argument prints just `keelume: invalid arguments; see 'keelume --help'` on stderr, exit 3.
 - GEN-02 (Reset) Exits rank `CONFIG_ERROR` 3 > `INCOMPLETE` or `CONFLICT` 2 > `VIOLATION` 1 > `PASS` 0: a judgment exits
   with its worst outcome, judging each obligation alone and reporting every finding; `OBSERVED` (0) arises only per
-  CHECK-02. An exit 3 writes nothing and prints just one stderr line, `keelume: <reason>`, echoing no argument.
+  CHECK-02. Exit 3 prints one stderr line, `keelume: <reason>`, echoing no argument or decoder input. Validate before
+  running commands or publishing files. An I/O error cannot undo a command, an attempt marker or a published file.
 - GEN-03 (Reset) Targets: `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`,
   `aarch64-unknown-linux-gnu` (glibc <= 2.35); offline, no telemetry. Output and written files show forward-slash
   workspace- or root-relative paths and IDs, never an absolute path, root location, user name or environment value.
+  Policy authors supply public logical IDs. In reports and receipts each `::` part of a producer case ID absent from
+  that check's declared locators is shown as `#` and its lowercase SHA-256. This keeps suffix matching and ambiguity.
 - DOCTOR-01 (Reset) `doctor` prints exactly `Version: <version>`, `Target: <GEN-03 triple>` and
   `Git: <dotted numeric version>`, no verdict, exit 0; else it exits 3 with `keelume: this platform has no native
   Keelume release` or, failing only Git, `keelume: Git is unavailable`.
@@ -67,22 +70,25 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - STORE-01 (Slice 1) Readers exit 3, naming the file, on a file over 4 MiB, malformed TOML or JSON, `schema_version` not
   1 (`unsupported_schema_version`, before later faults), an unknown, missing, duplicate or mistyped field, an `id`
   unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a duplicate ID, a dangling
-  reference (bar decision targets), an INV or requirement without a surface, an empty `command`, `default` seat list or
-  check list, or a `min_keelume_version` above the binary's (SemVer order).
+  reference (bar decision targets), an INV or requirement without a surface, an empty `command`, program name,
+  `default` seat list or check list, or a `min_keelume_version` above the binary's (SemVer order).
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
 - STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records. A decision binds an INV's
   digest without `[[exceptions]]`.
-- STORE-04 (Slice 2) Writers but `init` lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and replace files
-  atomically; concurrent writes all persist. `DEC-NNNN` takes the next free number from `0001`, a receipt `EV-` and the
-  first 12 hex digits of the digest of its `check_id` to `raw_sha256`; neither is rewritten.
+- STORE-04 (Slice 2) Record writers except `init` lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and
+  preserve concurrent records. `DEC-NNNN` takes the next free number from `0001`. A receipt ID is `EV-` and the
+  first 12 hex digits of the digest of its `check_id` to `raw_sha256`. Neither is rewritten.
+  Reports and receipts are staged together and replaced atomically per file.
+  A second concurrent `--run` in one work tree exits 3. Separate work trees can run against the same external root.
 - STORE-05 (Slice 1) An INV's `revision` never falls from the root's base to head side and rises with any change but to
   check lists or `[[exceptions]]`, else VIOLATION `revision_not_raised`.
 - INIT-01 (Slice 1) `init` creates the root (`--in-repo`: `.keelume/`) with only `keelume.toml`: `id = "project"`, the
   binary's version as `min_keelume_version`, `[review_seats] default = ["review"]`; exit 0, and reruns change no byte.
-- STATUS-01 (Slice 1) `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0;
+- STATUS-01 (Slice 1) `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0.
+  An INV with exceptions also shows the `bound_digest` without them, for writing a decision.
   `--compact` prints `policy_digest`, `pending_count`, `blockers` (first 10 by ID), `truncated`, `next_permitted`
   (shipped ones of `check`, plus `review` for `--role verifier`, `decide`, `release-check` for `owner`) and `next`
   (`check`, or if shipped `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
@@ -90,34 +96,53 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at
   both refs. A bad ref exits 3; assume-unchanged, skip-worktree or unmerged entries are INCOMPLETE `hidden_index_entry`.
+  When judging or running in the work tree, tracked or staged `.keelume-local.toml` exits 3. Submodules with modified
+  or untracked files are INCOMPLETE `dirty_submodule`; a gitlink records only a commit.
 - CHECK-02 (Slice 1) Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
   `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured`, inert with a root; `.keelume/` on the base side
   alone exits 3. Without an active INV: INCOMPLETE `no_active_commitments`. Each active INV surface is an obligation
   `<INV>/<surface>`, PASS without a `missing` gap, else as its worst (EVID-02; `no_evidence`: a check without input).
 - CHECK-03 (Slice 1) An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
-  `scope` and dates (else VIOLATION `unauthorized_exception`); decisions are live unless a `withdraw` targets them. At
+  `scope`, dates, current `target_revision` and STORE-03 `target_digest` (else VIOLATION `unauthorized_exception`).
+  The scope labels the INV-wide waiver. Decisions are live unless a `withdraw` targets them. At
   `as_of` it is `upcoming` or `expired` (notices) or `active` (`valid_from` to `expires_on` inclusive). An active,
   authorized one waives every surface of its INV (PASS, `evidence_method` `none`); two active on one INV and `scope`
   are CONFLICT `overlapping_exceptions` (decision chains as `witnesses`, shared dates as `overlap`).
-- RUN-01 (Slice 2) `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3) and spawns nothing once the
-  judgment exits 3 or holds a VIOLATION; each check an unwaived obligation names then runs once, its `command` as an
-  argument vector without shell at the work tree top, after deleting its `output`, which (else stdout) is its evidence.
+- RUN-01 (Slice 2) `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Governance violations
+  block execution, evidence gaps and failed cases allow retry. Run each check of unwaived obligations once in byte
+  order, as an argument vector without shell at the work tree top. Read its `output`, else stdout. Before execution
+  remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
+  Never use the top-level local settings file as an output. A newly created symlink cannot supply run evidence.
 - RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s; only stdout is kept, to 4 MiB. A run is
   INCOMPLETE, crediting nothing, on `not_run` (no start or decodable output), `timeout`, `signal`, `output_truncated`,
-  `unreaped` (pipes open 5 s past exit), `command_failed` (nonzero exit, no failure), `tree_changed` (unignored `output`
-  too), or `policy_changed`. Others on a clean `HEAD` (its tree, no entry hidden) write a `keelume-receipt` v1 (none
-  over 4 MiB) with the host's `execution_env`. `--report-dir DIR` also writes `DIR/keelume-report.json` and `.md`.
+  `unreaped` (pipes open 5 s past exit) or `command_failed` (nonzero exit, no failure). After each child, a change to
+  the product tree (unignored output too), hidden entries, local ignores or dirty submodules gives `tree_changed`;
+  a changed policy read from disk gives `policy_changed`. Either stops execution and voids all runs of this invocation.
+  Other runs on a clean `HEAD` (its tree, no hidden entries or dirty submodules) write a `keelume-receipt` v1 with
+  the host's `execution_env`, including failed cases. Skip receipts over 4 MiB. `--report-dir DIR` writes
+  `DIR/keelume-report.json` and `.md`. Before execution reject a directory in either file's place, a non-directory
+  parent or a report directory inside or equal to the governance root (exit 3).
 - EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side receipts count too.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
+  Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
+  object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
+- RUN-03 (Slice 2) A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
+  supply cases missing from that run. In this work tree, `check` and `status` on WORKTREE automatically credit only
+  the latest local attempt's receipt per root, tree, check ID and digest, OS and architecture. Starting an attempt
+  clears that selection until it leaves a receipt. An interrupted or timed-out run cannot revive an earlier pass.
+  The selection stays in Git's worktree directory. A commit head or a checkout with no such attempt uses all matching
+  receipts of its own head side. An explicit receipt is always judged under EVID-01.
 - EVID-02 (Slice 2) Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
   (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
-- EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) names cases `<classname>::<name>`: `<failure>` fails,
+- EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
+  case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
-  action; none, a `(cached)` package or one failing with no failed test (case `<Package>`) is `not_executed`. An entry
+  action. A test needs a nonempty package. No final action, a `(cached)` package or one failing with no failed test
+  (case `<Package>`) is `not_executed`. An entry
   `E` names each case whose ID is `E` or ends in `::E`. `cratelens-v2` output is one case (`:<case>` entries exit 3),
   passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
 - GUARD-01 (Slice 2) A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified

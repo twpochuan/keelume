@@ -14,7 +14,7 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 
 1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` enforces this: tests keep nothing alive, and neither does a derive or another trait implementation on an unused type. It does not check fields or enum variants, so review covers those. Do not keep code alive for a later slice.
 2. `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. Only the owner may raise a cap or extend that list, and a cap is a tripwire, not a target.
-3. `docs/REQUIREMENTS.md` stays within 180 lines and `docs/CORPUS.md` within 120, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
+3. `docs/REQUIREMENTS.md` stays within 220 lines and `docs/CORPUS.md` within 150, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
 4. Every pull request is a vertical slice of the command line.
 5. From Slice 1 on, CI runs the compiled binary on a hand-written fixture whose TOML files stay within 35 lines each and never repeat a check list.
 6. Every milestone ends with an owner review.

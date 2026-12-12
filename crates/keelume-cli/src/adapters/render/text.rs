@@ -5,19 +5,18 @@ use keelume_model::HostReport;
 pub(crate) fn doctor(version: &str, host: &HostReport) -> String {
     format!(
         "Version: {version}\nTarget: {}\nGit: {}",
-        host.target.triple(),
-        host.git_version
+        host.target, host.git_version
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use keelume_model::{HostReport, NativeTarget};
+    use keelume_model::HostReport;
 
     #[test]
     fn doctor_lists_version_target_and_git() {
         let host = HostReport {
-            target: NativeTarget::LinuxArm64,
+            target: "aarch64-unknown-linux-gnu",
             git_version: "2.47.1".to_owned(),
         };
         assert_eq!(

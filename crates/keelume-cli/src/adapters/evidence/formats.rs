@@ -21,12 +21,16 @@ pub(crate) fn cases(format: &Format, bytes: &[u8]) -> Option<Vec<CaseResult>> {
 /// so no entity is ever declared or expanded.
 fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
     let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
+    let root = document.root_element();
+    if !root.has_tag_name("testsuite") && !root.has_tag_name("testsuites") {
+        return None;
+    }
     let mut cases = Vec::new();
     for case in document
         .descendants()
         .filter(|n| n.has_tag_name("testcase"))
     {
-        let name = case.attribute("name")?;
+        let name = case.attribute("name").filter(|name| !name.is_empty())?;
         let id = match case.attribute("classname") {
             Some(classname) if !classname.is_empty() => format!("{classname}::{name}"),
             _ => name.to_owned(),
@@ -68,6 +72,11 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         // serde would read a struct from an array of its fields too, which no event is.
         line.trim_ascii_start().starts_with(b"{").then_some(())?;
         let event: Event = serde_json::from_slice(line).ok()?;
+        if event.package.is_empty()
+            && (!event.test.is_empty() || !event.action.starts_with("build-"))
+        {
+            return None;
+        }
         if event.test.is_empty() {
             // A package's own events: its result line, then its final action.
             if event.output.contains("\t(cached)") {

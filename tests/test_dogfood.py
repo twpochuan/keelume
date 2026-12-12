@@ -159,11 +159,14 @@ def verify(executable):
 
 
 def show_runs(report, environment):
-    """Runs once more each check whose run left a finding and prints the end of what it prints,
-    which Keelume never shows (RUN-02). That rerun also replaces the check's output file."""
+    """Rerun checks for diagnostics (RUN-02) without replacing their original output files."""
     import tomllib  # In Python from 3.11 on, which only this failure path needs.
     checks = tomllib.loads((FIXTURE / "keelume.toml").read_text(encoding="utf-8"))["checks"]
     for name in sorted({finding["subject"] for finding in report["findings"]} & set(checks)):
+        output = checks[name].get("output")
+        if output and (REPOSITORY / output).exists():
+            print(f"Skipping diagnostic rerun of {name} to preserve {output}.")
+            continue
         command = checks[name]["command"]
         try:
             result = subprocess.run(command, cwd=REPOSITORY, env=environment,

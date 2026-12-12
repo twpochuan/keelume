@@ -2,18 +2,19 @@
 
 mod adapters;
 mod args;
+mod roots;
 
 use adapters::{
     evidence::formats,
     exec::child,
     render::{report, text},
     store::{decode, files},
-    vcs::git::{self, Git},
+    vcs::git,
 };
 use args::{Command, Format};
 use keelume_core::{
     check::{self, Facts},
-    evidence::{Evidence, Input},
+    evidence::{Evidence, Input, Source, credited},
     root::{Root, civil_date},
 };
 use keelume_model::records::{Check, ExecutionEnv, Outcome, Receipt};
@@ -100,9 +101,14 @@ fn doctor() -> Result<String, String> {
     } else {
         ""
     };
-    keelume_core::doctor(env::consts::OS, env::consts::ARCH, target_env, &Git)
-        .map(|host| text::doctor(VERSION, &host))
-        .map_err(|error| error.to_string())
+    keelume_core::doctor(
+        env::consts::OS,
+        env::consts::ARCH,
+        target_env,
+        git::version(),
+    )
+    .map(|host| text::doctor(VERSION, &host))
+    .map_err(|error| error.to_string())
 }
 
 /// The root a command names (GEN-04): `--governance-dir`, else `KEELUME_DIR`.
@@ -140,26 +146,7 @@ fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), 
 }
 
 fn check(args: args::Check) -> Result<(String, u8), String> {
-    let (report, _, due) = judgment(&args)?;
-    // Once receipts are due, the root's lock covers every write (STORE-04).
-    let lock = due
-        .as_ref()
-        .map(|(root, _)| files::lock(root))
-        .transpose()?;
-    let mut written = Vec::new();
-    if let Some(dir) = &args.report_dir {
-        // Both texts as `--format json` and `--format markdown` print them (RUN-02).
-        let (json, markdown) = (report::json(&report), report::text(&report, true));
-        written.push((dir.join("keelume-report.json"), json));
-        written.push((dir.join("keelume-report.md"), markdown));
-    }
-    if let Some((root, receipts)) = &due {
-        // A receipt that exists stays as it is (STORE-04).
-        let file = |r: &Receipt| Some((files::receipt(root, &r.id)?, report::json(r)));
-        written.extend(receipts.iter().filter_map(file));
-    }
-    files::write(&written)?;
-    drop(lock);
+    let (report, _) = judgment(&args)?;
     let code = match report.verdict {
         Verdict::Observed | Verdict::Pass => 0,
         Verdict::Violation => 1,
@@ -176,7 +163,7 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
 /// `status`: the judgment of `check` with its defaults, viewed whole or compact; it exits 0
 /// whatever the verdict (STATUS-01).
 fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
-    let (report, head, _) = judgment(&args)?;
+    let (report, head) = judgment(&args)?;
     let head = head.expect("a judgment that allows no unconfigured checkout has a root");
     let view = check::status(&head, &report);
     let text = match (compact, args.format) {
@@ -189,20 +176,29 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
     Ok((text, 0))
 }
 
-/// The receipts that a judgment leaves to write, with the root on disk that takes them.
-type Due = Option<(PathBuf, Vec<Receipt>)>;
-
-/// The judgment `check` and `status` share, with the head side's root, `None` when the
-/// checkout is unconfigured (CHECK-02). Every record and evidence input is decoded and
-/// validated, and the local file read, before Git builds the head tree, which writes no Git
-/// object either (GEN-02). Under `--run` it is judged again once the checks it names have run,
-/// and their receipts may be due.
-fn judgment(args: &args::Check) -> Result<(Report, Option<Root>, Due), String> {
+/// Read the same facts for check and status. A run holds the work tree lock from validation
+/// through publication. Independent work trees take the root lock only to publish receipts.
+fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let top = git::top(Path::new("."))?;
+    let private = git::private_dir(&top)?;
+    let _run = args.run.then(|| files::lock(&private, false)).transpose()?;
     let named = named(args.governance_dir.clone());
     if let Some(root) = &named {
         locate(root, &top, false)?;
     }
+    let root = named.clone().unwrap_or_else(|| top.join(".keelume"));
+    let paths = args
+        .report_dir
+        .as_ref()
+        .map(|d| files::reports(d, &root))
+        .transpose()?;
+    let publish = |report: &Report, mut written: Vec<(PathBuf, String)>| {
+        if let Some([json, md]) = paths {
+            written.insert(0, (md, report::text(report, true)));
+            written.insert(0, (json, report::json(report)));
+        }
+        files::write(&written)
+    };
     let base = git::commit(&top, &args.base)?;
     let commit = args
         .head
@@ -215,65 +211,52 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>, Due), String> {
     if at_commit && commit != checked_out {
         return Err(UNCLEAN.to_owned());
     }
-    let (base_files, head_files) = sides(&top, named.as_deref(), &base, commit.as_deref())?;
-    if head_files.is_none() && base_files.is_some() {
-        return Err("the head side has no governance root".to_owned());
-    } else if head_files.is_none() && !args.allow_unconfigured {
-        return Err("there is no governance root; run 'keelume init'".to_owned());
-    }
-    let mut roots = None;
-    if let Some(head_files) = head_files {
-        let base = decode::root(&base_files.unwrap_or_default())?;
-        let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
-        for side in base.iter().chain([&head]) {
-            side.validate(VERSION)?;
-        }
-        // Outputs follow the head's own symbolic links: for `WORKTREE` those on disk, for a
-        // head commit those of its tree, never the disk's, read only when it has an output.
-        let linked = head.outputs().next().and(commit.as_deref());
-        let links = linked.map(|c| git::links(&top, c)).transpose()?;
-        files::followed(&top, links.as_ref(), &head.project.path, head.outputs())?;
-        if args.run {
-            // A run deletes its output on disk, through the disk's links whatever the head.
-            files::followed(&top, None, &head.project.path, head.outputs())?;
-        }
-        roots = Some((base, head));
-    }
-    // An unconfigured checkout declares no check.
-    let none = BTreeMap::new();
-    let checks = roots
-        .as_ref()
-        .map_or(&none, |(_, head)| &head.project.record.checks);
-    let (inputs, receipts) = evidence(&args.evidence, checks)?;
+    let roots = roots::load(&top, named.as_deref(), &base, commit.as_deref(), args)?;
+    let head = roots.as_ref().map(|(_, head)| head);
+    let (inputs, receipts) = evidence(&args.evidence, head)?;
     // The local file and the index's hidden entries matter only for the work tree: that of a
     // `WORKTREE` head, or the one where checks run.
-    let (ignore, hidden) = match commit.is_none() || args.run {
-        true => (files::ignore(&top)?, git::hidden(&top)?),
-        false => (Vec::new(), Vec::new()),
+    let worktree = || {
+        if git::listed(&top, decode::LOCAL, checked_out.is_some(), false)? {
+            return Err("the local settings file must be untracked".to_owned());
+        }
+        Ok((
+            files::ignore(&top)?,
+            git::hidden(&top)?,
+            git::dirty_submodules(&top)?,
+        ))
     };
+    let (ignore, hidden, dirty) = if commit.is_none() || args.run {
+        worktree()?
+    } else {
+        Default::default()
+    };
+    let clean = hidden.is_empty() && dirty.is_empty();
     let (tree_sha, changed) = git::tree(&top, &base, commit.as_deref(), &ignore)?;
     // A commit head runs checks only on a clean work tree: no index entry hidden, and the
     // head's product tree (RUN-01).
-    if at_commit && (!hidden.is_empty() || git::tree(&top, &base, None, &ignore)?.0 != tree_sha) {
+    if at_commit && (!clean || git::tree(&top, &base, None, &ignore)?.0 != tree_sha) {
         return Err(UNCLEAN.to_owned());
     }
     // Runs may change the root of a `WORKTREE` head, or an external one, read from disk.
     let on_disk = commit.is_none() || named.is_some();
-    let facts = Facts {
+    let mut facts = Facts {
         trust_tier: match named {
             Some(_) => "external-governance-dir",
             None => "advisory-in-repo",
         },
-        policy_digest: roots
-            .as_ref()
-            .map(|(_, head)| decode::digest(&head.digests())),
+        policy_digest: head.map(|h| decode::digest(&h.digests())),
         changed,
+        dirty,
+        run_codes: Vec::new(),
         hidden,
         tree_sha,
         as_of: args.as_of.clone().unwrap_or_else(today),
     };
     let Some((old, head)) = roots else {
-        return Ok((check::observe(facts), None, None));
+        let report = check::observe(facts);
+        publish(&report, Vec::new())?;
+        return Ok((report, None));
     };
     let env = ExecutionEnv {
         os: env::consts::OS.to_owned(),
@@ -283,58 +266,106 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>, Due), String> {
         inputs,
         receipts,
         env: env.clone(),
-        // For `WORKTREE`, the receipts of `HEAD`'s commit are the head's own.
+        selected: BTreeMap::new(),
         commit: commit.or(checked_out.clone()),
-        run_codes: Vec::new(),
     };
-    let report = check::judge(old.as_ref(), &head, facts.clone(), evidence.clone());
-    if !args.run {
-        return Ok((report, Some(head), None));
+    let violations = check::governance(old.as_ref(), &head, &facts);
+    // Markers are local, never governance records. A commit-only judgment cannot see them.
+    let identity = files::identity(&root);
+    let tree = &facts.tree_sha;
+    let marker = |name: &str| {
+        let key = (&identity, tree, name, &head.check_digests[name], &env);
+        private.join("keelume").join(decode::digest(&key))
+    };
+    if args.head.is_none() {
+        for name in head.check_digests.keys() {
+            if let Some(id) = files::selected(&marker(name))? {
+                evidence.selected.insert(name.clone(), id);
+            }
+        }
     }
     let mut ran = Vec::new();
-    for name in check::runs(&head, &report) {
-        let check = &head.project.record.checks[name];
-        ran.push((name, run_check(&top, name, check)));
-    }
-    // No run credits anything once the work tree's product tree has changed, or the policy of
-    // a root read from disk, which changes too when the root no longer decodes (RUN-02).
-    let mut changes = Vec::new();
-    if !git::tree(&top, &base, None, &ignore).is_ok_and(|(tree, _)| tree == facts.tree_sha) {
-        changes.push("tree_changed");
-    }
-    if on_disk && policy(&top, named.as_deref()) != facts.policy_digest {
-        changes.push("policy_changed");
-    }
-    let mut credited = Vec::new();
-    for (name, input) in ran {
-        match input {
-            Ok(input) if changes.is_empty() => credited.push(input),
-            Ok(_) => {}
-            Err(code) => evidence.run_codes.push((name.to_owned(), code)),
+    if args.run {
+        let runs = check::runs(&head, &facts.as_of, &violations);
+        let checks = &head.project.record.checks;
+        let validate = |name: &str| {
+            let output = checks[name].output.iter();
+            for path in files::followed(&top, None, &head.project.path, output)? {
+                if path.eq_ignore_ascii_case(decode::LOCAL) {
+                    return Err("a check cannot replace local settings".to_owned());
+                }
+                if files::present(&top.join(&path))
+                    && !git::listed(&top, &path, checked_out.is_some(), true)?
+                {
+                    return Err("an existing output must be ignored and untracked".to_owned());
+                }
+            }
+            Ok(())
+        };
+        for name in &runs {
+            validate(name)?;
         }
-        let changed = changes.iter().map(|code| (name.to_owned(), *code));
-        evidence.run_codes.extend(changed);
+        for (index, name) in runs.into_iter().enumerate() {
+            if index > 0 {
+                validate(name)?;
+            }
+            files::write(&[(marker(name), String::new())])?;
+            evidence.selected.insert(name.to_owned(), String::new());
+            match run_check(&top, name, &checks[name]) {
+                Ok(input) => ran.push(input),
+                Err(code) => facts.run_codes.push((name.to_owned(), code)),
+            }
+            // Recheck every boundary, before another check could restore the original tree.
+            let stable = worktree().is_ok_and(|(paths, hidden, dirty)| {
+                paths == ignore && hidden == facts.hidden && dirty == facts.dirty
+            }) && git::tree(&top, &base, None, &ignore)
+                .is_ok_and(|(tree, _)| tree == facts.tree_sha);
+            let changed = on_disk && roots::policy(&top, named.as_deref()) != facts.policy_digest;
+            if !stable {
+                facts.run_codes.push((name.to_owned(), "tree_changed"));
+            }
+            if changed {
+                facts.run_codes.push((name.to_owned(), "policy_changed"));
+            }
+            if !stable || changed {
+                ran.clear();
+                break;
+            }
+        }
     }
-    evidence.inputs.extend(credited.iter().cloned());
-    let hidden = !facts.hidden.is_empty();
-    let report = check::judge(old.as_ref(), &head, facts, evidence);
-    // Each run that holds no code leaves a receipt of a clean checkout: no index entry hidden,
-    // and the product tree of the checked-out `HEAD`, its commit (RUN-02).
     let mut due = Vec::new();
-    if let Some(commit) = checked_out.filter(|_| !hidden && !credited.is_empty())
-        && git::tree(&top, &base, Some(commit.as_str()), &[])?.0 == report.tree_sha
-    {
-        for input in credited {
-            let digest = &head.check_digests[&input.check];
-            let tree = &report.tree_sha;
-            due.push(decode::receipt_of(input, digest, tree, &env, &commit));
-        }
-        // One that no reader would take, over 4 MiB with its line break, is not due (RUN-02).
-        due.retain(|receipt| report::json(receipt).len() < decode::MAX_BYTES);
+    let commit = checked_out.as_deref().filter(|_| clean && !ran.is_empty());
+    let mut inputs = credited(&head, tree, evidence);
+    inputs.extend(ran);
+    for input in &mut inputs {
+        let stored = matches!(input.source, Source::Receipt | Source::Reused);
+        decode::case_ids(&head, &input.check, &mut input.results, stored);
     }
-    let root = named.unwrap_or_else(|| top.join(".keelume"));
-    let due = (!due.is_empty()).then_some((root, due));
-    Ok((report, Some(head), due))
+    if let Some(commit) = commit
+        && (at_commit || git::tree(&top, &base, Some(commit), &[])?.0 == *tree)
+    {
+        for input in inputs.iter().filter(|i| i.source == Source::Run) {
+            let digest = &head.check_digests[&input.check];
+            let receipt = decode::receipt_of(input, digest, tree, &env, commit);
+            let text = report::json(&receipt);
+            if text.len() < decode::MAX_BYTES {
+                due.push((marker(&input.check), receipt.id, text));
+            }
+        }
+    }
+    let report = check::judge(old.as_ref(), &head, facts, inputs, violations);
+    let mut written = Vec::new();
+    let _writer = (!due.is_empty())
+        .then(|| files::lock(&root, true))
+        .transpose()?;
+    for (path, id, text) in due {
+        if let Some(file) = files::receipt(&root, &id) {
+            written.push((file, text));
+        }
+        written.push((path, id));
+    }
+    publish(&report, written)?;
+    Ok((report, Some(head)))
 }
 
 /// Runs a check at the work tree `top` (RUN-01): its input, else its RUN-02 code. A nonzero
@@ -354,28 +385,21 @@ fn run_check(top: &Path, name: &str, check: &Check) -> Result<Input, &'static st
             check: name.to_owned(),
             raw_sha256: decode::sha256_hex(evidence),
             results,
-            reused: false,
+            source: Source::Run,
         }),
         None => Err("not_run"),
     }
-}
-
-/// The policy digest of the root on disk, `None` once it no longer decodes.
-fn policy(top: &Path, named: Option<&Path>) -> Option<String> {
-    let files = on_disk(top, named).ok().flatten()?;
-    let root = decode::root(&files).ok().flatten()?;
-    Some(decode::digest(&root.digests()))
 }
 
 /// The `--evidence` inputs in order (EVID-01): the output of a declared check, decoded in its
 /// format, or a receipt. Neither a path nor a name is ever echoed.
 fn evidence(
     given: &[(String, PathBuf)],
-    checks: &BTreeMap<String, Check>,
+    head: Option<&Root>,
 ) -> Result<(Vec<Input>, Vec<Receipt>), String> {
     let (mut inputs, mut receipts) = (Vec::new(), Vec::new());
     for (name, path) in given {
-        let check = checks.get(name);
+        let check = head.and_then(|root| root.project.record.checks.get(name));
         if check.is_none() && name != "receipt" {
             return Err("an evidence input names an undeclared check".to_owned());
         }
@@ -389,41 +413,10 @@ fn evidence(
             check: name.clone(),
             results: formats::cases(&check.format, &bytes).ok_or_else(malformed)?,
             raw_sha256: decode::sha256_hex(&bytes),
-            reused: false,
+            source: Source::Native,
         });
     }
     Ok((inputs, receipts))
-}
-
-/// The record files of the root's base and head sides, `None` for a side without a root: a
-/// checkout is unconfigured when neither side has one (CHECK-02).
-fn sides(
-    top: &Path,
-    named: Option<&Path>,
-    base: &str,
-    head: Option<&str>,
-) -> Result<(Option<git::Files>, Option<git::Files>), String> {
-    // An external root's base side is its own repository's `HEAD`, absent before its first
-    // commit, and its head side is on disk. The in-repo root is read at both commits, or on
-    // disk for `WORKTREE` under its exact name, as Git reads it.
-    let (dir, prefix, base, head) = match named {
-        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
-        None => (top, ".keelume/", Some(base.to_owned()), head),
-    };
-    let at = |commit: &str| git::files(dir, commit, prefix, |_, path| decode::is_record(path));
-    let base = base.map(|commit| at(&commit)).transpose()?.flatten();
-    let head = match head {
-        Some(commit) => at(commit)?,
-        None => on_disk(top, named)?,
-    };
-    Ok((base, head))
-}
-
-/// The record files of the root on disk: the named one, else `.keelume/` at the top under its
-/// exact name. `None` without a root.
-fn on_disk(top: &Path, named: Option<&Path>) -> Result<Option<git::Files>, String> {
-    let root = named.map_or_else(|| files::in_repo(top), |root| files::probe(root, false));
-    root.map(|root| files::records(&root)).transpose()
 }
 
 /// Today in UTC, the default `--as-of`.

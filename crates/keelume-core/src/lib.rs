@@ -3,32 +3,19 @@
 pub mod check;
 pub mod evidence;
 mod guard;
-pub mod ports;
 pub mod root;
 
-use keelume_model::{HostReport, NativeTarget};
-use ports::Vcs;
-use std::fmt;
-
-/// Why `keelume doctor` cannot vouch for the host.
-pub enum DoctorError {
-    UnsupportedPlatform,
-    GitUnavailable,
-}
-
-impl fmt::Display for DoctorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::UnsupportedPlatform => "this platform has no native Keelume release",
-            Self::GitUnavailable => "Git is unavailable",
-        })
-    }
-}
+use keelume_model::{HostReport, triple};
 
 /// Checks that the host is a supported native platform with a working Git.
-pub fn doctor(os: &str, arch: &str, env: &str, vcs: &dyn Vcs) -> Result<HostReport, DoctorError> {
-    let target = NativeTarget::from_host(os, arch, env).ok_or(DoctorError::UnsupportedPlatform)?;
-    let git_version = vcs.version().ok_or(DoctorError::GitUnavailable)?;
+pub fn doctor(
+    os: &str,
+    arch: &str,
+    env: &str,
+    git: Option<String>,
+) -> Result<HostReport, &'static str> {
+    let target = triple(os, arch, env).ok_or("this platform has no native Keelume release")?;
+    let git_version = git.ok_or("Git is unavailable")?;
     Ok(HostReport {
         target,
         git_version,
@@ -37,19 +24,11 @@ pub fn doctor(os: &str, arch: &str, env: &str, vcs: &dyn Vcs) -> Result<HostRepo
 
 #[cfg(test)]
 mod tests {
-    use super::{doctor, ports::Vcs};
-
-    struct FakeVcs(Option<&'static str>);
-
-    impl Vcs for FakeVcs {
-        fn version(&self) -> Option<String> {
-            self.0.map(str::to_owned)
-        }
-    }
+    use super::doctor;
 
     fn outcome(os: &str, vcs: Option<&'static str>) -> Result<(&'static str, String), String> {
-        doctor(os, "x86_64", "gnu", &FakeVcs(vcs))
-            .map(|host| (host.target.triple(), host.git_version))
+        doctor(os, "x86_64", "gnu", vcs.map(str::to_owned))
+            .map(|host| (host.target, host.git_version))
             .map_err(|error| error.to_string())
     }
 

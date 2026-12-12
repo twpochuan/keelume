@@ -1,11 +1,11 @@
 //! Record bytes to typed records and their digests (STORE-01, STORE-03), and the receipts that
 //! runs leave, named by their digest (STORE-04). No I/O.
 
-use keelume_core::evidence::{Input, counts};
+use keelume_core::evidence::{Input, tally};
 use keelume_core::root::{Entry, Root, governance_paths};
-use keelume_model::records::{ExecutionEnv, Invariant, Local, Project, Receipt};
+use keelume_model::records::{CaseResult, ExecutionEnv, Invariant, Local, Project, Receipt};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{collections::BTreeMap, mem, slice};
+use std::{collections::BTreeMap, mem};
 
 const PROJECT: &str = "keelume.toml";
 /// The local file at the work tree top.
@@ -66,12 +66,66 @@ pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
     if bytes.len() > MAX_BYTES {
         return Err("the file is over 4 MiB".to_owned());
     }
-    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let invalid = "invalid receipt";
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
     if value.get("schema_version") != Some(&1.into()) {
         return Err("unsupported_schema_version".to_owned());
     }
     // The bytes again, not the value, whose maps keep only the last of two equal keys.
-    serde_json::from_slice(bytes).map_err(|e| e.to_string())
+    let receipt: Receipt = serde_json::from_slice(bytes).map_err(|_| invalid)?;
+    let object = |id: &str| hex(id, 40) || hex(id, 64);
+    if !receipt.id.strip_prefix("EV-").is_some_and(|id| hex(id, 12))
+        || !hex(&receipt.raw_sha256, 64)
+        || !hex(&receipt.check_digest, 64)
+        || !object(&receipt.commit_sha)
+        || !object(&receipt.tree_sha)
+        || receipt.counts != tally(receipt.results.iter())
+    {
+        return Err(invalid.to_owned());
+    }
+    Ok(receipt)
+}
+
+fn hex(text: &str, width: usize) -> bool {
+    text.len() == width
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Only policy-declared case components are public. Represent everything else by stable
+/// digests, keeping the separators used by suffix locators. An old receipt becomes readable
+/// when a previously opaque component is later declared.
+pub(crate) fn case_ids(head: &Root, check: &str, cases: &mut [CaseResult], stored: bool) {
+    let Some(table) = head.project.record.checks.get(check) else {
+        return;
+    };
+    let lists = head
+        .invariants
+        .iter()
+        .flat_map(|i| i.record.surface_checks.values());
+    let entries = lists.flatten().filter_map(|s| s.split_once(':'));
+    let named = entries.filter_map(|(name, id)| (name == check).then_some(id));
+    let required = table.required_ids.iter().flatten().map(String::as_str);
+    let opaque = |part: &str| format!("#{}", sha256_hex(part.as_bytes()));
+    let parts = named.chain(required).flat_map(|id| id.split("::"));
+    let public: BTreeMap<_, _> = parts.map(|part| (opaque(part), part)).collect();
+    for case in cases {
+        let encode = |part: &str| {
+            if part.is_empty() {
+                return String::new();
+            }
+            let known = stored && part.strip_prefix('#').is_some_and(|h| hex(h, 64));
+            let key = if known { part.to_owned() } else { opaque(part) };
+            public.get(&key).map_or(key, |id| id.to_string())
+        };
+        case.id = case
+            .id
+            .split("::")
+            .map(encode)
+            .collect::<Vec<_>>()
+            .join("::");
+    }
 }
 
 /// The receipt of a run's `input` on the host `env` (RUN-02), for the tree `tree_sha` of the
@@ -79,7 +133,7 @@ pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
 /// digits of the digest of its `check_id`, `check_digest`, `tree_sha`, `execution_env` and
 /// `raw_sha256`, as a JSON array (STORE-04).
 pub(crate) fn receipt_of(
-    input: Input,
+    input: &Input,
     check_digest: &str,
     tree_sha: &str,
     env: &ExecutionEnv,
@@ -90,14 +144,14 @@ pub(crate) fn receipt_of(
     Receipt {
         schema_version: 1,
         id,
-        counts: counts(slice::from_ref(&input)).unwrap_or_default(),
-        check_id: input.check,
+        counts: tally(input.results.iter()),
+        check_id: input.check.clone(),
         check_digest: check_digest.to_owned(),
         tree_sha: tree_sha.to_owned(),
         execution_env: env.clone(),
-        raw_sha256: input.raw_sha256,
+        raw_sha256: input.raw_sha256.clone(),
         commit_sha: commit.to_owned(),
-        results: input.results,
+        results: input.results.clone(),
     }
 }
 
@@ -123,7 +177,7 @@ pub(crate) fn ignore(bytes: &[u8]) -> Result<Vec<String>, String> {
 /// fields.
 fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Result<T, String> {
     let fault = |what: &str| format!("{path}: {what}");
-    let message = |error: toml::de::Error| fault(error.message());
+    let message = |_: toml::de::Error| fault("invalid TOML record");
     if bytes.len() > MAX_BYTES {
         return Err(fault("the file is over 4 MiB"));
     }
