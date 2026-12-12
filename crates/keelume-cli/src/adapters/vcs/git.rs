@@ -17,8 +17,8 @@ pub(crate) type Files = Vec<(String, Vec<u8>)>;
 /// The setting under which `git add` takes every file of a sparse checkout's work tree.
 const UNSPARSE: &str = "core.sparseCheckout=false";
 
-/// The pathspecs under which `git add -u` takes the head's tracked files: all but (`:!`) the
-/// in-repo root's, which may be locked, renamed or unreadable while Git walks the work tree.
+/// The pathspecs under which `git add` takes the head's files: all but (`:!`) the in-repo
+/// root's, which may be locked, renamed or unreadable while Git walks the work tree.
 const PRODUCT: [&str; 3] = ["--", ".", ":!.keelume"];
 
 /// Environment variables for a Git command, by name.
@@ -138,7 +138,7 @@ fn write_tree(
     env: &Env,
 ) -> Result<String, String> {
     match commit {
-        Some(commit) => git(top, &["read-tree", commit], env)?,
+        Some(commit) => drop(git(top, &["read-tree", commit], env)?),
         None => {
             // Git compares the content of a file whose time is not before the index's own, and
             // trusts the cached stat data of any other. A copy with a new time would lose that
@@ -153,23 +153,23 @@ fn write_tree(
             copied.map_err(|_| "the Git index cannot be copied")?;
             // Every tracked file's edits and deletions, then the untracked files outside the
             // `ignore` paths, which thus never hide a tracked or staged file. Neither call
-            // reads a file of a root that Git does not ignore, and the root's entries leave the
-            // tree below with the local file's. A sparse checkout would refuse an untracked
-            // file outside its cone, which the head holds; skip-worktree entries stay as they
-            // are either way.
+            // reads a file of the root, whose entries leave the tree below with the local
+            // file's. A sparse checkout would refuse an untracked file outside its cone, which
+            // the head holds; skip-worktree entries stay as they are either way.
             let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
             git(top, &update, env)?;
-            // `git add` fails when told to leave out a path that Git's own patterns ignore,
-            // whatever the index holds of it. Git adds no untracked file there by itself, so
-            // only the other paths are named.
-            let mut excluded = Vec::new();
-            for path in ignore.iter().map(String::as_str).chain([".keelume"]) {
-                if git(top, &["check-ignore", "-q", "--no-index", "--", path], env).is_err() {
-                    excluded.push(format!(":(exclude,literal){path}"));
-                }
+            // Told to leave out a path that Git ignores itself, `git add` exits 1 once it has
+            // added every other file, as it does with 0. It adds no untracked file there
+            // either way.
+            let fixed = ["-c", UNSPARSE, "add", "--all"].into_iter().chain(PRODUCT);
+            let excluded = ignore
+                .iter()
+                .map(|path| format!(":(exclude,literal){path}"));
+            let add: Vec<String> = fixed.map(String::from).chain(excluded).collect();
+            let added = command(top, &add, env).stdout(Stdio::null()).status();
+            if !added.is_ok_and(|status| matches!(status.code(), Some(0 | 1))) {
+                return Err("a Git command failed".to_owned());
             }
-            let add = ["-c", UNSPARSE, "add", "--all", "--", "."].map(String::from);
-            git(top, &[&add[..], &excluded].concat(), env)?
         }
     };
     // `git rm --cached` keeps skip-worktree entries and those outside a sparse checkout, so

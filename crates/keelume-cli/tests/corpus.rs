@@ -1345,6 +1345,13 @@ fn a_root_and_an_ignore_path_that_git_ignores_too_are_judged_as_any_other() {
         "ignore = [\"tmp\"]\n",
     );
     assert_eq!(demo.check(&AS_OF).report(2), staged);
+    // An `ignore` path names one path and is no pattern: `tmp/[x]` leaves `tmp/x` in the tree.
+    write(
+        &demo.dir.join(".keelume-local.toml"),
+        "ignore = [\"tmp/[x]\"]\n",
+    );
+    let unhidden = demo.check(&AS_OF).report(2);
+    assert_ne!(unhidden["tree_sha"], staged["tree_sha"]);
 
     // A root on disk that no commit holds, since `.gitignore` hides it: every record is new,
     // the tree is the commit's, and a run leaves its receipt in that root.
@@ -1650,6 +1657,9 @@ fn p10_the_head_tree_reads_no_file_of_the_root() {
         fs::set_permissions(demo.dir.join(path), mode).expect("the file mode can be set");
         assert_eq!(demo.check(&AS_OF).report(0), before, "{path}");
     }
+    // Nor once Git's own patterns ignore the root, which `git add` is still told to leave out.
+    write(&demo.dir.join(".git/info/exclude"), ".keelume/\n");
+    assert_eq!(demo.check(&AS_OF).report(0), before, "ignored");
 }
 
 /// Every file under `dir`, sorted by path.
@@ -3268,37 +3278,62 @@ fn a_root_that_cannot_take_a_receipt_is_a_configuration_error_writing_nothing() 
 }
 
 /// An `emit.py` body that prints a JUnit report of `demo::ok`, `demo::deny` and `count` more
-/// passed cases, each of which adds about 60 bytes to the receipt.
-fn many(count: usize) -> String {
+/// passed cases, each of which adds about 60 bytes to the receipt, the first under a name that
+/// is `pad` bytes longer.
+fn many(count: usize, pad: usize) -> String {
     format!(
         "many = \"\".join(f'<testcase name=\"c{{i}}\" classname=\"demo\"/>' \
          for i in range({count}))\n\
+         many = many.replace('c0\"', 'c0' + 'p' * {pad} + '\"', 1)\n\
          sys.stdout.write('<testsuites><testsuite name=\"demo\"><testcase name=\"ok\" \
          classname=\"demo\"/><testcase name=\"deny\" classname=\"demo\"/>' + many + \
          '</testsuite></testsuites>')\n"
     )
 }
 
-/// RUN-02: a receipt over 4 MiB, which no reader would take, is not written, so the root stays
-/// readable.
+/// RUN-02: a receipt of exactly 4 MiB is written and read back. One a byte larger, which no
+/// reader would take, is not due: the root stays readable, and that run takes no lock.
 #[test]
 fn a_receipt_over_4_mib_is_not_written() {
+    const CASES: usize = 2_000;
+    const LIMIT: u64 = 4 * 1024 * 1024;
     let demo = Demo::new("receipt-large", false, |files| {
         edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
-        files.insert("emit.py", emit(&many(75_000)));
+        files.insert("emit.py", emit(&many(CASES, 0)));
     });
-    let report = with_run(&demo, &[]).report(0);
-    assert_eq!(report["counts"]["passed"], 75_002);
-    assert_eq!(receipts(&demo.dir.join(".keelume")), [""; 0]);
-    assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
-    // One of 60,000 more cases, about 3.5 MiB, is written and read back.
-    write(&demo.dir.join("emit.py"), &emit(&many(60_000)));
-    demo.scratch
-        .git(&demo.dir, &["commit", "-q", "-a", "-m", "fewer cases"]);
+    let root = demo.dir.join(".keelume");
+    let sizes = || -> Vec<u64> {
+        let size = |name: &String| {
+            fs::metadata(root.join("evidence").join(name))
+                .unwrap()
+                .len()
+        };
+        receipts(&root).iter().map(size).collect()
+    };
+    let rerun = |pad: u64, note: &str| {
+        write(&demo.dir.join("emit.py"), &emit(&many(CASES, pad as usize)));
+        demo.scratch
+            .git(&demo.dir, &["commit", "-q", "-a", "-m", note]);
+        with_run(&demo, &[]).report(0)
+    };
     with_run(&demo, &[]).report(0);
-    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
-    assert_eq!(demo.check(&AS_OF).report(0)["counts"]["passed"], 60_002);
-    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
+    // Every other field of a receipt keeps its length, so that one name sets the file's size.
+    let room = LIMIT - sizes()[0];
+    rerun(room, "a receipt of 4 MiB");
+    assert!(
+        sizes().len() == 2 && sizes().contains(&LIMIT),
+        "{:?}",
+        sizes()
+    );
+    assert_eq!(demo.check(&AS_OF).report(0)["counts"]["passed"], CASES + 2);
+    // The lock file of the two receipts goes, to show that the next run does not make it.
+    let lock = root.join(".keelume.lock");
+    fs::remove_file(&lock).expect("the root's lock file is there");
+    assert_eq!(rerun(room + 1, "a byte more")["verdict"], "PASS");
+    assert_eq!(sizes().len(), 2);
+    assert!(fs::metadata(&lock).is_err());
+    assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
+    assert_eq!(taken(&demo), "emit.py\nemit.py\nemit.py\n");
 }
 
 #[cfg(unix)]
@@ -3306,7 +3341,7 @@ fn a_receipt_over_4_mib_is_not_written() {
 fn a_run_killed_while_it_writes_a_receipt_leaves_no_receipt() {
     let demo = Demo::new("receipt-killed", false, |files| {
         edit(PROJECT, "output = \"out/unit.xml\"\n", "")(files);
-        files.insert("emit.py", emit(&many(1000)));
+        files.insert("emit.py", emit(&many(1000, 0)));
     });
     let root = demo.dir.join(".keelume");
     // The host stops Keelume once it writes past 16 blocks of 512 or 1,024 bytes, which only the

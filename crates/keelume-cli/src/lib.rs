@@ -154,11 +154,9 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
         written.push((dir.join("keelume-report.md"), markdown));
     }
     if let Some((root, receipts)) = &due {
-        // A receipt that exists stays as it is (STORE-04), and one that no reader would take,
-        // over 4 MiB with its line break, is not written (RUN-02).
+        // A receipt that exists stays as it is (STORE-04).
         let file = |r: &Receipt| Some((files::receipt(root, &r.id)?, report::json(r)));
-        let readable = |(_, text): &(PathBuf, String)| text.len() < decode::MAX_BYTES;
-        written.extend(receipts.iter().filter_map(file).filter(readable));
+        written.extend(receipts.iter().filter_map(file));
     }
     files::write(&written)?;
     drop(lock);
@@ -331,6 +329,8 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>, Due), String> {
             let tree = &report.tree_sha;
             due.push(decode::receipt_of(input, digest, tree, &env, &commit));
         }
+        // One that no reader would take, over 4 MiB with its line break, is not due (RUN-02).
+        due.retain(|receipt| report::json(receipt).len() < decode::MAX_BYTES);
     }
     let root = named.unwrap_or_else(|| top.join(".keelume"));
     let due = (!due.is_empty()).then_some((root, due));
