@@ -1,0 +1,21 @@
+schema_version = 1
+target = "WP-002"
+target_revision = 1
+target_digest = "e3bc6f1bf12b5a9e54153fb935adda6b85da9621bd868a9165aaac188c25b51b"
+seat = "maintainer"
+reviewer = "s4-impl-reader"
+scope = "implementation"
+notes = "Independent AI static review of 359b638 and focused test logs covered resolved comparisons, external policy, mixed violations, saved Markdown and JSON v1. No blocking findings."
+reviewed_tree_sha = "0557f65885778975b0d511958fdabd9fa6723844"
+reviewed_scope_digest = "8419a7052273e91ed673e9f9e04d8696221dc0a1755a8d90f5b19ebbdfe34f57"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-03]
+requirement = "1ca9164f00a125167ec09a9aa6829b0cdbbd076b2794d89daee950e8047954b5"
+verification = "de378a6aa9f1d26b2db40a487c03bae6d96f37f5a82c1b0aff43611bafea1011"
+
+[obligation_digests.REQ-04]
+requirement = "444eed378cbadfe4d6890d682cb8b63f3bd8ae887071a3d67c621a47b643808b"
+verification = "bee7da57bb50a7126850a5b2694017fd0850f106705ed4915ec567472024c473"
