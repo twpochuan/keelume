@@ -6,8 +6,9 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 
 - Use English for file names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Run `python3 tools/check-english.py` before pushing.
 - Use this checkout's Keelume and tracked `.keelume/` records by default. Follow [the handoff guide](CONTRIBUTING.md#using-keelume-on-this-repository). GitHub pull requests, native CI and owner review remain authoritative. Keep Keelume advisory and leave hooks and required checks alone.
-- Start with `status`. Reuse or update a PLAN and scoped WP for substantive work. Small edits need no new ceremony. Run `impact` for requirement changes and compare the exact PR base and head. Plain `check` can miss committed changes.
-- Preserve decisions, independent reviews, deferred issues and necessary closure evidence. Hand off the refs, results and remaining work in the PR. Note concrete mistakes caught, overhead and friction worth removing before the owner chooses Slice 4.
+- Start with `status --compact`. For routine edits, use `check --base` with the target commit and let the PR advisory collect fresh evidence. Inspect its verdict for the exact PR base and head. Use local `--run` for diagnosis or when a closure needs a receipt. Keep native checks unchanged.
+- Reuse existing work. Update a PLAN and scoped WP for substantive changes and inspect `impact` when requirements or checks change. Preserve decisions, independent reviews, deferred issues and closure evidence.
+- Keep routine PRs short. Link existing results and explain any remaining risk. Add a governance step only when it addresses a concrete mistake that existing work would miss.
 - Deliver one pull request per milestone: Reset, then Slices 1 to 4. Each one ships working commands, tested end to end against the compiled binary. Never open a library-only pull request.
 - Stop after each pull request. Report the production and test code line counts, the production file count, the green four-host CI run and live command output, then wait for owner approval before starting the next milestone.
 - Keep `README.md` brief until the release stage. Never merge a release pull request, push a release tag or publish a release without explicit owner approval.
