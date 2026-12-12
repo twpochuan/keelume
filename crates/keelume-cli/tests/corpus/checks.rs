@@ -303,6 +303,63 @@ fn external_root(demo: &Demo) -> PathBuf {
     root
 }
 
+fn changed_external_policy(name: &str) -> (Demo, PathBuf) {
+    let demo = Demo::new(name, false, |files| {
+        files.retain(|path, _| !path.starts_with(".keelume/"));
+    });
+    let root = external_root(&demo);
+    let inv = root.join("invariants/INV-001.toml");
+    write(
+        &inv,
+        &demo_files(false)[INV].replace("revision = 1", "revision = 2"),
+    );
+    (demo, root)
+}
+
+fn assert_external_refusal(demo: &Demo, root: &Path, env: &[(&str, &Path)]) {
+    let check = |args: &[&str]| demo.scratch.keelume(&demo.dir, args, env);
+    check(&[&CHECK[..], &WITH_PASS].concat()).config_error();
+    check(&["check", "--head", "HEAD", "--run", "--report-dir", "out/r"]).config_error();
+    assert_eq!(taken(demo), "");
+    assert!(receipts(root).is_empty());
+    assert_eq!(
+        fs::metadata(demo.dir.join("out/r")).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn p24_product_git_directory_cannot_replace_the_external_baseline() {
+    let (demo, root) = changed_external_policy("p24-routing");
+    let product = demo.dir.join(".git");
+    let normal = [("KEELUME_DIR", root.as_path())];
+    let inherited = [normal[0], ("GIT_DIR", product.as_path())];
+    let pass = [&CHECK[..], &WITH_PASS].concat();
+    let report = demo.scratch.keelume(&demo.dir, &pass, &normal).report(1);
+    assert_eq!(codes(&report, "findings"), ["unauthorized_change INV-001"]);
+    assert_external_refusal(&demo, &root, &inherited);
+}
+
+#[test]
+fn p24_a_missing_external_head_object_is_not_an_unborn_branch() {
+    let (demo, root) = changed_external_policy("p24-unreadable");
+    let env = [("KEELUME_DIR", root.as_path())];
+    let check = |args: &[&str]| demo.scratch.keelume(&demo.dir, args, &env);
+    let sha = demo.scratch.git(&root, &["rev-parse", "HEAD"]);
+    let (prefix, name) = sha.trim().split_at(2);
+    let objects = root.parent().unwrap().join(".git/objects");
+    let object = objects.join(prefix).join(name);
+    let held = demo.scratch.0.join("held");
+    fs::rename(&object, &held).unwrap();
+    let pass = [&CHECK[..], &WITH_PASS].concat();
+    assert_external_refusal(&demo, &root, &env);
+    fs::rename(held, object).unwrap();
+    assert_eq!(
+        codes(&check(&pass).report(1), "findings"),
+        ["unauthorized_change INV-001"]
+    );
+}
+
 #[test]
 fn runs_at_once_in_two_work_trees_keep_every_receipt_of_their_external_root() {
     let demo = Demo::new("receipt-external", false, |files| {

@@ -123,6 +123,7 @@ pub fn judge(
             if !paired {
                 item.verdict = item.verdict.max(Verdict::Incomplete);
                 item.missing.push(Gap {
+                    verdict: Verdict::Incomplete,
                     id: item.id.clone(),
                     code: "unpaired_requirement",
                 });

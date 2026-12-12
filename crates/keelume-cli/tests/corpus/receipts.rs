@@ -155,6 +155,8 @@ fn a_run_killed_while_it_writes_a_receipt_leaves_no_receipt() {
     // receipt does, as the command prints its report to a pipe: `SIGXFSZ` kills it, which leaves
     // a temporary file, or where a parent ignores that signal, the write fails and leaves none.
     let mut command = demo.scratch.command("sh", &demo.dir);
+    // The file limit also applies to Python. A truncated bytecode cache would break the retry.
+    command.env("PYTHONDONTWRITEBYTECODE", "1");
     let limited = "ulimit -c 0; ulimit -f 16; exec \"$0\" \"$@\"";
     command.args(["-c", limited, env!("CARGO_BIN_EXE_keelume")]);
     command.args([&CHECK[..], &AS_OF, &["--run"]].concat());

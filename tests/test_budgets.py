@@ -242,23 +242,23 @@ class BudgetGuardTest(GuardTree):
         (self.root / "docs" / "CORPUS.md").unlink()
         self.assertIn("docs/CORPUS.md: the specification is missing", self.scan(1))
 
-    def test_the_caps_match_the_owner_table_and_slice_3_is_active(self):
+    def test_the_caps_match_the_owner_table_and_slice_4_is_active(self):
         guard = load_guard(SOURCE)
         caps = {"reset": (450, 12), "slice-1": (1500, 18), "slice-2": (2600, 30),
                 "slice-3": (4300, 42), "slice-4": (5250, 55)}
-        self.assertEqual((guard.BUDGETS, guard.ACTIVE), (caps, "slice-3"))
+        self.assertEqual((guard.BUDGETS, guard.ACTIVE), (caps, "slice-4"))
 
-    def test_slice_3_warning_and_limit(self):
+    def test_slice_4_warning_and_limit(self):
         guard = load_guard(SOURCE)
-        for lines in (3869, 3870, 4300, 4301):
+        for lines in (4724, 4725, 5250, 5251):
             with self.subTest(lines=lines):
                 self.write("crates/keelume-core/src/lib.rs", "fn f() {}\n" * lines)
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     problems = guard.check_sources(self.root)
-                self.assertEqual(bool(problems), lines > 4300)
-                self.assertEqual("Warning:" in output.getvalue(), lines >= 3870)
+                self.assertEqual(bool(problems), lines > 5250)
+                self.assertEqual("Warning:" in output.getvalue(), lines >= 4725)
                 self.assertEqual(f"{lines} crates/keelume-core/src/lib.rs" in output.getvalue(),
-                                 lines >= 3870)
+                                 lines >= 4725)
 
     def test_prints_problems_to_stderr_only_and_no_pass_line_on_failure(self):
         self.write("crates/keelume-cli/src/lib.rs", "fn f() {}\n" * 450)

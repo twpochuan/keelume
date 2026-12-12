@@ -7,10 +7,9 @@ should be able to find the remaining work and the authority for a change without
 
 - Slice 1 established the local commitment gate, status and governance root.
 - Slice 2 added native evidence, repeatable runs, receipts and authorization checks.
-- Slice 3 connects each requirement to its work, scope, reviews, decisions and outstanding issues. Exercise a
-  change through the compiled CLI, including a rejected closure and a successful repair. Stop for owner review.
-- After Slice 3 merges, run the trial below before choosing the scope of Slice 4. The Slice 4 entries in
-  [the requirements](REQUIREMENTS.md) and [the corpus](CORPUS.md) are candidates pending that decision.
+- Slice 3 connected requirements to work, scope, reviews, decisions and outstanding issues.
+- Slice 4 shows what `check` compared and makes known violations visible alongside missing evidence in
+  text and Markdown. JSON v1, verdicts, exit codes and receipt rules stay the same.
 
 ## What a pass means
 
@@ -22,21 +21,16 @@ request to each affected entry point and inspects the actual assertions. Challen
 implementation where the expected behavior changed. If existing tests suffice, explain why. Keelume does not
 interpret source code or infer that an assertion proves a sentence.
 
-## Trial before Slice 4
+## What the handoff trial changed
 
-Spend half a day to one day at most. Use one small project with two entry points and three consecutive real changes.
-Compare Git, native tests and a one-page `DECISIONS.md` with Slice 3 and the same native tests. Hold the requested
-outcome and quality bar constant.
+With both a one-page decision log and Keelume, incoming agents distinguished a missing test from an authorized
+cancellation. Keelume identified the missing obligation but reran 17 tests to collect two new results.
+Routine edits now use local evidence and leave fresh checks to the PR advisory.
 
-Give a fresh agent two apparently similar states without chat history. Both can start with the same tests. One
-still owes verification at the second entry point. In the other, an authorized decision cancelled that obligation.
-Observe the first decision that must differ, follow the work to completion, then have another fresh agent recover
-the outcome and remaining obligations from a clean checkout.
+Two mistakes were easy to make. Comparing against HEAD missed a committed reduction in scope.
+Using the intended base exposed the change. With missing evidence, both a clean edit and an unauthorized edit
+returned INCOMPLETE. The findings distinguished them. Slice 4 makes these differences easier to see without
+another command, record or test run.
 
-1. What did each approach let through or block incorrectly?
-2. Did the incoming agents choose the right action and recover the outcome?
-3. Was the extra work tolerable for the owner?
-4. Would the owner choose Keelume for the next real project?
-
-Record concrete examples and stop at the time limit. Use the results to retain, defer or drop proposed work,
-including diff, release checks, signatures, hooks, spikes and hotfixes. Leave the scope decision with the owner.
+Defer `diff`, hooks, spikes and hotfixes until real use shows where existing tools fall short.
+Revisit release checks and signatures when assessing release readiness with the owner.

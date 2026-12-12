@@ -1,4 +1,4 @@
-//! Slices 1 through 3 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git
+//! Slices 1 through 4 pairs of `docs/CORPUS.md`, run against the compiled binary in fresh Git
 //! checkouts of the `demo` fixture under the system temp directory.
 
 #[path = "corpus/attempts.rs"]

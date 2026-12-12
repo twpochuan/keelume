@@ -63,6 +63,18 @@ fn p14c_a_partial_pass_reports_failures_in_every_format_and_on_reuse() {
     let missing = report["obligations"][0]["missing"].as_array().unwrap();
     assert_eq!(missing.len(), 2);
     assert!(missing.iter().all(|gap| gap["code"] == "failed_case"));
+    for format in ["text", "markdown"] {
+        let args = [
+            &["check", "--base", "B", "--format", format][..],
+            &WITH_PASS,
+        ]
+        .concat();
+        let run = bare.keelume(&args);
+        assert_eq!(run.code, 1);
+        let (opening, _) = run.stdout.split_once("\n\n").unwrap();
+        assert!(opening.contains("violations: 1\n"));
+        assert_eq!(opening.matches("failed_case: ").count(), 1);
+    }
 }
 
 #[test]

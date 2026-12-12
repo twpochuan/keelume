@@ -8,7 +8,7 @@ mod roots;
 use adapters::{
     evidence::formats,
     exec::child,
-    render::report,
+    render::report::{self, CheckReport},
     store::{decode, files},
     vcs::git,
 };
@@ -91,13 +91,13 @@ fn doctor() -> Result<String, String> {
 
 fn check(args: args::Check) -> Result<(String, u8), String> {
     let (report, _) = judgment(&args)?;
-    let code = match report.verdict {
+    let code = match report.data.verdict {
         Verdict::Observed | Verdict::Pass => 0,
         Verdict::Violation => 1,
         Verdict::Incomplete | Verdict::Conflict => 2,
     };
     let text = match args.format {
-        Format::Json => report::json(&report),
+        Format::Json => report::json(&report.data),
         Format::Text => report::text(&report, false),
         Format::Markdown => report::text(&report, true),
     };
@@ -109,7 +109,7 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
 fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
     let (report, head) = judgment(&args)?;
     let head = head.expect("a judgment that allows no unconfigured checkout has a root");
-    let view = check::status(&head, &report);
+    let view = check::status(&head, &report.data);
     let text = match (compact, args.format) {
         (true, Format::Json) => report::json(&check::compact(&view, &args.role)),
         (true, Format::Text | Format::Markdown) => {
@@ -146,7 +146,7 @@ fn history<'a>(
 
 /// Read the same facts for check and status. A run holds the work tree lock from validation
 /// through publication. Independent work trees take the root lock only to publish receipts.
-fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
+fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
     let repo = git::worktree(Path::new("."))?;
     let top = &repo.top;
     let _run = args
@@ -166,7 +166,8 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         "HEAD" => Some(base.clone()),
         _ => resolve("HEAD").ok(),
     };
-    let at_commit = args.run && commit.is_some();
+    let worktree = commit.is_none();
+    let at_commit = args.run && !worktree;
     let roots = roots::load(top, named.as_deref(), &base, commit.as_deref(), args)?;
     let head = roots.as_ref().map(|(_, head)| head);
     let mut selected = head
@@ -175,7 +176,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         .unwrap_or_default();
     let (inputs, receipts) = evidence(&args.evidence, head)?;
     let has_head = checked_out.is_some();
-    let snapshot = if commit.is_none() || args.run {
+    let snapshot = if worktree || args.run {
         roots::workspace(top, has_head)?
     } else {
         Default::default()
@@ -193,7 +194,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     if at_commit && (commit != checked_out || !clean || !same_tree(None)?) {
         return Err(UNCLEAN.to_owned());
     }
-    let mut report = Report {
+    let data = Report {
         schema_version: 1,
         trust_tier: if named.is_some() {
             "external-governance-dir"
@@ -205,13 +206,20 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         as_of: args.as_of.clone().unwrap_or_else(today),
         ..Report::default()
     };
+    let mut report = CheckReport {
+        data,
+        base,
+        from_head: args.base == "HEAD",
+        candidate: commit,
+        external_base: named.as_ref().map(|_| matches!(roots, Some((Some(_), _)))),
+    };
     let Some((old, head)) = &roots else {
         write_report(&root, dir, &report, Vec::new())?;
         return Ok((report, None));
     };
 
     let outcomes = check::preflight(old.as_ref(), head, &changed, hidden, dirty, &selected);
-    let runs = check::runs(head, &report.as_of, &outcomes, args.run, &selected);
+    let runs = check::runs(head, &report.data.as_of, &outcomes, args.run, &selected);
     let mut evidence = Evidence { inputs, runs };
     let env = environment();
     // The worktree's private Git directory moves with it. Only external roots need a path key.
@@ -220,8 +228,8 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
-    let stored = history(head, &evidence.runs, commit.is_none().then_some(marker))?;
-    let current = commit.as_deref().or(checked_out.as_deref());
+    let stored = history(head, &evidence.runs, worktree.then_some(marker))?;
+    let current = report.candidate.as_deref().or(checked_out.as_deref());
     evidence.inputs.extend(
         stored
             .chain(&receipts)
@@ -232,7 +240,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let stable = || {
         let tree = roots::workspace(top, has_head).is_ok_and(|state| state == snapshot)
             && same_tree(None).unwrap_or(false);
-        let on_disk = commit.is_none() || named.is_some();
+        let on_disk = worktree || named.is_some();
         let policy = !on_disk || roots::stable(top, named.as_deref(), head);
         (tree, policy)
     };
@@ -245,7 +253,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     check::judge(
         old.as_ref(),
         head,
-        &mut report,
+        &mut report.data,
         &mut evidence,
         outcomes,
         &selected,
@@ -281,7 +289,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
 fn publish(
     root: &Path,
     dir: Option<&Path>,
-    report: &mut Report,
+    report: &mut CheckReport,
     receipts: impl Iterator<Item = (PathBuf, Receipt)>,
     normalize: impl Fn(&str, &mut [CaseResult], bool),
 ) -> Result<(), String> {
@@ -295,7 +303,7 @@ fn publish(
             subject: name.clone(),
         };
         if text.len() >= decode::MAX_BYTES {
-            report.notices.push(notice("receipt_too_large"));
+            report.data.notices.push(notice("receipt_too_large"));
             continue;
         }
         if writer.is_none() {
@@ -308,7 +316,7 @@ fn publish(
             // A matching tree can belong to a different commit.
             old.commit_sha.clone_from(&receipt.commit_sha);
             if old != receipt {
-                report.notices.push(notice("receipt_mismatch"));
+                report.data.notices.push(notice("receipt_mismatch"));
                 continue;
             }
         } else {
@@ -322,14 +330,14 @@ fn publish(
 fn write_report(
     root: &Path,
     dir: Option<&Path>,
-    report: &Report,
+    report: &CheckReport,
     mut written: Vec<(PathBuf, String)>,
 ) -> Result<(), String> {
     // A child can change the report directory after preflight.
     if let Some(dir) = dir {
         let [json, md] = files::reports(dir, root)?;
         written.insert(0, (md, report::text(report, true)));
-        written.insert(0, (json, report::json(report)));
+        written.insert(0, (json, report::json(&report.data)));
     }
     files::write(&written)
 }

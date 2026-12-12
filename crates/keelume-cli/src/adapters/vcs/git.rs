@@ -109,6 +109,23 @@ pub(crate) fn commit(dir: &Path, reference: &str) -> Result<String, String> {
     line(stdout)
 }
 
+/// Only an unborn branch has no baseline. A ref with an unreadable object is an error.
+pub(crate) fn external_head(dir: &Path) -> Result<Option<String>, String> {
+    if let Ok(id) = commit(dir, "HEAD") {
+        return Ok(Some(id));
+    }
+    let branch = line(git(dir, &["symbolic-ref", "-q", "HEAD"], &[])?)?;
+    let verify = ["show-ref", "--verify", "--quiet", &branch];
+    if branch.starts_with("refs/heads/")
+        && command(dir, &verify, &[])
+            .status()
+            .is_ok_and(|s| s.code() == Some(1))
+    {
+        return Ok(None);
+    }
+    Err("cannot read the external governance HEAD".into())
+}
+
 /// The files of `commit` under `prefix` in `dir` for which `keep` holds,
 /// by path relative to `prefix`, which is `.keelume/` from the top or empty for all of `dir`.
 /// `None` when `commit` holds no file there.

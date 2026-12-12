@@ -146,22 +146,21 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.
 ## Slice 4
-- P24 (DIFF-01, GEN-01) C: `--help` names all twelve commands; outside Git, `diff` of P04's N and C reports -> 0 showing
-  both verdict changes. N: a non-report file -> 3, no path in stderr.
-- P25 (HOOK-01) C: after `hook install` -> 0, a `src/.Keelume/x` commit is refused, and its push after `--no-verify`;
-  Waived, `status --compact --format json` and `check --format json` print one object each ignoring stdin, `PASS`. N: a
-  foreign `pre-commit` -> `install` 3 (`foreign`); unconfigured, `check --allow-unconfigured` gives `OBSERVED`.
-- P26 (SPIKE-01) C: `spike start SPK-001 --title t` -> 0 `active`; `note --text n` appends; verdicts keep; `drop` -> 0
-  `dropped`. N: `adopt SPK-001 --into INV-001` without a live `approve` on it -> 3 (with one: 0 `adopted`).
-- P27 (HOTFIX-01) With `pass`, tag `v1` at `B` and a fix on it. C: `hotfix start HF-1 --from-tag v1 --rollback-ref v1`
-  and `hotfix check` alike -> 0; with the fix on `main` too, `verify-merge-back --merged-into main` -> 0. N: no
-  `--rollback-ref` -> 3; `HEAD` not from `v1` -> 1 `not_from_tag`; the fix off `main` -> 1 `not_merged_back`.
-- P28 (RELEASE-01) Planned at `H` with `pass`. C: `release-check --candidate H --integrator carol` -> 0. N:
-  `--candidate WORKTREE` -> 3; `bob` integrating -> 1 `integrator_not_fresh`; `--require-release-decision` -> 2
-  `no_release_decision`, until a live `release` decision on `demo` scoped to `H`'s `tree_sha`.
-- P29 (SIGN-01) Waived with `pass`; the root's `allowed_signers` lists `alice`, who signs `DEC-0001`. C:
-  `check --require-signed-decisions` -> 0, `signed-decisions`. N: no `DEC-0001.toml.sig` -> 2 `unsigned_decision`; an
-  edited `reason` -> 1 `invalid_signature`; no `allowed_signers` -> 2 `verifier_unavailable`.
+- P24 (CHECK-04, GEN-03) C: default text shows `HEAD (<H commit ID>) -> WORKTREE`. Pin B and H by canary tags
+  in Markdown and save both reports. The opening gives both resolved IDs. Saved Markdown matches stdout and JSON
+  matches the same check with ordinary refs. N: no tag or directory leaks. External governance shows its own
+  HEAD to work tree comparison even for a pinned product, or no external base on an unborn branch or empty commit.
+  Change external INV-001 without an amend. With `pass` -> 1 `unauthorized_change`. With product `GIT_DIR` set
+  or the external HEAD commit object missing -> 3 with `pass` or `--run`. No child, receipt or report.
+  Restore the commit object and clear the override -> 1 with `pass` again.
+- P25 (CHECK-05, GEN-02, GEN-05) C: without input -> 2 INCOMPLETE, zero violations, two incomplete obligations.
+  N: commit a revision increase of INV-001 without an amend. Comparing to B still gives 2 INCOMPLETE but opens
+  with one `unauthorized_change` on INV-001 in text and Markdown. With `pass` -> 1 VIOLATION. Add a live matching
+  amend -> 0 PASS, zero violations. Before amendment, `pass` and `fail` together -> 2 CONFLICT with the violation.
+  With `fail` and an absent required case on `api`, that obligation appears in both counts and its `failed_case`
+  remains visible even though the missing case makes it INCOMPLETE. Two failures on one obligation count once.
+  In Markdown, `scripts/__init__.py` and `scripts/init.py` stay distinct in both the summary and findings.
+  Link syntax and embedded backticks in paths remain literal in the saved report and on stdout.
 ## Heldout gate (Slice 2)
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
