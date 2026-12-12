@@ -97,6 +97,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
   after reactivation at a later revision -> 1 `unauthorized_change`.
 ## Slice 3
+- P11c (RUN-01) Planned, clean checkout. C: `--run` with an `open_finding`, `open_issue` or `unmet_dependency` -> 1,
+  child runs once, one EV, same violation on reread. N: an out-of-scope edit or an unapproved new WP prevents
+  execution, no EV. With no other evidence -> 2 retaining the violation.
 - P14b (EVID-02) N: ambiguous plus one clear failure or skip -> 2 with both gaps. C: a clear pass adds no gap.
   With a clear pass and failure, keep only those two conflict witnesses alongside the ambiguity.
 - P14c (EVID-02, RUN-02) C: an extra unselected failure -> PASS 0, `unlisted_failed_case` on run and reuse in every
@@ -110,22 +113,35 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P18 (WORK-03, GUARD-02) Planned with `pass`, `--wp WP-001`. C: `H` editing `src/a.rs` -> 0; a second reviewed WP
   allowing `src`, also selected -> 0, notice `collision`. N: `H` adding `src-old/a.rs` -> 1 `out_of_scope`; `H` adding
   `WP-002` without a live `approve` -> 1; an untracked `src/gen.rs` under `ignore = ["src"]` alters `tree_sha`.
+- P18a (WORK-03, CHECK-01, REVIEW-02) Track `src/lib/existing`, allow `src/lib`. On a case-insensitive volume rename
+  `lib` to `Lib`. C: adding a needed module there gives the same new tree with or without local ignore of `src`,
+  staged or not -> 2 `stale_review`, real index bytes intact. N: restore the broken tree -> 1, no passing EV to reuse.
+  On a case-sensitive volume an ignored sibling `src/Lib` remains outside the WP, as does `src/lib-old` everywhere.
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:
   a new `statement` -> `requirement_changed`; INV-001 withdrawn -> `removed`; bad TOML at `H` -> 2 `unknown`.
 - P20 (DECIDE-01, STORE-04) C: `decide exception --target INV-001 --by alice --reason r --scope window --valid-from
   2027-01-02 --expires 2027-01-31` -> 0 printing `DEC-0001`; two concurrent `decide approve` both persist. N:
   `--expires 2027-01-01`, `--target INV-009`, or the lock held 15 s elsewhere -> 3 (after 10 s), writing nothing.
+  C: a valid stored approval authorizes a new Plan. A past decision may still name a deleted target. N: handwritten
+  approval with blank `by`, `by = "a b"`, blank reason or scope, or rebinds -> 3, no child or EV under `--run`.
 - P21 (REVIEW-01, REVIEW-02) Planned with `pass`, `--wp WP-001`. C: `bob`'s `review --plan PLAN-001` and `--wp WP-001`
   print `reviews/PLAN-001/review.toml` (`spec`) and `reviews/WP-001/review.toml` (`implementation`), -> 0; an empty `H`
   keeps them current. N: `--by alice` -> 1, nothing written; `risk_tags = ["authority"]` -> 2 `missing_seat`, `bob` also
   on `security` -> 1; a `fail` -> 1 `review_failed`; `H` editing `src/a.rs` unreviewed -> 2 `stale_review`.
+- P21b (REVIEW-01, STORE-02) C: review an older commit with a regular WP path -> 0. N: with a link in a parent
+  at `bad` only, `check --head bad` and WP `review --candidate bad` -> 3, previous valid review byte-identical.
 - P22 (REVIEW-03) Planned with `pass` and P11's receipt. C: a `blocking` finding open at `B`, `resolved` at `H` with
   that receipt's ID as `resolution_ref` -> 0. N: still open -> 1 `open_finding`; its review deleted -> 2 keeping
   `open_finding`; `--finding` `resolved` without `resolution_ref` -> 3.
   C: name the failing entry and cite a current EV passing it. N: another check, wrong case, failure, stale tree,
   check digest or host -> 3 on write, `open_finding` on read. No locator requires the EV to pass the whole obligation.
   Changing the locator or deleting the obligation cannot close the original finding.
+- P22a (REVIEW-03) C: commit a resolution or invalidation, then change only another WP or run on another host
+  with current passing evidence -> 0. N: missing or failed current evidence still gives 2 or 1. An open base
+  blocker survives a missing WP or a move to done. A new or changed closure with stale proof gives `open_finding`.
+- P22b (REVIEW-03) C: two cases of `unit` can share one EV without a locator. N: positive `integration`, negative
+  `unit`, blocking finding with no `check` -> 3 on write and read. C: specify the entry and cite its EV -> 0.
 - P23 (ISSUE-01) Planned with `pass`, `--wp WP-001`. C: `ISS-001` `deferred` with `reason` and `revisit_conditions`,
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.

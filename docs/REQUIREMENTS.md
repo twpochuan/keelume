@@ -110,9 +110,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `as_of` it is `upcoming` or `expired` (notices) or `active` (`valid_from` to `expires_on` inclusive). An active,
   authorized one waives every surface of its INV (PASS, `evidence_method` `none`); two active on one INV and `scope`
   are CONFLICT `overlapping_exceptions` (decision chains as `witnesses`, shared dates as `overlap`).
-- RUN-01 (Slice 2) `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Governance violations
-  block execution, evidence gaps and failed cases allow retry. Run each check of unwaived obligations once in byte
-  order, as an argument vector without shell at the work tree top. Read its `output`, else stdout. Before execution
+- RUN-01 (Slice 2) `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Only these violations
+  prevent execution: `protected_path`, `out_of_scope`, `unauthorized_change`, `unauthorized_exception`,
+  `revision_not_raised`, `decision_changed`, `evidence_changed` and `issue_changed`. Evidence gaps and failures allow
+  retry. `open_finding`, `open_issue` and `unmet_dependency` prevent PASS but allow checks to run and write receipts.
+  Run each check of unwaived obligations once in byte order, as an argument vector without a shell, at the work tree
+  top. Read its `output`, else stdout. Before execution
   remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
   Protect ASCII case aliases on every host and other spellings that resolve to the same file on disk, even after
   a case-only rename. Never use the top-level local settings file as output.
@@ -172,6 +175,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   both `in_scope` and `out_of_scope`, a `depends_on` cycle. An unfinished dependency gives VIOLATION `unmet_dependency`.
 - WORK-03 (Slice 3) With WPs selected, changed product paths (both rename sides) must lie by whole components in their
   `allowed_paths`, else VIOLATION `out_of_scope`; a path in two is notice `collision`; `ignore` hides no file there.
+  Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
+  the same content there changes neither `tree_sha` nor review freshness. CHECK-01 still protects the real index.
 - GUARD-02 (Slice 3) STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped
   `approve` for the current revision and digest. STORE-05 also covers issues. Issue changes follow ISSUE-01.
 - IMPACT-01 (Slice 3) `impact` reads the root at `BASE` and `HEAD` of its repository (bad ref: exit 3), printing per INV
@@ -183,10 +188,14 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - DECIDE-01 (Slice 3) `decide` writes `decisions/DEC-NNNN.toml` from its flags and the target's current `revision` and
   digest, printing the ID, exit 0. Exit 3, writing nothing: an unknown target; `exception` or `release` without
   `--scope`; `exception` without `--valid-from` and a later `--expires`; `rebind` without `--rebind` or ISS target.
+  Both readers and writers require STORE-01 names for `by` and `target`, nonblank `reason` and any supplied `scope`,
+  and valid calendar dates. Only `rebind` accepts `rebinds` and requires at least one pair of names. Violations exit 3.
+  A stored decision may name a target that no longer exists.
 - REVIEW-01 (Slice 3) `review` replaces only `reviews/<target>/<seat>.toml`, recording the target's `revision` and
   digest and both digests of each requirement it owns or holds; it prints that path, exit 0. `--spec-only` (the `--plan`
   default) records `spec`, `--candidate REF` (the `--wp` default, `HEAD`) `implementation` and REF's product `tree_sha`.
   WP implementation reviews store `reviewed_scope_digest` over the recursive Git entries under `allowed_paths`.
+  A symbolic link in any component of those paths in the candidate commit exits 3 before replacing the seat.
 - REVIEW-02 (Slice 3) A Plan needs the `default` seats, a WP those of its `risk_tags` (none: `default`); unknown seats
   exit 3. A seat is met by a review passing both conclusions with all digests current, for a WP an `implementation`
   whose files under `allowed_paths` at `reviewed_tree_sha` equal the candidate's; else INCOMPLETE `missing_seat` or
@@ -194,12 +203,16 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   seats, cannot review: `review` exits 1 writing nothing, `check` reports VIOLATION `self_review` or `reviewer_reused`.
 - REVIEW-03 (Slice 3) `--finding` takes one JSON object per finding. Malformed data, an `obligation` outside the target,
   an undeclared `check` or unsupported closure exits 3 without writing. Match by target and finding ID across seats.
-  Keep `<REQ>/<surface>` and its optional entry `check` fixed. For `resolved`, `resolution_ref` names
-  one stored EV credited under EVID-01 for the candidate tree (HEAD by default) and host. That EV alone must pass
-  EVID-02 for the specified entry or, if omitted, the whole obligation. Recheck against the head when judging.
+  Keep the obligation `<REQ>/<surface>` and its optional entry `check` fixed. A blocking finding must name the entry
+  if the positive and negative lists together use more than one check ID (exit 3 on read or write if omitted).
+  For `resolved`, `resolution_ref` names one stored EV credited under EVID-01 for the candidate tree and host.
+  That EV alone must pass EVID-02 for the specified entry or, if omitted, the whole obligation.
   `invalidated` needs a live `approve` binding the target revision and digest, scoped to the finding ID.
-  An open or unsupported blocking finding gives VIOLATION `open_finding`. One open at base persists until backed
-  even if its finding, review or obligation disappears. A known finding may then be invalidated.
+  A closure at head stands if `status`, `resolution_ref`, `obligation` and `check` all match the same finding at base,
+  even on a different tree or host. Validate new or changed closures against the head. Current obligations still
+  require their own evidence and fresh reviews. An open or unsupported blocking finding gives VIOLATION
+  `open_finding`. A blocker open at base persists until backed even if its finding, review, obligation or WP
+  disappears or the WP becomes done. A known finding may be invalidated after its obligation disappears.
 - ISSUE-01 (Slice 3) An `open` issue whose `current_binding` is a judged INV, Plan, requirement or WP is VIOLATION
   `open_issue`; a `deferred` one needs `reason` and `revisit_conditions` (else exit 3) and `status` lists it. From the
   base side, a changed `origin_ref` or `user_origin`, a deleted issue, `current_binding` moved without a live `rebind`

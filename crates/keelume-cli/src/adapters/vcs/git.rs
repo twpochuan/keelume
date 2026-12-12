@@ -177,7 +177,7 @@ fn blobs(dir: &Path, objects: Vec<(&str, &str)>) -> io::Result<Files> {
     Ok(files)
 }
 
-/// Only link names matter. No output may traverse one, regardless of its target.
+/// Only link names matter. Neither outputs nor WP paths may traverse a link.
 pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
     let listing = git(top, &["ls-tree", "-r", "-z", commit], &[])?;
     Ok(String::from_utf8_lossy(&listing)
@@ -189,13 +189,15 @@ pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
 
 impl Worktree {
     /// The product tree for a commit, or the work tree with tracked edits and unignored files.
-    /// Only the first snapshot needs a diff. Git must still see the temporary objects then.
+    /// Rechecks still need the selected paths for local ignores, but only the initial
+    /// judgment and implementation reviews need scope digests.
     pub fn tree(
         &self,
         commit: Option<&str>,
         ignore: &[String],
         base: Option<&str>,
         packages: &[&Package],
+        with_scopes: bool,
     ) -> Result<Snapshot, String> {
         let index = &self.index;
         let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
@@ -217,7 +219,7 @@ impl Worktree {
                     None => Vec::new(),
                 };
                 let mut scopes = BTreeMap::new();
-                if !packages.is_empty() {
+                if with_scopes && !packages.is_empty() {
                     let listing = git(&self.top, &["ls-tree", "-rz", &tree], &env)?;
                     for wp in packages {
                         scopes.insert(wp.id.clone(), scope(&listing, wp));
@@ -311,12 +313,26 @@ fn write_tree(
     line(git(top, &["write-tree"], env)?)
 }
 
-/// Only files missed by the private index and visible to Git can override a local ignore.
+/// A directory can have a different spelling on disk than in Git. Let Git assign index
+/// names before checking scope. Intent-only entries outside the WP stay out of write-tree.
 fn add_selected(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
-    let args = ["ls-files", "--others", "--exclude-standard", "-z"];
-    let names = git(top, &[&args[..], &PRODUCT].concat(), env)?;
-    let names = String::from_utf8(names).map_err(|_| "Git printed a path that is not UTF-8")?;
-    let add = ["-c", UNSPARSE, "--literal-pathspecs", "add", "--"];
+    let paths = packages.iter().flat_map(|wp| &wp.allowed_paths);
+    let specs: Vec<_> = paths.map(|p| format!(":(icase,literal){p}")).collect();
+    if specs.is_empty() {
+        return Ok(());
+    }
+    let mut list = vec!["ls-files", "--others", "--exclude-standard", "-z", "--"];
+    list.extend(specs.iter().map(String::as_str));
+    let candidates = line(git(top, &list, env)?)?;
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let mut intent = vec!["-c", UNSPARSE, "--literal-pathspecs", "add", "-N", "--"];
+    intent.extend(candidates.split_terminator('\0'));
+    git(top, &intent, env)?;
+    let diff = ["diff-files", "--name-only", "--diff-filter=A", "-z"];
+    let names = line(git(top, &[&diff[..], &PRODUCT].concat(), env)?)?;
+    let add = ["-c", UNSPARSE, "--literal-pathspecs", "add", "-u", "--"];
     let mut args = Vec::from(add);
     args.extend(
         names

@@ -11,6 +11,8 @@ mod extras;
 mod planned;
 #[path = "corpus/review.rs"]
 mod review;
+#[path = "corpus/selection.rs"]
+mod selection;
 #[path = "corpus/work.rs"]
 mod work;
 

@@ -1,7 +1,7 @@
 //! Changes to governance records that only a live decision of the head side authorizes, and
 //! records that no decision may alter (GUARD-01).
 
-use crate::root::{Entry, Root};
+use crate::root::{Entry, Root, decision_fields};
 use keelume_model::records::{Action, Decision, Invariant, Status};
 use std::collections::BTreeSet;
 
@@ -125,6 +125,7 @@ impl Root {
     }
 
     pub fn authorize(&self, mut d: Decision) -> Result<Decision, String> {
+        decision_fields(&d)?;
         let id = &d.target;
         let issue = self.issues.iter().find(|e| e.record.id == *id);
         let inv = self.invariants.iter().find(|e| e.record.id == *id);
@@ -137,15 +138,10 @@ impl Root {
                     && d.valid_from < d.expires_on
             }
             Action::Release => project && d.scope.is_some(),
-            Action::Rebind => issue.is_some() && d.rebinds.is_some(),
+            Action::Rebind => issue.is_some(),
             _ => true,
         };
-        if !valid
-            || !crate::root::is_name(&d.by)
-            || d.reason.trim().is_empty()
-            || d.scope.as_ref().is_some_and(|s| s.trim().is_empty())
-            || (d.action != Action::Rebind && d.rebinds.is_some())
-        {
+        if !valid {
             return Err("invalid decision".into());
         }
         let mut used = self.digests();
@@ -160,8 +156,10 @@ impl Root {
             (Some(e.record.revision), self.bound_digests[id].as_str())
         } else if let Some(e) = issue {
             (Some(e.record.revision), e.digest.as_str())
-        } else if let Some(v) = self.versions().get(id.as_str()) {
-            (Some(v.revision), v.digest)
+        } else if let Some(e) = self.plans.iter().find(|e| e.record.id == *id) {
+            (Some(e.record.revision), e.digest.as_str())
+        } else if let Some(e) = self.packages.iter().find(|e| e.record.id == *id) {
+            (Some(e.record.revision), e.digest.as_str())
         } else if project || self.decision(id).is_some() {
             (None, used[id.as_str()])
         } else {

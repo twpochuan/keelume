@@ -5,7 +5,7 @@ use super::fixture::{
     DEC, DEC2, DEC3, DEMO_BOUND, Demo, INV, PROJECT, SHARPER, STATEMENT, demo_files, put, status,
 };
 use super::planned::*;
-use super::{WITH_PASS, codes, printed};
+use super::{WITH_PASS, codes, printed, receipts, taken};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -212,6 +212,55 @@ fn p20_decisions_bind_real_targets_and_preserve_quoted_text() {
 }
 
 #[test]
+fn p20_bad_decision_fields_cannot_authorize_a_plan_or_start_a_run() {
+    let demo = Demo::new("p20-invalid-fields", false, |_| {});
+    put(&demo, PLAN, PLAN_TEXT);
+    put(&demo, WP, WP_TEXT);
+    pass_review(&demo, "PLAN-001");
+    pass_review(&demo, "WP-001");
+    decide(&demo, "approve", "WP-001", &[]);
+    let args = ["--run", "--report-dir", "out/report"];
+    let path = demo.dir.join(DEC2);
+    for (by, reason) in [("   ", "ok"), ("a b", "ok"), ("alice", "   ")] {
+        demo.keelume(&[
+            "decide", "approve", "--target", "PLAN-001", "--by", by, "--reason", reason,
+        ])
+        .config_error();
+        assert!(fs::metadata(&path).is_err());
+    }
+    assert_eq!(decide(&demo, "approve", "PLAN-001", &[]), "DEC-0002");
+    let valid = fs::read_to_string(&path).unwrap();
+    let rebind = valid
+        .replace("approve", "rebind")
+        .replace("PLAN-001", "ISS-001");
+    for invalid in [
+        valid.replace("alice", ""),
+        valid.replace("alice", "   "),
+        valid.replace("alice", "a b"),
+        valid.replace("PLAN-001", "bad target"),
+        valid.replace("Accepted", "   "),
+        format!("{valid}valid_from = '2027-02-29'\n"),
+        format!("{valid}scope = \"   \"\n"),
+        format!("{valid}rebinds = [{{from = 'old', to = 'new'}}]\n"),
+        format!("{rebind}rebinds = []\n"),
+        format!("{rebind}rebinds = [{{from = 'old', to = 'bad name'}}]\n"),
+        rebind,
+    ] {
+        put(&demo, DEC2, &invalid);
+        let error = demo.check(&args).config_error();
+        assert!(error.starts_with("decisions/DEC-0002.toml:"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+        assert_eq!(taken(&demo), "");
+        assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+        assert!(fs::metadata(demo.dir.join("out/report")).is_err());
+    }
+    put(&demo, DEC2, &valid);
+    demo.check(&args).report(0);
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+}
+
+#[test]
 fn p20_rejected_decisions_do_not_allocate_numbers() {
     let demo = Demo::new("p20-errors", false, |_| {});
     let invalid = |action, target, more: &[&str]| {
@@ -222,6 +271,8 @@ fn p20_rejected_decisions_do_not_allocate_numbers() {
         assert!(fs::metadata(demo.dir.join(DEC)).is_err());
     };
     invalid("approve", "INV-009", &[]);
+    invalid("approve", "INV-001", &["--scope", "  "]);
+    invalid("approve", "INV-001", &["--rebind", "old=new"]);
     invalid("release", "demo", &[]);
     invalid("rebind", "INV-001", &["--rebind", "INV-001=INV-002"]);
     invalid("exception", "INV-001", &[]);

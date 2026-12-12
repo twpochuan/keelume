@@ -8,6 +8,7 @@ use super::{
     args,
 };
 use keelume_core::root::{Root, folded};
+use keelume_model::records::Package;
 use std::{
     collections::BTreeSet,
     env,
@@ -98,10 +99,31 @@ pub(super) fn load(
     };
     let base = decode::root(&base_files.unwrap_or_default())?;
     let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
-    // A commit supplies its own links. A run also uses the paths on disk.
+    check_paths(
+        top,
+        commit,
+        commit.is_none() || args.run,
+        head.outputs(),
+        head.packages.iter().map(|wp| &wp.record),
+    )?;
+    Ok(Some((base, head)))
+}
+
+/// A commit supplies its own links. A run also uses the paths on disk.
+pub(super) fn check_paths<'a>(
+    top: &Path,
+    commit: Option<&str>,
+    on_disk: bool,
+    outputs: impl Iterator<Item = &'a String>,
+    packages: impl Iterator<Item = &'a Package>,
+) -> Result<(), String> {
+    let mut outputs = outputs.peekable();
+    let mut packages = packages.peekable();
+    if outputs.peek().is_none() && packages.peek().is_none() {
+        return Ok(());
+    }
     let mut links = BTreeSet::new();
-    if let Some(c) = commit.filter(|_| head.outputs().next().is_some() || !head.packages.is_empty())
-    {
+    if let Some(c) = commit {
         for link in git::links(top, c)? {
             links.insert(PathBuf::from(folded(&link)));
         }
@@ -110,20 +132,20 @@ pub(super) fn load(
         let in_commit = Path::new(&folded(path))
             .ancestors()
             .any(|p| links.contains(p));
-        in_commit || ((commit.is_none() || args.run) && files::linked(top, &top.join(path)))
+        in_commit || (on_disk && files::linked(top, &top.join(path)))
     };
-    if head.outputs().any(linked) {
+    if outputs.any(linked) {
         return Err(files::OUTPUT_LINK.to_owned());
     }
-    for wp in &head.packages {
-        if wp.record.allowed_paths.iter().any(linked) {
+    for wp in packages {
+        if wp.allowed_paths.iter().any(linked) {
             return Err(format!(
-                "{}: allowed_paths contains a symbolic link",
-                wp.path
+                "work/{}.toml: allowed_paths contains a symbolic link",
+                wp.id
             ));
         }
     }
-    Ok(Some((base, head)))
+    Ok(())
 }
 
 /// Recheck all governance records that can change a judgment, excluding receipts.

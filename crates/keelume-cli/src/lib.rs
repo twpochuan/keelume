@@ -184,10 +184,10 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let clean = hidden.is_empty() && dirty.is_empty();
     let packages = &selected.packages;
     let (tree_sha, changed, scopes) =
-        repo.tree(commit.as_deref(), ignore, Some(&base), packages)?;
+        repo.tree(commit.as_deref(), ignore, Some(&base), packages, true)?;
     selected.scopes = scopes;
     let same_tree = |head| {
-        repo.tree(head, ignore, None, packages)
+        repo.tree(head, ignore, None, packages, false)
             .map(|(sha, _, _)| sha == tree_sha)
     };
     if at_commit && (commit != checked_out || !clean || !same_tree(None)?) {

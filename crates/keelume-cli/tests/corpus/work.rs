@@ -340,9 +340,11 @@ fn p18_both_new_records_need_approval_before_a_run() {
         ["unauthorized_change PLAN-001"]
     );
     assert_eq!(taken(&demo), "");
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
     decide(&demo, "approve", "PLAN-001", &[]);
     with_run(&demo, &[]).report(0);
     assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
 }
 
 #[test]

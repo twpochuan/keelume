@@ -18,6 +18,35 @@ struct Target<'a> {
     requirements: Vec<&'a Requirement>,
 }
 
+impl Target<'_> {
+    fn entries(&self, f: &ReviewFinding) -> Option<(Vec<String>, bool)> {
+        let (id, surface) = f.obligation.split_once('/')?;
+        let req = self
+            .requirements
+            .iter()
+            .find(|r| r.id == id && r.surfaces.iter().any(|s| s == surface))?;
+        Some(entries(req, surface))
+    }
+
+    fn valid(&self, f: &ReviewFinding) -> bool {
+        if !is_name(&f.id)
+            || !matches!(f.severity.as_str(), "blocking" | "major" | "minor")
+            || !matches!(f.status.as_str(), "open" | "resolved" | "invalidated")
+        {
+            return false;
+        }
+        // One receipt can prove several cases of the same check, never two checks.
+        if f.severity == "blocking"
+            && f.check.is_none()
+            && let Some((list, _)) = self.entries(f)
+        {
+            let checks: BTreeSet<_> = list.iter().map(|e| e.split(':').next().unwrap()).collect();
+            return checks.len() <= 1;
+        }
+        true
+    }
+}
+
 impl Root {
     fn target(&self, id: &str) -> Option<Target<'_>> {
         let seats = &self.project.record.review_seats;
@@ -82,7 +111,6 @@ impl Root {
                     .review_seats
                     .values()
                     .any(|list| list.contains(&r.seat))
-                || self.target(&r.target).is_none()
                 || !is_name(&r.reviewer)
                 || !(implementation || r.scope == "spec")
                 || implementation != r.reviewed_tree_sha.is_some()
@@ -94,10 +122,11 @@ impl Root {
                 || ![&r.requirement_coverage, &r.verification_sufficiency]
                     .iter()
                     .all(|s| matches!(s.as_str(), "pass" | "fail"))
-                || !r
-                    .findings
-                    .iter()
-                    .all(|f| valid(f) && ids.insert((&r.target, &f.id)))
+                || !self.target(&r.target).is_some_and(|t| {
+                    r.findings
+                        .iter()
+                        .all(|f| t.valid(f) && ids.insert((&r.target, &f.id)))
+                })
             {
                 return Err(format!("{}: invalid review", e.path));
             }
@@ -130,7 +159,7 @@ impl Root {
             let previous = base
                 .and_then(|b| b.finding(&r.target, &f.id))
                 .or_else(|| self.finding(&r.target, &f.id));
-            if !valid(f)
+            if !t.valid(f)
                 || !ids.insert(&f.id)
                 || previous.is_some_and(|old| !same(old, f))
                 || !self.supports(&r.target, f, tree, env, previous.is_some())
@@ -163,17 +192,10 @@ impl Root {
         };
         let reference = f.resolution_ref.as_deref().unwrap_or("");
         let invalidated = f.status == "invalidated";
-        let entry = f.obligation.split_once('/').and_then(|(req, surface)| {
-            let r = t
-                .requirements
-                .iter()
-                .find(|r| r.id == req && r.surfaces.iter().any(|s| s == surface))?;
-            let (list, paired) = entries(r, surface);
-            match &f.check {
-                Some(check) => list.contains(check).then(|| vec![check.clone()]),
-                None if !paired && f.status == "resolved" => None,
-                None => Some(list),
-            }
+        let entry = t.entries(f).and_then(|(list, paired)| match &f.check {
+            Some(check) => list.contains(check).then(|| vec![check.clone()]),
+            None if !paired && f.status == "resolved" => None,
+            None => Some(list),
         });
         if invalidated && (known || entry.is_some()) {
             return self.decision(reference).is_some_and(|d| {
@@ -254,32 +276,38 @@ impl Root {
         env: &ExecutionEnv,
     ) -> BTreeSet<String> {
         let mut open = BTreeSet::new();
-        for (root, prior) in base.map(|r| (r, true)).into_iter().chain([(self, false)]) {
-            for e in &root.reviews {
-                let r = &e.record;
-                for f in &r.findings {
-                    if f.severity != "blocking" || (prior && f.status != "open") {
-                        continue;
-                    }
-                    let closed = self.finding(&r.target, &f.id).is_some_and(|new| {
-                        new.status != "open"
-                            && same(f, new)
-                            && self.supports(&r.target, new, tree, env, true)
-                    });
-                    if !closed {
-                        open.insert(format!("{}/{}", r.target, f.id));
-                    }
+        // Deleting a record or lowering its severity cannot erase a base blocker.
+        for e in base.into_iter().flat_map(|b| &b.reviews) {
+            for f in &e.record.findings {
+                if f.severity == "blocking" && f.status == "open" {
+                    open.insert(format!("{}/{}", e.record.target, f.id));
+                }
+            }
+        }
+        for r in self.reviews.iter().map(|e| &e.record) {
+            for f in &r.findings {
+                let key = format!("{}/{}", r.target, f.id);
+                if f.severity != "blocking" && !open.contains(&key) {
+                    continue;
+                }
+                let prior = base.and_then(|b| b.finding(&r.target, &f.id));
+                let unchanged = prior.is_some_and(|old| {
+                    old.status == f.status && old.resolution_ref == f.resolution_ref
+                });
+                if f.status != "open"
+                    && prior.is_none_or(|old| same(old, f))
+                    && (unchanged || self.supports(&r.target, f, tree, env, prior.is_some()))
+                {
+                    open.remove(&key);
+                } else {
+                    open.insert(key);
                 }
             }
         }
         open
     }
 }
-fn valid(f: &ReviewFinding) -> bool {
-    is_name(&f.id)
-        && matches!(f.severity.as_str(), "blocking" | "major" | "minor")
-        && matches!(f.status.as_str(), "open" | "resolved" | "invalidated")
-}
+
 fn same(a: &ReviewFinding, b: &ReviewFinding) -> bool {
     a.obligation == b.obligation && a.check == b.check
 }

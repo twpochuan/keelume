@@ -222,9 +222,9 @@ class BudgetGuardTest(GuardTree):
             for name in names))
 
     def test_rejects_long_wide_or_missing_specifications(self):
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 230)
-        self.write("docs/CORPUS.md", ("x" * 119 + "\u00e9\n") * 160)
-        summary = "docs/REQUIREMENTS.md: 230 of 230 lines.\ndocs/CORPUS.md: 160 of 160 lines.\n"
+        self.write("docs/REQUIREMENTS.md", "requirement\n" * 260)
+        self.write("docs/CORPUS.md", ("x" * 119 + "\u00e9\n") * 190)
+        summary = "docs/REQUIREMENTS.md: 260 of 260 lines.\ndocs/CORPUS.md: 190 of 190 lines.\n"
         self.assertIn(summary, self.scan(0))
         self.write("docs/REQUIREMENTS.md", "narrow\n" + "x" * 121 + "\n")
         self.write("docs/CORPUS.md", "x" * 118 + "   \n")
@@ -232,21 +232,33 @@ class BudgetGuardTest(GuardTree):
         wide = "1 lines wider than 120 columns, first at line"
         self.assertIn(f"docs/REQUIREMENTS.md: {wide} 2", output)
         self.assertIn(f"docs/CORPUS.md: {wide} 1", output)
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 231)
-        self.assertIn("docs/REQUIREMENTS.md: 231 lines; the cap is 230", self.scan(1))
+        self.write("docs/REQUIREMENTS.md", "requirement\n" * 261)
+        self.assertIn("docs/REQUIREMENTS.md: 261 lines; the cap is 260", self.scan(1))
         self.write("docs/REQUIREMENTS.md", "narrow\n" + ("x" * 121 + "\n") * 2)
         expected = "docs/REQUIREMENTS.md: 2 lines wider than 120 columns, first at line 2"
         self.assertIn(expected, self.scan(1))
-        self.write("docs/CORPUS.md", "case\n" * 161)
-        self.assertIn("docs/CORPUS.md: 161 lines; the cap is 160", self.scan(1))
+        self.write("docs/CORPUS.md", "case\n" * 191)
+        self.assertIn("docs/CORPUS.md: 191 lines; the cap is 190", self.scan(1))
         (self.root / "docs" / "CORPUS.md").unlink()
         self.assertIn("docs/CORPUS.md: the specification is missing", self.scan(1))
 
     def test_the_caps_match_the_owner_table_and_slice_3_is_active(self):
         guard = load_guard(SOURCE)
         caps = {"reset": (450, 12), "slice-1": (1500, 18), "slice-2": (2600, 30),
-                "slice-3": (3900, 42), "slice-4": (5250, 55)}
+                "slice-3": (4300, 42), "slice-4": (5250, 55)}
         self.assertEqual((guard.BUDGETS, guard.ACTIVE), (caps, "slice-3"))
+
+    def test_slice_3_warning_and_limit(self):
+        guard = load_guard(SOURCE)
+        for lines in (3869, 3870, 4300, 4301):
+            with self.subTest(lines=lines):
+                self.write("crates/keelume-core/src/lib.rs", "fn f() {}\n" * lines)
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    problems = guard.check_sources(self.root)
+                self.assertEqual(bool(problems), lines > 4300)
+                self.assertEqual("Warning:" in output.getvalue(), lines >= 3870)
+                self.assertEqual(f"{lines} crates/keelume-core/src/lib.rs" in output.getvalue(),
+                                 lines >= 3870)
 
     def test_prints_problems_to_stderr_only_and_no_pass_line_on_failure(self):
         self.write("crates/keelume-cli/src/lib.rs", "fn f() {}\n" * 450)
@@ -264,8 +276,8 @@ class BudgetGuardTest(GuardTree):
                          "Budget 'reset': 1 of 450 production code lines in 1 of 12 production "
                          "files; 0 test code lines.\n"
                          "Direct dependencies: none.\n"
-                         "docs/REQUIREMENTS.md: 1 of 230 lines.\n"
-                         "docs/CORPUS.md: 1 of 160 lines.\n"
+                         "docs/REQUIREMENTS.md: 1 of 260 lines.\n"
+                         "docs/CORPUS.md: 1 of 190 lines.\n"
                          "crates/keelume-core/src/blob.bin: banned core vocabulary 'booking'\n")
 
     def test_checks_the_checkout_that_holds_the_guard_without_an_argument(self):

@@ -185,6 +185,33 @@ fn p21a_review_checks_the_requested_commit_and_the_visible_work_tree() {
 }
 
 #[test]
+fn p21b_a_candidate_link_cannot_replace_a_valid_review() {
+    let demo = setup(
+        "p21-link",
+        edit(WP, "[\"src\"]", "[\"src\", \"alias/sub\"]"),
+    );
+    let original = fs::read(demo.dir.join(WP_REVIEW)).unwrap();
+    // Stage the link in Git so this also exercises a host with core.symlinks=false.
+    put(&demo, "out/target", "src");
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let oid = git(&["hash-object", "-w", "out/target"]);
+    let link = format!("120000,{},alias", oid.trim());
+    git(&["update-index", "--add", "--cacheinfo", &link]);
+    git(&["commit", "-qm", "Link the parent of a work path"]);
+    git(&["tag", "bad"]);
+    git(&["update-index", "--force-remove", "alias"]);
+    git(&["commit", "-qm", "Restore the original product"]);
+    demo.check(&["--run"]).report(0);
+    let reason = demo.check(&["--head", "bad"]).config_error();
+    assert!(reason.contains("WP-001.toml") && reason.contains("allowed_paths"));
+    assert_eq!(bob(&demo, &["--candidate", "bad"]).config_error(), reason);
+    assert_eq!(fs::read(demo.dir.join(WP_REVIEW)).unwrap(), original);
+    demo.check(&[]).report(0);
+    assert_eq!(bob(&demo, &["--candidate", "B"]).code, 0);
+    demo.check(&[]).report(0);
+}
+
+#[test]
 fn p21a_a_changed_verification_digest_expires_the_owners_review() {
     let demo = planned("p21-verification");
     put(

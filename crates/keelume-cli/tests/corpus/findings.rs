@@ -4,6 +4,9 @@ use super::super::{STORED, head, receipt, receipts, taken};
 use super::*;
 use serde_json::json;
 
+#[path = "closure_history.rs"]
+mod closure_history;
+
 fn blocking() -> Value {
     json!({"id":"F-1", "severity":"blocking", "obligation":"REQ-01/api",
            "check":"unit:demo::deny", "status":"open"})
@@ -32,15 +35,36 @@ fn close(mut finding: Value, state: &str, reference: &str) -> Value {
 fn p22_a_passing_sibling_check_cannot_close_the_named_entry() {
     let demo = setup("p22-two-checks", |files| {
         let other = r#"
-[checks.other]
+[checks.integration]
 command = ["python3", "emit.py"]
 format = "junit"
 output = "out/unit.xml"
 "#;
         files.get_mut(PROJECT).unwrap().push_str(other);
-        edit(PLAN, "unit:demo::ok", "other:demo::ok")(files);
+        edit(PLAN, "unit:demo::ok", "integration:demo::ok")(files);
     });
+    let mut unnamed = blocking();
+    unnamed.as_object_mut().unwrap().remove("check");
+    let path = demo.dir.join(WP_REVIEW);
+    let before = fs::read(&path).unwrap();
+    file_finding(&demo, &unnamed).config_error();
+    assert_eq!(before, fs::read(&path).unwrap());
     assert_eq!(file_finding(&demo, &blocking()).code, 0);
+    let named = fs::read_to_string(&path).unwrap();
+    let mut invalid = read(&demo, WP_REVIEW);
+    invalid["findings"][0]
+        .as_table_mut()
+        .unwrap()
+        .remove("check");
+    put(&demo, WP_REVIEW, &toml::to_string(&invalid).unwrap());
+    assert!(
+        demo.check(&["--run"])
+            .config_error()
+            .contains("review.toml")
+    );
+    assert_eq!(taken(&demo), "");
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+    put(&demo, WP_REVIEW, &named);
     rebase_demo(&demo);
     expect(&demo.check(&["--run"]).report(1), "open_finding");
     let root = demo.dir.join(".keelume");
@@ -57,14 +81,14 @@ output = "out/unit.xml"
     // Both inputs even contain the exact same passing case names.
     let resolve = |check: &str| close(blocking(), "resolved", ids[check].as_str().unwrap());
     let original = fs::read(demo.dir.join(WP_REVIEW)).unwrap();
-    file_finding(&demo, &resolve("other")).config_error();
+    file_finding(&demo, &resolve("integration")).config_error();
     assert_eq!(fs::read(demo.dir.join(WP_REVIEW)).unwrap(), original);
     assert_eq!(file_finding(&demo, &resolve("unit")).code, 0);
     demo.check(&[]).report(0);
     let text = fs::read_to_string(demo.dir.join(WP_REVIEW)).unwrap();
     let wrong = text.replace(
         ids["unit"].as_str().unwrap(),
-        ids["other"].as_str().unwrap(),
+        ids["integration"].as_str().unwrap(),
     );
     put(&demo, WP_REVIEW, &wrong);
     expect(&demo.check(&[]).report(1), "open_finding");

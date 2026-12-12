@@ -121,9 +121,7 @@ impl Root {
             let numbered = number.is_some_and(digits);
             let named = numbered && stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
-            let dates = [&record.valid_from, &record.expires_on];
-            let dated = dates.into_iter().flatten().all(|date| is_date(date));
-            ensure(dated, path, DATE)?;
+            decision_fields(record).map_err(|why| format!("{path}: {why}"))?;
             register(path, &record.id)?;
         }
         let check_entry = |path: &str, entry: &String| {
@@ -271,6 +269,30 @@ const NAME: &str = "a name is not 1 to 64 of A-Za-z0-9_-";
 const DATE: &str = "a date is not a calendar date YYYY-MM-DD";
 const PATH: &str = "a governance path is not forward-slash and workspace-relative, or has a \
     ':' or an empty, '.', '..', '.git' or '.keelume' part";
+
+/// The same fields are required on read and write. A historical target may no longer exist.
+pub(crate) fn decision_fields(d: &Decision) -> Result<(), &'static str> {
+    let dates = [&d.valid_from, &d.expires_on];
+    if !dates.into_iter().flatten().all(|date| is_date(date)) {
+        return Err(DATE);
+    }
+    let rebind = d.action == Action::Rebind;
+    let valid_moves = match &d.rebinds {
+        None => !rebind,
+        Some(pairs) => {
+            rebind && !pairs.is_empty() && pairs.iter().all(|p| is_name(&p.from) && is_name(&p.to))
+        }
+    };
+    if !is_name(&d.by)
+        || !is_name(&d.target)
+        || d.reason.trim().is_empty()
+        || d.scope.as_ref().is_some_and(|s| s.trim().is_empty())
+        || !valid_moves
+    {
+        return Err("invalid decision");
+    }
+    Ok(())
+}
 
 /// `Ok` when a rule holds, else the fault `<path>: <what>`.
 fn ensure(holds: bool, path: &str, what: &str) -> Result<(), String> {
