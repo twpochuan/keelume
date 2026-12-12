@@ -1,0 +1,19 @@
+schema_version = 1
+target = "PLAN-001"
+target_revision = 1
+target_digest = "d34e77113e7af2ca189dfc9b70023bf854303d8602e414ea1e6d739848b5a706"
+seat = "maintainer"
+reviewer = "plan-reader"
+scope = "spec"
+notes = "Independent AI review of all ten Rust cases covered closures, local invalidation, promotion and restoration in check and compact status, base comparisons, amendments, reruns and timeouts."
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-01]
+requirement = "f3860306d667fbf90c9d8d223a74a2d29c30a1a6143ce851a2da03410b126b6b"
+verification = "e05b2ca39843a4f78ac5e70c262787066fa6777891d594bc7c1090ecd7d32687"
+
+[obligation_digests.REQ-02]
+requirement = "2c4a72a5f95fd7ea101335838f300e7ea89ba61790864505845ae5cfd0bcfdf0"
+verification = "b641622c5e50fdf0ca1fa461292b263c21eae686bc3b52774370ee9806b1e8b8"

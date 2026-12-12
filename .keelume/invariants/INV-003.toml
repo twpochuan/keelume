@@ -1,0 +1,14 @@
+schema_version = 1
+id = "INV-003"
+revision = 1
+title = "A judgment leaves the repository as it found it"
+status = "active"
+authority = "Keelume maintainers"
+beneficiaries = ["Keelume users"]
+statement = """
+`check` and `status` keep the Git index byte for byte and write no Git object, whatever their \
+outcome (CHECK-01, GEN-02)."""
+
+[surface_checks]
+index = ["tests:keelume-cli::corpus::p10_a_work_tree_head_holds_the_index_edits_and_unignored_files"]
+objects = ["tests:keelume-cli::corpus::a_judgment_writes_no_git_object"]
