@@ -1,43 +1,20 @@
 //! P11 and P13: writing receipts on clean runs, preserving them and reusing them.
 
-use super::fixture::{AS_OF, COPY, Demo, PROJECT, edit, emit, status, write};
+use super::fixture::{AS_OF, COPY, Demo, INV, PROJECT, edit, emit, status, write};
 use super::{
     FAIL_SHA256, PASS_SHA256, UNIT_DIGEST, codes, gaps, owed, receipts, reemit, taken, with_run,
 };
 use serde_json::{Value, json};
 use std::{env, fs};
 
-/// The receipt that a run of `unit` writes for the cases of `out/pass.xml`: pretty JSON with a
-/// final newline, its fields in the order of REQUIREMENTS.md.
-const PASS_RECEIPT: &str = r#"{
-  "schema_version": 1,
-  "id": "<id>",
-  "check_id": "unit",
-  "check_digest": "<check_digest>",
-  "tree_sha": "<tree>",
-  "execution_env": {
-    "os": "<os>",
-    "arch": "<arch>"
-  },
-  "raw_sha256": "<raw>",
-  "commit_sha": "<commit>",
-  "counts": {
-    "passed": 2,
-    "failed": 0,
-    "skipped": 0
-  },
-  "results": [
-    {
-      "id": "demo::ok",
-      "outcome": "pass"
-    },
-    {
-      "id": "demo::deny",
-      "outcome": "pass"
-    }
-  ]
-}
-"#;
+/// The field order and compact encoding include a single final line break.
+const PASS_RECEIPT: &str = concat!(
+    r#"{"schema_version":1,"id":"<id>","check_id":"unit","check_digest":"<check_digest>","#,
+    r#""tree_sha":"<tree>","execution_env":{"os":"<os>","arch":"<arch>"},"#,
+    r#""raw_sha256":"<raw>","commit_sha":"<commit>","counts":{"passed":2,"failed":0,"skipped":0},"#,
+    r#""results":[{"id":"demo::ok","outcome":"pass"},{"id":"demo::deny","outcome":"pass"}]}"#,
+    "\n"
+);
 
 /// The ID that STORE-04 gives a receipt of `unit` for the tree `tree` and the raw output `raw`
 /// on this host, computed apart from Keelume: Python's `hashlib` over the compact JSON array of
@@ -87,7 +64,7 @@ fn p11_a_clean_run_writes_one_receipt_named_per_store_04_that_reruns_keep() {
 
     // Keep an existing receipt byte for byte, even in a different JSON layout.
     let edited: Value = serde_json::from_str(&text).unwrap();
-    let edited = edited.to_string();
+    let edited = serde_json::to_string_pretty(&edited).unwrap();
     for kept in [&text, &edited] {
         write(&path, kept);
         assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
@@ -156,7 +133,9 @@ fn a_receipt_over_4_mib_is_not_written() {
     // The lock file of the two receipts goes, to show that the next run does not make it.
     let lock = root.join(".keelume.lock");
     fs::remove_file(&lock).expect("the root's lock file is there");
-    assert_eq!(rerun(room + 1, "a byte more")["verdict"], "PASS");
+    let large = rerun(room + 1, "a byte more");
+    assert_eq!(large["verdict"], "PASS");
+    assert_eq!(codes(&large, "notices"), ["receipt_too_large unit"]);
     assert_eq!(sizes().len(), 2);
     assert!(fs::metadata(&lock).is_err());
     assert_eq!(demo.check(&AS_OF).report(2)["verdict"], "INCOMPLETE");
@@ -219,10 +198,12 @@ fn p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2() {
     demo.scratch
         .git(&demo.dir, &["commit", "-q", "--allow-empty", "-m", "H2"]);
     assert_eq!(method(&[]), "reused");
+    assert_eq!(with_run(&demo, &[]).report(0)["notices"], json!([]));
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
+    assert_eq!(method(&[]), "reused");
     demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
     demo.scratch.git(&demo.dir, &["commit", "-q", "-m", "H3"]);
     assert_eq!(method(&["--head", "HEAD"]), "reused");
-    assert_eq!(taken(&demo), "emit.py\n");
 }
 
 #[test]
@@ -286,4 +267,51 @@ fn a_run_leaves_a_receipt_only_without_a_code_on_a_clean_checkout() {
         (&counts, &json!("fail"))
     );
     assert_eq!(taken(&demo), "emit.py\n".repeat(4));
+}
+
+#[test]
+fn p12b_a_same_id_receipt_must_agree_with_the_run_before_reuse() {
+    let demo = Demo::new("receipt-mismatch", false, |files| {
+        files.insert(
+            "emit.py",
+            emit("shutil.copy('out/fail.xml', 'out/unit.xml')\n"),
+        );
+    });
+    let root = demo.dir.join(".keelume");
+    with_run(&demo, &[]).report(1);
+    let path = root.join("evidence").join(&receipts(&root)[0]);
+    let original = fs::read_to_string(&path).unwrap();
+    let mut changed: Value = serde_json::from_str(&original).unwrap();
+    changed["results"][0]["outcome"] = json!("pass");
+    changed["counts"] = json!({"passed": 2, "failed": 0, "skipped": 0});
+    let mut rebound: Value = serde_json::from_str(&original).unwrap();
+    rebound["raw_sha256"] = json!(PASS_SHA256);
+    for receipt in [changed, rebound] {
+        let text = receipt.to_string();
+        write(&path, &text);
+        let report = with_run(&demo, &[]).report(1);
+        assert_eq!(codes(&report, "notices"), ["receipt_mismatch unit"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(demo.check(&[]).report(2)["counts"], Value::Null);
+    }
+    write(&path, &original);
+    with_run(&demo, &[]).report(1);
+    assert_eq!(demo.check(&[]).report(1)["counts"]["failed"], 1);
+}
+
+#[test]
+fn p12b_forty_thousand_bare_cases_fit_in_a_reusable_receipt() {
+    let demo = Demo::new("receipt-40k", false, |files| {
+        edit(INV, "unit:demo::ok", "unit")(files);
+        edit(INV, "unit:demo::deny", "unit")(files);
+    });
+    let mut xml = String::from("<testsuite>");
+    for i in 0..40_000 {
+        xml.push_str(&format!(r#"<testcase name="c{i}"/>"#));
+    }
+    xml.push_str("</testsuite>");
+    write(&demo.dir.join("out/pass.xml"), &xml);
+    let report = with_run(&demo, &[]).report(0);
+    assert_eq!(report["notices"], json!([]));
+    assert_eq!(demo.check(&[]).report(0)["counts"]["passed"], 40_000);
 }

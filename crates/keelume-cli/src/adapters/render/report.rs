@@ -56,7 +56,8 @@ pub(crate) fn compact(view: &CompactStatus) -> String {
 }
 
 fn field(key: &str, value: &impl Serialize) -> String {
-    format!("{key}: {}", compact_json(value))
+    let json = compact_json(value);
+    format!("{key}: {}", json.trim_matches('"'))
 }
 
 fn section(key: &str, items: &[impl Serialize], markdown: bool) -> String {
@@ -71,11 +72,7 @@ fn section(key: &str, items: &[impl Serialize], markdown: bool) -> String {
     lines.join("\n")
 }
 
-/// A value as compact JSON, but a string bare.
-fn compact_json(value: &impl Serialize) -> String {
-    let json = serde_json::to_string(value).expect("a report serializes to JSON");
-    let bare = json
-        .strip_prefix('"')
-        .and_then(|text| text.strip_suffix('"'));
-    bare.map_or(json.clone(), str::to_owned)
+/// Compact JSON for receipt files, fields and section entries.
+pub(crate) fn compact_json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("reports and receipts serialize to JSON")
 }

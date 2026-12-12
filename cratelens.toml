@@ -118,21 +118,19 @@ severity = "error"
 "guard" = ["root"]
 "root" = []
 "root::tests" = ["root"]
-"tests" = [""]
 [modules.keelume_core.allow_external]
-"" = ["keelume_model"]
+"" = []
 "check" = ["keelume_model::records", "keelume_model::report"]
 "check::tests" = ["keelume_model::records", "keelume_model::report"]
 "evidence" = ["keelume_model::records", "keelume_model::report"]
 "guard" = ["keelume_model::records"]
 "root" = ["keelume_model::records", "unicode_normalization"]
 "root::tests" = []
-"tests" = ["keelume_model"]
 
 [modules.keelume_cli.allow_internal]
 "" = [
     "adapters::evidence::formats", "adapters::exec::child", "adapters::render::report",
-    "adapters::render::text", "adapters::store::decode", "adapters::store::files",
+    "adapters::store::decode", "adapters::store::files",
     "adapters::vcs::git", "args", "roots",
 ]
 "adapters" = []
@@ -143,13 +141,10 @@ severity = "error"
 "adapters::exec::child" = ["adapters::store::decode", "adapters::store::files"]
 "adapters::render" = []
 "adapters::render::report" = []
-"adapters::render::text" = []
-"adapters::render::text::tests" = ["adapters::render::text"]
 "adapters::store" = []
 "adapters::store::decode" = []
 "adapters::store::decode::tests" = ["adapters::store::decode"]
 "adapters::store::files" = ["adapters::store::decode"]
-"adapters::store::files::tests" = ["adapters::store::files"]
 "adapters::vcs" = []
 "adapters::vcs::git" = []
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
@@ -157,8 +152,8 @@ severity = "error"
 "roots" = ["adapters::store::files", "adapters::store::decode", "adapters::vcs::git", "args"]
 [modules.keelume_cli.allow_external]
 "" = [
-    "keelume_core", "keelume_core::check", "keelume_core::evidence", "keelume_core::root",
-    "keelume_model::records", "keelume_model::report",
+    "keelume_core::check", "keelume_core::evidence", "keelume_core::root",
+    "keelume_model", "keelume_model::records", "keelume_model::report",
 ]
 "adapters" = []
 "adapters::evidence" = []
@@ -168,15 +163,12 @@ severity = "error"
 "adapters::exec::child" = []
 "adapters::render" = []
 "adapters::render::report" = ["keelume_model::report"]
-"adapters::render::text" = ["keelume_model"]
-"adapters::render::text::tests" = ["keelume_model"]
 "adapters::store" = []
 "adapters::store::decode" = [
     "keelume_core::evidence", "keelume_core::root", "keelume_model::records",
 ]
 "adapters::store::decode::tests" = []
 "adapters::store::files" = ["keelume_core::root"]
-"adapters::store::files::tests" = []
 "adapters::vcs" = []
 "adapters::vcs::git" = []
 "adapters::vcs::git::tests" = []

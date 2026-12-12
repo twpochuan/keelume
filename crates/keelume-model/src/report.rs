@@ -5,9 +5,10 @@ use serde::Serialize;
 
 /// An outcome. The derived order ranks outcomes so that the worst one is the greatest:
 /// `CONFLICT` outranks `INCOMPLETE`, which shares its exit code.
-#[derive(Serialize, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Verdict {
+    #[default]
     Observed,
     Pass,
     Violation,
@@ -16,7 +17,7 @@ pub enum Verdict {
 }
 
 /// The report `check` prints.
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 pub struct Report {
     pub schema_version: u32,
     pub trust_tier: &'static str,

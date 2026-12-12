@@ -14,12 +14,6 @@ pub fn triple(os: &str, arch: &str, env: &str) -> Option<&'static str> {
     }
 }
 
-/// What `keelume doctor` establishes about the host.
-pub struct HostReport {
-    pub target: &'static str,
-    pub git_version: String,
-}
-
 #[cfg(test)]
 mod tests {
     use super::triple;

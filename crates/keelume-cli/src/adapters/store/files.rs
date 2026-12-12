@@ -3,13 +3,12 @@
 //! through symbolic links. This is the only module that asks the host about paths.
 
 use super::decode::{self, LOCAL, MAX_BYTES, is_record};
-use keelume_core::root::{lexical, resolve};
+use keelume_core::root::{folded, lexical};
 use std::{
-    collections::BTreeMap,
     ffi::OsStr,
     fs::{self, TryLockError},
     io::{self, ErrorKind, Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process, thread,
     time::{Duration, Instant},
 };
@@ -25,7 +24,7 @@ pub(crate) fn probe(root: &Path, init: bool) -> Option<PathBuf> {
     if !init {
         return root.is_dir().then(|| root.to_owned());
     }
-    nearest(root)
+    Some(resolved(root)?.0)
 }
 
 /// `dir/name` when a listing of `dir` holds exactly `name`. A file system that ignores letter
@@ -42,25 +41,24 @@ pub(crate) fn in_repo(top: &Path) -> Option<PathBuf> {
     child(top, ".keelume").filter(|root| root.is_dir())
 }
 
-/// The nearest of `path` and its ancestors that exists, though it be a dangling link.
-fn nearest(path: &Path) -> Option<PathBuf> {
+/// The nearest existing ancestor (possibly `path` itself) and the full path through it.
+/// Reject unresolved `..` so creating missing directories cannot change the destination.
+fn resolved(path: &Path) -> Option<(PathBuf, PathBuf)> {
     let path = std::path::absolute(path).ok()?;
-    let exists = |entry: &&Path| entry.symlink_metadata().is_ok();
-    path.ancestors().find(exists).map(Path::to_owned)
+    let existing = path.ancestors().find(|p| present(p))?;
+    let tail = path.strip_prefix(existing).ok()?;
+    if tail.components().any(|part| part == Component::ParentDir) {
+        return None;
+    }
+    let parent = existing.canonicalize().ok()?;
+    let full = parent.join(tail);
+    Some((parent, full))
 }
 
-/// Where `path` leads in the work tree at `top`, relative to it, once the nearest existing
-/// entry of `path`, itself included, is resolved through symbolic links; `None` out of the
-/// work tree, as through a dangling link (GEN-04, STORE-02).
 pub(crate) fn within(path: &Path, top: &Path) -> Option<PathBuf> {
-    let path = std::path::absolute(path).ok()?;
-    let existing = nearest(&path)?;
-    let real = existing
-        .canonicalize()
-        .ok()?
-        .join(path.strip_prefix(&existing).ok()?);
     let top = top.canonicalize().ok()?;
-    real.strip_prefix(top).ok().map(Path::to_owned)
+    let (_, full) = resolved(path)?;
+    full.strip_prefix(top).ok().map(Path::to_owned)
 }
 
 /// The forward-slash path from the top that a workspace-relative `path` leads to on disk
@@ -71,37 +69,25 @@ fn real(top: &Path, path: &str) -> Option<String> {
     parts.map(|parts| parts.join("/"))
 }
 
-/// The entries that the governance paths of the file at `file` name once their directories are
-/// followed through symbolic links: what Git, which never follows a link, sees there. A head
-/// commit's tree gives the `links`; without them, the links are those on disk under `top`.
-/// Both that entry and the whole path followed must obey the lexical rule (STORE-02).
-pub(crate) fn followed<'a>(
-    top: &Path,
-    links: Option<&BTreeMap<String, String>>,
-    file: &str,
-    paths: impl Iterator<Item = &'a String>,
-) -> Result<Vec<String>, String> {
-    let follow = |path: &str| match links {
-        Some(links) => resolve(path, links),
-        None => real(top, path),
-    };
-    // Git takes a path as written, matching names exactly, unless a directory on it is a link.
-    let link = |at: &Path| top.join(at).is_symlink();
-    let linked = |dir: &str| Path::new(dir).ancestors().any(link);
-    let entry = |path: &String| {
-        follow(path).filter(|whole| lexical(whole))?;
-        let entry = match path.rsplit_once('/') {
-            Some((dir, name)) if links.is_some() || linked(dir) => {
-                format!("{}/{name}", follow(dir)?)
-            }
-            _ => path.clone(),
-        };
-        // A directory that leads to the top leaves only the name.
-        let entry = entry.trim_start_matches('/');
-        lexical(entry).then(|| entry.to_owned())
-    };
-    let fault = || format!("{file}: {LINK}");
-    paths.map(|path| entry(path).ok_or_else(fault)).collect()
+pub(crate) const OUTPUT_LINK: &str = "keelume.toml: an output path contains a symbolic link";
+
+pub(crate) fn linked(top: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .take_while(|p| *p != top)
+        .any(Path::is_symlink)
+}
+
+/// Recheck the actual output before removal, even if a previous command changed its parents.
+pub(crate) fn existing_output(top: &Path, path: &str) -> Result<bool, String> {
+    let file = top.join(path);
+    if linked(top, &file) {
+        return Err(OUTPUT_LINK.to_owned());
+    }
+    let exists = present(&file);
+    if folded(path) == LOCAL || (exists && !file.is_file()) {
+        return Err("keelume.toml: invalid output file".to_owned());
+    }
+    Ok(exists)
 }
 
 /// The bytes of a file, but never more than one past the most a record or a run's output may
@@ -116,8 +102,7 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
 /// The bytes that a run left at its `output` path, none unless a regular file is there: a pipe
 /// or a device would keep its reader waiting past every bound of a run (RUN-02).
 pub(crate) fn output(top: &Path, path: &Path) -> Vec<u8> {
-    let file = path.symlink_metadata().is_ok_and(|m| m.is_file());
-    if file && within(path, top).is_some() {
+    if !linked(top, path) && path.is_file() {
         read(path).unwrap_or_default()
     } else {
         Vec::new()
@@ -138,7 +123,22 @@ pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
     };
     let bytes = read(&path).map_err(|_| format!("{LOCAL}: the file cannot be read"))?;
     let paths = decode::ignore(&bytes)?;
-    followed(top, None, LOCAL, paths.iter())
+    let entry = |path: String| {
+        real(top, &path).filter(|whole| lexical(whole))?;
+        // Give Git the real directory. A link in the final component keeps its own name.
+        if let Some((dir, name)) = path.rsplit_once('/')
+            && linked(top, &top.join(dir))
+        {
+            let entry = format!("{}/{name}", real(top, dir)?);
+            let entry = entry.trim_start_matches('/');
+            return lexical(entry).then(|| entry.to_owned());
+        }
+        Some(path)
+    };
+    paths
+        .into_iter()
+        .map(|path| entry(path).ok_or_else(|| format!("{LOCAL}: {LINK}")))
+        .collect()
 }
 
 /// The record files of a root on disk, sorted by root-relative path. Each name is matched
@@ -168,10 +168,12 @@ const WRITE_ERROR: &str = "a report file or a receipt cannot be written";
 /// Reject both report destinations before either is staged or a command starts.
 pub(crate) fn reports(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
     let paths = ["keelume-report.json", "keelume-report.md"].map(|name| dir.join(name));
-    if within(dir, root).is_some()
-        || !nearest(dir).is_some_and(|p| p.is_dir())
-        || paths.iter().any(|p| p.is_dir())
-    {
+    let (parent, target) = resolved(dir).ok_or(WRITE_ERROR)?;
+    let (_, root) = resolved(root).ok_or(WRITE_ERROR)?;
+    // An absent root can still be created under another spelling on a case-insensitive host.
+    let key = |p: PathBuf| PathBuf::from(folded(&p.to_string_lossy()));
+    let inside = key(target).starts_with(key(root));
+    if inside || !parent.is_dir() || paths.iter().any(|p| p.is_dir()) {
         return Err(WRITE_ERROR.to_owned());
     }
     Ok(paths)
@@ -218,13 +220,6 @@ pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
     }
 }
 
-/// Where the receipt `id` of the root at `root` is written, `None` when an entry of that name
-/// exists: it stays as it is (STORE-04).
-pub(crate) fn receipt(root: &Path, id: &str) -> Option<PathBuf> {
-    let path = root.join("evidence").join(format!("{id}.json"));
-    (!present(&path)).then_some(path)
-}
-
 /// Writes each text and a final line break as its file, creating its directory when missing.
 /// Every one is first written whole beside its file, under a name of this process, and renamed
 /// once all are staged. Readers always see a whole file (STORE-04).
@@ -254,48 +249,5 @@ pub(crate) fn init(root: &Path, text: &str) -> Result<bool, String> {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(_) => Err("keelume.toml cannot be written".to_owned()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{LINK, followed};
-    use std::{collections::BTreeMap, path::Path};
-
-    #[test]
-    fn a_followed_governance_path_names_the_entry_git_sees_within_the_tree() {
-        let links: BTreeMap<String, String> = [
-            ("out", "real/sub"),
-            ("real/sub", "../dir"),
-            ("top", "."),
-            ("up", "../x"),
-            ("absolute", "/tmp"),
-            ("git", "src/../.GIT"),
-            ("a", "b"),
-            ("b", "a"),
-            ("k", ".keelume"),
-            (".keelume/l", "../src"),
-        ]
-        .map(|(path, target)| (path.to_owned(), target.to_owned()))
-        .into();
-        let follow = |paths: &[String]| followed(Path::new(""), Some(&links), "f", paths.iter());
-        let paths = ["out/x", "out", "top/x", "src/a.rs"].map(String::from);
-        let entries = ["dir/x", "out", "x", "src/a.rs"].map(String::from);
-        assert_eq!(follow(&paths), Ok(entries.into()));
-        // Out of the tree, into `.git` in any case, onto the top itself, around a cycle,
-        // naming an entry in `.keelume` though the whole path leads to `src`, or through a
-        // link in another letter case.
-        for path in [
-            "up/x",
-            "absolute",
-            "git/index",
-            "top",
-            "a/x",
-            "k/l",
-            "OUT/x",
-        ] {
-            let fault = Err(format!("f: {LINK}"));
-            assert_eq!(follow(&[path.to_owned()]), fault, "{path}");
-        }
     }
 }

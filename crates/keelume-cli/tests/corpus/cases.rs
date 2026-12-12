@@ -257,6 +257,38 @@ fn p15(files: &mut BTreeMap<&str, String>) {
 }
 
 #[test]
+fn p15b_go_needs_the_package_result_after_a_test_pass() {
+    let demo = Demo::new("p15b", false, p15);
+    let args = [
+        &WITH_PASS[..],
+        &[
+            "--evidence",
+            "go=out/go.jsonl",
+            "--evidence",
+            "arch=out/arch.json",
+        ],
+    ]
+    .concat();
+    let input = demo.dir.join("out/go.jsonl");
+    let replay = GO_PASS
+        .split_once(r#"{"Action":"output","Package":"ex/demo","Output":"PASS"#)
+        .unwrap()
+        .0;
+    write(&input, replay);
+    let report = demo.check(&args).report(2);
+    let missing = ["not_executed go:TestOk", "not_executed go:ex/demo::TestOk"];
+    assert_eq!(gaps(&report)[1], owed("INCOMPLETE", &missing));
+
+    // An ordinary TestMain log happens to include the cache marker.
+    write(
+        &input,
+        &GO_PASS.replace(r#"PASS\n"#, r#"fixtures\t(cached)\n"#),
+    );
+    let report = demo.check(&args).report(0);
+    assert_eq!(gaps(&report)[1], owed("PASS", &[]));
+}
+
+#[test]
 fn p15_go_test_and_cratelens_outputs_are_read_as_cases() {
     let demo = Demo::new("p15", false, p15);
     let check = |go: &str, arch: &str, code| {

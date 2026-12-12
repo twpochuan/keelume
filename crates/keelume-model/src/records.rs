@@ -129,7 +129,7 @@ pub struct Rebind {
 
 /// `evidence/EV-<12 hex>.json`, a `keelume-receipt` v1: the cases one output of a check reported
 /// for a tree on a host. Unlike a TOML record it keeps its `schema_version`.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub schema_version: u32,

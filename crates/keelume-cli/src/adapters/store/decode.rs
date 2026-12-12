@@ -74,7 +74,12 @@ pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
     // The bytes again, not the value, whose maps keep only the last of two equal keys.
     let receipt: Receipt = serde_json::from_slice(bytes).map_err(|_| invalid)?;
     let object = |id: &str| hex(id, 40) || hex(id, 64);
-    if !receipt.id.strip_prefix("EV-").is_some_and(|id| hex(id, 12))
+    if !value["execution_env"].is_object()
+        || !value["counts"].is_object()
+        || !value["results"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().all(|row| row.is_object()))
+        || !receipt.id.strip_prefix("EV-").is_some_and(|id| hex(id, 12))
         || !hex(&receipt.raw_sha256, 64)
         || !hex(&receipt.check_digest, 64)
         || !object(&receipt.commit_sha)
@@ -96,35 +101,47 @@ fn hex(text: &str, width: usize) -> bool {
 /// Only policy-declared case components are public. Represent everything else by stable
 /// digests, keeping the separators used by suffix locators. An old receipt becomes readable
 /// when a previously opaque component is later declared.
-pub(crate) fn case_ids(head: &Root, check: &str, cases: &mut [CaseResult], stored: bool) {
-    let Some(table) = head.project.record.checks.get(check) else {
-        return;
-    };
+pub(crate) fn case_ids(head: &Root) -> impl Fn(&str, &mut [CaseResult], bool) {
+    let opaque = |part: &str| format!("#{}", sha256_hex(part.as_bytes()));
+    let mut public = BTreeMap::new();
     let lists = head
         .invariants
         .iter()
         .flat_map(|i| i.record.surface_checks.values());
-    let entries = lists.flatten().filter_map(|s| s.split_once(':'));
-    let named = entries.filter_map(|(name, id)| (name == check).then_some(id));
-    let required = table.required_ids.iter().flatten().map(String::as_str);
-    let opaque = |part: &str| format!("#{}", sha256_hex(part.as_bytes()));
-    let parts = named.chain(required).flat_map(|id| id.split("::"));
-    let public: BTreeMap<_, _> = parts.map(|part| (opaque(part), part)).collect();
-    for case in cases {
-        let encode = |part: &str| {
-            if part.is_empty() {
-                return String::new();
-            }
-            let known = stored && part.strip_prefix('#').is_some_and(|h| hex(h, 64));
-            let key = if known { part.to_owned() } else { opaque(part) };
-            public.get(&key).map_or(key, |id| id.to_string())
-        };
-        case.id = case
-            .id
-            .split("::")
-            .map(encode)
-            .collect::<Vec<_>>()
-            .join("::");
+    let named = lists.flatten().filter_map(|s| s.split_once(':'));
+    let required = head.project.record.checks.iter().flat_map(|(name, check)| {
+        check
+            .required_ids
+            .iter()
+            .flatten()
+            .map(|id| (name.as_str(), id.as_str()))
+    });
+    for (name, id) in named.chain(required) {
+        let table = public.entry(name).or_insert_with(BTreeMap::new);
+        for part in id.split("::") {
+            table.insert(opaque(part), part);
+        }
+    }
+    move |check, cases, stored| {
+        let table = public.get(check);
+        for case in cases {
+            let encode = |part: &str| {
+                if part.is_empty() {
+                    return String::new();
+                }
+                let known = stored && part.strip_prefix('#').is_some_and(|h| hex(h, 64));
+                let key = if known { part.to_owned() } else { opaque(part) };
+                table
+                    .and_then(|parts| parts.get(&key))
+                    .map_or(key, |id| id.to_string())
+            };
+            case.id = case
+                .id
+                .split("::")
+                .map(encode)
+                .collect::<Vec<_>>()
+                .join("::");
+        }
     }
 }
 
@@ -133,7 +150,7 @@ pub(crate) fn case_ids(head: &Root, check: &str, cases: &mut [CaseResult], store
 /// digits of the digest of its `check_id`, `check_digest`, `tree_sha`, `execution_env` and
 /// `raw_sha256`, as a JSON array (STORE-04).
 pub(crate) fn receipt_of(
-    input: &Input,
+    input: Input,
     check_digest: &str,
     tree_sha: &str,
     env: &ExecutionEnv,
@@ -145,13 +162,13 @@ pub(crate) fn receipt_of(
         schema_version: 1,
         id,
         counts: tally(input.results.iter()),
-        check_id: input.check.clone(),
+        check_id: input.check,
         check_digest: check_digest.to_owned(),
         tree_sha: tree_sha.to_owned(),
         execution_env: env.clone(),
-        raw_sha256: input.raw_sha256.clone(),
+        raw_sha256: input.raw_sha256,
         commit_sha: commit.to_owned(),
-        results: input.results.clone(),
+        results: input.results,
     }
 }
 

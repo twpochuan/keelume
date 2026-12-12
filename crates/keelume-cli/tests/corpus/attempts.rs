@@ -53,7 +53,7 @@ fn p13a_reruns_replace_local_credit_without_destroying_history() {
 
 #[test]
 fn a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree() {
-    let demo = Demo::new("retry-timeout", false, |files| {
+    let mut demo = Demo::new("retry-timeout", false, |files| {
         files
             .get_mut(PROJECT)
             .unwrap()
@@ -71,6 +71,14 @@ fn a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree() {
     assert_eq!(codes(&report, "findings"), ["timeout unit"]);
     assert_eq!(report["counts"], Value::Null);
     assert_eq!(demo.check(&[]).report(2)["counts"], Value::Null);
+    let renamed = demo.scratch.0.join("renamed");
+    fs::rename(&demo.dir, &renamed).unwrap();
+    demo.dir = renamed;
+    assert_eq!(demo.check(&[]).report(2)["counts"], Value::Null);
+    assert_eq!(
+        status(&demo, &["--compact", "--format", "json"]).report(0)["pending_count"],
+        2
+    );
     fs::remove_file(demo.dir.join("out/slow")).unwrap();
     with_run(&demo, &[]).report(0);
     assert_eq!(demo.check(&[]).report(0)["counts"]["passed"], 2);

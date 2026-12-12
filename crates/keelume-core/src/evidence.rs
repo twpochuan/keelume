@@ -25,51 +25,38 @@ pub enum Source {
     Reused,
 }
 
-/// What the caller gathered for a judgment besides the head side's stored receipts.
-pub struct Evidence {
-    /// Native outputs, given as `--evidence CHECK=PATH` or left by runs.
+/// A selected run needs its own evidence even if it yielded nothing (RUN-03).
+#[derive(Default)]
+pub struct Evidence<'a> {
+    pub runs: BTreeSet<&'a str>,
     pub inputs: Vec<Input>,
-    /// Receipts given as `--evidence receipt=PATH`.
-    pub receipts: Vec<Receipt>,
-    /// Check to eligible stored receipt ID. An empty ID excludes all, an absent key allows all.
-    pub selected: BTreeMap<String, String>,
-    /// The host of this judgment.
-    pub env: ExecutionEnv,
-    /// The head's commit: the `--head` one, else the checked-out `HEAD`, if any.
-    pub commit: Option<String>,
 }
 
-/// The inputs that count (EVID-01): the native ones, and each receipt, stored on the head side
-/// or given, of the judged tree, a declared check's current digest and this host. Inputs of a
-/// check with equal `raw_sha256` and results count once, as one of the head commit if any is;
-/// with other results they all stay, to disagree (EVID-02).
-pub fn credited(head: &Root, tree_sha: &str, evidence: Evidence) -> Vec<Input> {
-    let mut inputs = evidence.inputs;
-    let stored = head.receipts.iter().map(|entry| &entry.record).filter(|r| {
-        evidence
-            .selected
-            .get(&r.check_id)
-            .is_none_or(|id| *id == r.id)
-    });
-    for receipt in stored.chain(&evidence.receipts) {
-        let digest = head.check_digests.get(&receipt.check_id);
-        if receipt.tree_sha == tree_sha
-            && digest == Some(&receipt.check_digest)
-            && receipt.execution_env == evidence.env
-        {
-            inputs.push(Input {
-                check: receipt.check_id.clone(),
-                raw_sha256: receipt.raw_sha256.clone(),
-                results: receipt.results.clone(),
-                source: if evidence.commit.as_ref() == Some(&receipt.commit_sha) {
-                    Source::Receipt
-                } else {
-                    Source::Reused
-                },
-            });
-        }
+/// A supplied or selected receipt only credits the same tree, check definition and host.
+pub fn credited(
+    receipt: &Receipt,
+    head: &Root,
+    tree: &str,
+    env: &ExecutionEnv,
+    commit: Option<&str>,
+) -> Option<Input> {
+    if receipt.tree_sha != tree
+        || receipt.execution_env != *env
+        || head.check_digests.get(&receipt.check_id) != Some(&receipt.check_digest)
+    {
+        return None;
     }
-    inputs
+    let source = if commit == Some(&receipt.commit_sha) {
+        Source::Receipt
+    } else {
+        Source::Reused
+    };
+    Some(Input {
+        check: receipt.check_id.clone(),
+        raw_sha256: receipt.raw_sha256.clone(),
+        results: receipt.results.clone(),
+        source,
+    })
 }
 
 /// Compare normalized IDs, including when a receipt and a native input describe the same run.
@@ -105,22 +92,18 @@ pub(crate) fn obligation(
     id: String,
     project: &Project,
     entries: &[String],
-    inputs: &[Input],
+    evidence: &Evidence,
 ) -> Obligation {
+    let inputs = &evidence.inputs;
     // Each check named, to the cases it is owed, `None` for all of them (a bare entry).
     let mut named: BTreeMap<&str, BTreeSet<Option<&str>>> = BTreeMap::new();
     for entry in entries {
-        let (check, case) = match entry.split_once(':') {
-            Some((check, case)) => (check, Some(case)),
-            None => (entry.as_str(), None),
-        };
-        let required = project
-            .checks
-            .get(check)
-            .and_then(|c| c.required_ids.as_ref());
+        let (name, case) = entry.split_once(':').unzip();
+        let check = name.unwrap_or(entry);
+        let required = &project.checks[check].required_ids;
         let cases = named.entry(check).or_default();
         cases.insert(case);
-        cases.extend(required.into_iter().flatten().map(|id| Some(id.as_str())));
+        cases.extend(required.iter().flatten().map(|id| Some(id.as_str())));
     }
     // Each gap as its verdict, `id` and code: worst verdict first, then by `id` and code.
     let mut gaps = BTreeSet::new();
@@ -130,16 +113,19 @@ pub(crate) fn obligation(
             .iter()
             .enumerate()
             .filter(|(_, input)| input.check == *check);
-        let no_evidence = matching.clone().next().is_none();
         let fresh = matching
             .clone()
             .find(|(_, input)| input.source == Source::Run);
+        let absent = matching.clone().next().is_none();
+        let missing_run = evidence.runs.contains(check) && fresh.is_none();
         let results = matching.flat_map(|(i, input)| input.results.iter().map(move |r| (i, r)));
         for &case in cases {
             let entry = case.map_or(check.to_string(), |case| label(check, case));
-            if no_evidence {
-                gaps.insert((Reverse(Verdict::Incomplete), entry, "no_evidence"));
-                continue;
+            if absent || missing_run {
+                gaps.insert((Reverse(Verdict::Incomplete), entry.clone(), "no_evidence"));
+                if absent {
+                    continue;
+                }
             }
             let Some(case) = case else {
                 // A bare entry is owed each case that its inputs report, by its full ID.

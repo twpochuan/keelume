@@ -5,12 +5,9 @@ use crate::root::{Entry, Root};
 use keelume_model::records::{Action, Decision, Invariant, Status};
 use std::collections::BTreeSet;
 
-/// The subject and code of each VIOLATION in the change from `base` to `head`. A changed
-/// `keelume.toml` needs a live `amend` of the head project ID with its digest; an invariant
-/// whose bound digest changed one with its head revision and bound digest; a deleted or newly
-/// withdrawn one a live `withdraw` instead; else `unauthorized_change`. A decision or receipt
-/// of the base side that the head side lacks or holds with another digest is
-/// `decision_changed` or `evidence_changed`.
+/// An amend binds the new project or invariant. A withdrawal binds the invariant being
+/// removed. In either case the authorizing decision must still be live at the head.
+/// Decisions and receipts already present at the base must stay unchanged.
 pub(crate) fn guard(base: &Root, head: &Root) -> Vec<(String, &'static str)> {
     let mut findings = Vec::new();
     let (project, id) = (&head.project, &head.project.record.id);
@@ -24,20 +21,22 @@ pub(crate) fn guard(base: &Root, head: &Root) -> Vec<(String, &'static str)> {
         if current.is_some_and(|new| !revised(old, new)) {
             findings.push((old.id.clone(), "revision_not_raised"));
         }
-        let authorized = match current {
-            None => decided(head, Action::Withdraw, &old.id, |_| true),
+        let withdrawal = (Action::Withdraw, old, base);
+        let (action, target, side) = match current {
+            None => withdrawal,
             Some(new) if old.status == Status::Active && new.status == Status::Withdrawn => {
-                decided(head, Action::Withdraw, &old.id, |_| true)
+                withdrawal
             }
             Some(new) if base.bound_digests[&old.id] != head.bound_digests[&new.id] => {
-                let digest = &head.bound_digests[&new.id];
-                decided(head, Action::Amend, &old.id, |d| {
-                    d.target_revision == Some(new.revision) && &d.target_digest == digest
-                })
+                (Action::Amend, new, head)
             }
-            Some(_) => true,
+            Some(_) => continue,
         };
-        if !authorized {
+        let binds = |d: &Decision| {
+            d.target_revision == Some(target.revision)
+                && d.target_digest == side.bound_digests[&target.id]
+        };
+        if !decided(head, action, &target.id, binds) {
             findings.push((old.id.clone(), "unauthorized_change"));
         }
     }

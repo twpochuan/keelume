@@ -82,6 +82,16 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test with no package, a bad receipt ID, hash or counts -> 3
   as explicit input. A malformed stored receipt or TOML field -> 3 naming the file without echoing its values.
+- P11b (RUN-01, STORE-02) N: ignored output tracked as `OUT/unit.xml` in HEAD, index or both -> 3, edits intact.
+  An existing link anywhere in the output path -> 3. A command linking its parent to old evidence -> 2, no EV.
+  Reports under `new/../.keelume/evidence` or in an unconfigured checkout's absent `.keelume` -> 3, nothing written.
+- P12b (RUN-02, RUN-03) N: timeout, rename checkout with Git directory, plain check -> 2. Failed command with explicit
+  pass -> 2, obligations incomplete. Rerun a failure after editing its EV to pass -> 1 `receipt_mismatch`, then plain
+  check -> 2. C: 40,000 short bare cases -> 0 again on reuse. EV over 4 MiB -> 0 `receipt_too_large`, then check -> 2.
+- P15b (EVID-03, STORE-01) C: ordinary Go log containing `(cached)` and complete uncached pass -> 0. N: stop after
+  test pass before the package ends -> 2. Receipt arrays replacing environment, counts or individual results -> 3.
+- P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
+  after reactivation at a later revision -> 1 `unauthorized_change`.
 ## Slice 3
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,

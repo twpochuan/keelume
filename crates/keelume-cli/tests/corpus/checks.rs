@@ -98,12 +98,33 @@ fn supplied_evidence_counts_before_and_after_the_runs() {
     assert_eq!((both.code, &both.stdout), (expected.code, &expected.stdout));
     assert_eq!(taken(&demo), "emit.py\n");
 
-    // A changed work tree voids the runs' inputs only.
+    // Supplied cases still count but cannot stand in for a voided or failed run.
     reemit(&demo, &format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"));
     let report = with_run(&demo, &["--evidence", "unit=out/pass.xml"]).report(2);
     assert_eq!(codes(&report, "findings"), ["tree_changed unit"]);
-    assert_eq!(gaps(&report), [owed("PASS", &[]), owed("PASS", &[])]);
+    let incomplete = [
+        owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
+        owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
+    ];
+    assert_eq!(gaps(&report), incomplete);
+    assert_eq!(report["counts"]["passed"], 2);
     assert_eq!(taken(&demo), "emit.py\n");
+    reemit(&demo, "sys.exit(1)\n");
+    let failed = with_run(&demo, &["--evidence", "unit=out/pass.xml"]).report(2);
+    assert_eq!(codes(&failed, "findings"), ["command_failed unit"]);
+    assert_eq!(gaps(&failed), incomplete);
+    let conflict = with_run(
+        &demo,
+        &[
+            "--evidence",
+            "unit=out/pass.xml",
+            "--evidence",
+            "unit=out/fail.xml",
+        ],
+    )
+    .report(2);
+    assert_eq!(conflict["obligations"][0]["verdict"], "CONFLICT");
+    assert_eq!(conflict["obligations"][1]["verdict"], "INCOMPLETE");
 
     // R1.14: an unconfigured checkout runs nothing.
     let bare = Demo::new("run-unconfigured", false, |files| {

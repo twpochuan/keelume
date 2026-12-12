@@ -75,6 +75,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
+  No component of an `output` may be a symbolic link in the selected head or on disk when running.
 - STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records. A decision binds an INV's
   digest without `[[exceptions]]`.
@@ -112,16 +113,20 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   block execution, evidence gaps and failed cases allow retry. Run each check of unwaived obligations once in byte
   order, as an argument vector without shell at the work tree top. Read its `output`, else stdout. Before execution
   remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
-  Never use the top-level local settings file as an output. A newly created symlink cannot supply run evidence.
+  This protection includes ASCII case aliases on every host. Never use the top-level local settings file as output.
+  Only a regular file with no symbolic link in its path after execution can supply file evidence.
 - RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s; only stdout is kept, to 4 MiB. A run is
   INCOMPLETE, crediting nothing, on `not_run` (no start or decodable output), `timeout`, `signal`, `output_truncated`,
   `unreaped` (pipes open 5 s past exit) or `command_failed` (nonzero exit, no failure). After each child, a change to
   the product tree (unignored output too), hidden entries, local ignores or dirty submodules gives `tree_changed`;
   a changed policy read from disk gives `policy_changed`. Either stops execution and voids all runs of this invocation.
   Other runs on a clean `HEAD` (its tree, no hidden entries or dirty submodules) write a `keelume-receipt` v1 with
-  the host's `execution_env`, including failed cases. Skip receipts over 4 MiB. `--report-dir DIR` writes
-  `DIR/keelume-report.json` and `.md`. Before execution reject a directory in either file's place, a non-directory
-  parent or a report directory inside or equal to the governance root (exit 3).
+  the host's `execution_env`, including failed cases. Receipts use compact JSON. Skip those over 4 MiB with a
+  `receipt_too_large` notice. An existing ID with different bindings or normalized results stays untouched and
+  unselected (`receipt_mismatch` notice). Neither notice alters the run verdict. A different commit alone is fine.
+  `--report-dir DIR` writes `DIR/keelume-report.json` and `.md`. Before execution and again before writing, exit 3 for
+  a directory in either file's place, a non-directory parent, unresolved `..` or a destination in the governance root.
+  Compare names as in STORE-02 even when the root is absent. An ignored or external DIR keeps the tree unchanged.
 - EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side receipts count too.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
@@ -129,11 +134,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
 - RUN-03 (Slice 2) A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
-  supply cases missing from that run. In this work tree, `check` and `status` on WORKTREE automatically credit only
-  the latest local attempt's receipt per root, tree, check ID and digest, OS and architecture. Starting an attempt
-  clears that selection until it leaves a receipt. An interrupted or timed-out run cannot revive an earlier pass.
-  The selection stays in Git's worktree directory. A commit head or a checkout with no such attempt uses all matching
-  receipts of its own head side. An explicit receipt is always judged under EVID-01.
+  supply cases missing from that run, even when it yields no usable input or is voided. On WORKTREE, `check` and
+  `status` automatically credit only the latest local attempt's receipt per root, tree, check ID and digest, OS and
+  architecture. Starting an attempt clears that selection until it leaves a receipt. An interrupted or timed-out run
+  cannot revive an earlier pass.
+  Renaming a checkout with its Git directory keeps its in-repo selection. External roots are keyed by resolved path.
+  A commit head or a checkout with no such attempt uses all matching receipts of its own head side. An explicit
+  receipt is always judged under EVID-01.
 - EVID-02 (Slice 2) Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
@@ -141,13 +148,15 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
   case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
-  action. A test needs a nonempty package. No final action, a `(cached)` package or one failing with no failed test
-  (case `<Package>`) is `not_executed`. An entry
+  action. A test needs a nonempty package. A pass needs a final package action too. Unfinished tests, tests in a
+  package with a Go `(cached)` result summary and packages failing without a failed test (case `<Package>`) are
+  `not_executed`. An entry
   `E` names each case whose ID is `E` or ends in `::E`. `cratelens-v2` output is one case (`:<case>` entries exit 3),
   passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
 - GUARD-01 (Slice 2) A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
-  instead, else VIOLATION `unauthorized_change`; altered DECs, EVs are VIOLATION `decision_changed`, `evidence_changed`.
+  bound to the base INV's revision and STORE-03 digest, else VIOLATION `unauthorized_change`. Altered DECs and EVs
+  are VIOLATION `decision_changed` and `evidence_changed`.
 - WORK-01 (Slice 3) `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); INVs
   stay judged and active Plans avert `no_active_commitments`. Each surface of a selected Plan's or WP's requirement is
   an obligation `<REQ>/<surface>` over its positive and negative entries. INCOMPLETE: no active or done owner

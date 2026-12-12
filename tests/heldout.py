@@ -153,8 +153,12 @@ def preconditions(work, outputs):
     expect(failed == {("github.com/dustin/go-humanize", "TestOrdinals")},
            f"the defect fails {sorted(failed)}")
     for name, packages in [("gotest-h1", set()), ("gotest-h2", set()), ("gotest-h3", GO_PACKAGES)]:
+        finished = {e["Package"] for e in go[name]
+                    if "Test" not in e and e["Action"] in {"pass", "fail", "skip"}}
+        expect(finished == GO_PACKAGES, f"{name}: package results for {sorted(finished)}")
         cached = {e["Package"] for e in go[name]
-                  if "Test" not in e and e["Action"] == "output" and "(cached)" in e["Output"]}
+                  if "Test" not in e and e["Action"] == "output"
+                  and e["Output"].split()[:3] == ["ok", e["Package"], "(cached)"]}
         expect(cached == packages, f"{name}: (cached) in {sorted(cached)}")
     for name, adding in [("pytest-h1", "passed"), ("pytest-h3", "absent")]:
         path = work / outputs[name]

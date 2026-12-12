@@ -33,24 +33,29 @@ fn a_run_never_deletes_source_or_tracked_outputs_even_under_gitignore() {
     );
     protected(&source, "src/a.rs");
 
-    let demo = Demo::new("staged-output", false, |_| {});
-    let output = "out/unit.xml";
-    write(&demo.dir.join(output), "staged work");
-    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
-    git(&["add", "-f", output]);
-    protected(&demo, output);
-    git(&["commit", "-qm", "Track the ignored output"]);
-    protected(&demo, output);
-    // The index no longer lists this path but HEAD still does.
-    git(&["rm", "-q", "--cached", output]);
-    protected(&demo, output);
+    for tracked in ["out/unit.xml", "OUT/unit.xml"] {
+        let demo = Demo::new("staged-output", false, |_| {});
+        write(&demo.dir.join(tracked), "staged work");
+        let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+        git(&["add", "-f", tracked]);
+        // On a case-sensitive volume the ignored lowercase output is a separate file.
+        // Both hosts use the same conservative rule for removal.
+        protected(&demo, "out/unit.xml");
+        git(&["commit", "-qm", "Track the ignored output"]);
+        protected(&demo, "out/unit.xml");
+        git(&["rm", "-q", "--cached", tracked]);
+        protected(&demo, "out/unit.xml");
+    }
 }
 
 #[test]
 fn report_destinations_are_checked_before_any_command_or_write() {
     let demo = Demo::new("report-preflight", false, |_| {});
     let root = demo.dir.join(".keelume");
-    with_run(&demo, &["--report-dir", ".keelume/evidence"]).config_error();
+    for dir in [".keelume/evidence", "new/../.keelume/evidence"] {
+        with_run(&demo, &["--report-dir", dir]).config_error();
+    }
+    assert!(fs::metadata(demo.dir.join("new")).is_err());
     assert!(fs::metadata(root.join("evidence")).is_err());
     let dir = demo.dir.join("out/held");
     fs::create_dir_all(dir.join("keelume-report.md")).unwrap();
@@ -145,7 +150,7 @@ fn p11_a_run_never_deletes_through_an_output_link_into_git() {
     write(&demo.dir.join(".git/info/exclude"), "out\n");
     for head in ["WORKTREE", "HEAD"] {
         let reason = with_run(&demo, &["--head", head]).config_error();
-        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{head}");
+        assert_eq!(reason, LINK_FAULT, "{head}");
         assert_eq!(fs::read_to_string(&marker).unwrap(), "kept\n");
         assert!(fs::metadata(demo.dir.join(".git/runs")).is_err());
     }
@@ -282,4 +287,40 @@ fn a_new_output_symlink_cannot_reuse_an_existing_pass() {
     let report = with_run(&demo, &[]).report(2);
     assert_eq!(codes(&report, "findings"), ["not_run unit"]);
     assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+}
+
+#[test]
+fn a_new_parent_link_cannot_supply_stale_output() {
+    let demo = Demo::new("parent-link", false, |files| {
+        edit(PROJECT, "out/unit.xml", "out/latest/unit.xml")(files);
+        files.insert("out/old/unit.xml", junit(""));
+        files.insert(
+            "emit.py",
+            emit("import os\nos.symlink('old', 'out/latest', target_is_directory=True)\n"),
+        );
+    });
+    let report = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["not_run unit"]);
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+    // The same link, now present before execution, must prevent any deletion or rerun.
+    assert_eq!(with_run(&demo, &[]).config_error(), LINK_FAULT);
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(
+        fs::read_to_string(demo.dir.join("out/old/unit.xml")).unwrap(),
+        junit("")
+    );
+}
+
+#[test]
+fn a_command_cannot_redirect_report_publication_into_governance() {
+    let demo = Demo::new("report-redirect", false, |files| {
+        let link =
+            "import os\nos.symlink('../.keelume', 'out/reports', target_is_directory=True)\n";
+        files.insert("emit.py", emit(&format!("{COPY}{link}")));
+    });
+    let run = with_run(&demo, &["--report-dir", "out/reports/evidence"]);
+    assert_eq!(run.config_error(), UNWRITTEN);
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+    assert_eq!(demo.check(&AS_OF).report(2)["counts"], Value::Null);
 }

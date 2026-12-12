@@ -118,7 +118,11 @@ fn p16_an_invariant_changed_beyond_its_exceptions_needs_a_live_amend_of_its_boun
 
 #[test]
 fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
-    let withdraw = |id: &str| ruling(id, "withdraw", "INV-002", None, &"0".repeat(64));
+    let withdraw = |demo: &Demo| {
+        let digest = printed(demo, "INV-002");
+        let decision = ruling("DEC-0002", "withdraw", "INV-002", Some(1), &digest);
+        put(demo, DEC2, &decision);
+    };
     let deleted = |demo: &Demo| fs::remove_file(demo.dir.join(INV2)).expect("INV-002 is on disk");
     let withdrawn = |demo: &Demo| put(demo, INV2, &second("withdrawn", 2));
     // C: deleting INV-002, or withdrawing it, with a live `withdraw`.
@@ -126,8 +130,8 @@ fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
         "p16-deleted",
         |_| {},
         |demo| {
+            withdraw(demo);
             deleted(demo);
-            put(demo, DEC2, &withdraw("DEC-0002"));
         },
         0,
     );
@@ -137,8 +141,8 @@ fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
     ]);
     assert_eq!(report["governance_changes"], changes);
     let change = |demo: &Demo| {
+        withdraw(demo);
         withdrawn(demo);
-        put(demo, DEC2, &withdraw("DEC-0002"));
     };
     let report = guarded("p16-withdraw", |_| {}, change, 0);
     assert_eq!(report["findings"], json!([]));
@@ -180,22 +184,16 @@ fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
     };
     let report = guarded("p16-reactivated", inactive, change, 0);
     assert_eq!(report["verdict"], "PASS");
-    // An invariant withdrawn on both sides needs an amend for a change, not its earlier
-    // `withdraw`.
-    let retired = |files: &mut BTreeMap<&str, String>| {
-        files.insert(INV2, second("withdrawn", 1));
-        files.insert(DEC2, withdraw("DEC-0002"));
+    // Even a withdrawal matching the base cannot authorize editing an already retired INV.
+    let retitle = |demo: &Demo| {
+        withdraw(demo);
+        let text = second("withdrawn", 2).replace("are logged", "are kept");
+        put(demo, INV2, &text);
     };
-    let retitled = || second("withdrawn", 2).replace("are logged", "are kept");
-    let report = guarded(
-        "p16-retired-n",
-        retired,
-        |demo| put(demo, INV2, &retitled()),
-        1,
-    );
+    let report = guarded("p16-retired-n", inactive, retitle, 1);
     assert_eq!(codes(&report, "findings"), unauthorized);
     let change = |demo: &Demo| {
-        put(demo, INV2, &retitled());
+        retitle(demo);
         let digest = printed(demo, "INV-002");
         put(
             demo,
@@ -203,8 +201,75 @@ fn p16_a_deleted_or_newly_withdrawn_invariant_needs_a_live_withdraw_instead() {
             &ruling("DEC-0003", "amend", "INV-002", Some(2), &digest),
         );
     };
-    let report = guarded("p16-retired", retired, change, 0);
+    let report = guarded("p16-retired", inactive, change, 0);
     assert_eq!(report["findings"], json!([]));
+}
+
+#[test]
+fn p16a_withdraw_binds_the_invariant_without_its_exceptions() {
+    let change = |demo: &Demo| {
+        let decision = ruling("DEC-0002", "withdraw", "INV-001", Some(1), DEMO_BOUND);
+        put(demo, DEC2, &decision);
+        fs::remove_file(demo.dir.join(INV)).unwrap();
+    };
+    assert_eq!(guarded("p16a-bound", |_| {}, change, 0)["verdict"], "PASS");
+}
+
+#[test]
+fn p16a_withdraw_binds_the_base_revision_and_digest_even_after_reactivation() {
+    let demo = Demo::new("p16a", true, p16);
+    let check = |code| {
+        let args = [
+            "check",
+            "--format",
+            "json",
+            "--evidence",
+            "unit=out/fail.xml",
+        ];
+        demo.keelume(&[&args[..], &AS_OF].concat()).report(code)
+    };
+    let digest = printed(&demo, "INV-002");
+    let withdraw = |revision, digest: &str| {
+        let decision = ruling("DEC-0002", "withdraw", "INV-002", revision, digest);
+        put(&demo, DEC2, &decision);
+    };
+    let unauthorized = ["unauthorized_change INV-002"];
+    put(&demo, INV2, &second("withdrawn", 2));
+    withdraw(None, &digest);
+    assert_eq!(codes(&check(1), "findings"), unauthorized);
+    withdraw(Some(2), &digest);
+    assert_eq!(codes(&check(1), "findings"), unauthorized);
+    withdraw(Some(1), &"0".repeat(64));
+    assert_eq!(codes(&check(1), "findings"), unauthorized);
+    withdraw(Some(1), &digest);
+    assert_eq!(check(0)["verdict"], "PASS");
+    demo.scratch
+        .commit(&demo.dir, &BTreeMap::new(), "Withdraw INV-002");
+
+    put(&demo, INV2, &second("active", 3));
+    let current = printed(&demo, "INV-002");
+    put(
+        &demo,
+        DEC3,
+        &ruling("DEC-0003", "amend", "INV-002", Some(3), &current),
+    );
+    let report = check(1);
+    assert_eq!(report["findings"], json!([]));
+    assert_eq!(
+        report["obligations"][2]["missing"][0]["code"],
+        "failed_case"
+    );
+    demo.scratch
+        .commit(&demo.dir, &BTreeMap::new(), "Reactivate INV-002");
+
+    fs::remove_file(demo.dir.join(INV2)).unwrap();
+    assert_eq!(codes(&check(1), "findings"), unauthorized);
+    put(
+        &demo,
+        DEC4,
+        &ruling("DEC-0004", "withdraw", "INV-002", Some(3), &current),
+    );
+    assert_eq!(check(0)["verdict"], "PASS");
 }
 
 #[test]

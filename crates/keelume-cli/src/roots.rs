@@ -7,8 +7,51 @@ use super::{
     },
     args,
 };
-use keelume_core::root::Root;
-use std::path::Path;
+use keelume_core::root::{Root, folded};
+use std::{
+    collections::BTreeSet,
+    env,
+    path::{Path, PathBuf},
+};
+
+/// The `keelume.toml` that `init` writes (INIT-01).
+const INIT: &str = concat!(
+    "schema_version = 1\nid = \"project\"\nmin_keelume_version = \"",
+    env!("CARGO_PKG_VERSION"),
+    "\"\n\n[review_seats]\ndefault = [\"review\"]\n",
+);
+
+/// The root a command names (GEN-04): `--governance-dir`, else `KEELUME_DIR`.
+pub(super) fn named(governance_dir: Option<PathBuf>) -> Option<PathBuf> {
+    governance_dir.or_else(|| env::var_os("KEELUME_DIR").map(PathBuf::from))
+}
+
+/// A named root must live outside the product tree and inside another Git checkout.
+pub(super) fn locate(top: &Path, named: Option<&Path>, init: bool) -> Result<PathBuf, String> {
+    let Some(root) = named else {
+        let root = top.join(".keelume");
+        if init && files::probe(&root, false) != files::in_repo(top) {
+            return Err("the governance root cannot be created".to_owned());
+        }
+        return Ok(root);
+    };
+    let dir = files::probe(root, init).ok_or("the named governance root does not exist")?;
+    if files::within(root, top).is_some() {
+        return Err("the named governance root is inside the product work tree".to_owned());
+    }
+    git::worktree(&dir).map_err(|_| "the named governance root is not in a Git work tree")?;
+    Ok(root.to_owned())
+}
+
+pub(super) fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(String, u8), String> {
+    let top = git::worktree(Path::new("."))?.top;
+    let named = named(governance_dir).filter(|_| !in_repo);
+    let root = locate(&top, named.as_deref(), true)?;
+    match files::init(&root, INIT)? {
+        true => Ok(("Created keelume.toml".to_owned(), 0)),
+        false => Ok(("Kept the existing keelume.toml".to_owned(), 0)),
+    }
+}
 
 pub(super) fn load(
     top: &Path,
@@ -17,25 +60,46 @@ pub(super) fn load(
     commit: Option<&str>,
     args: &args::Check,
 ) -> Result<Option<(Option<Root>, Root)>, String> {
-    let (base_files, head_files) = sides(top, named, base, commit)?;
-    if head_files.is_none() && base_files.is_some() {
-        return Err("the head side has no governance root".to_owned());
-    } else if head_files.is_none() && !args.allow_unconfigured {
-        return Err("there is no governance root; run 'keelume init'".to_owned());
-    }
+    // An external root's base side is its own repository's `HEAD`, absent before its first
+    // commit, and its head side is on disk. The in-repo root is read at both commits, or on
+    // disk for `WORKTREE` under its exact name, as Git reads it.
+    let (dir, prefix, base, head) = match named {
+        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
+        None => (top, ".keelume/", Some(base.to_owned()), commit),
+    };
+    let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
+    let base_files = base.map(|commit| at(&commit)).transpose()?.flatten();
+    let head_files = match head {
+        Some(commit) => at(commit)?,
+        None => on_disk(top, named, true)?,
+    };
     let Some(head_files) = head_files else {
-        return Ok(None);
+        return match (base_files.is_some(), args.allow_unconfigured) {
+            (true, _) => Err("the head side has no governance root".to_owned()),
+            (false, false) => Err("there is no governance root; run 'keelume init'".to_owned()),
+            (false, true) => Ok(None),
+        };
     };
     let base = decode::root(&base_files.unwrap_or_default())?;
     let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
     for side in base.iter().chain([&head]) {
         side.validate(env!("CARGO_PKG_VERSION"))?;
     }
-    // Outputs follow the head's own symbolic links: for `WORKTREE` those on disk, for a
-    // head commit those of its tree, never the disk's, read only when it has an output.
-    let linked = head.outputs().next().and(commit);
-    let links = linked.map(|c| git::links(top, c)).transpose()?;
-    files::followed(top, links.as_ref(), &head.project.path, head.outputs())?;
+    // A commit supplies its own links. A run also uses the paths on disk.
+    let mut links = BTreeSet::new();
+    if let Some(c) = head.outputs().next().and(commit) {
+        for link in git::links(top, c)? {
+            links.insert(PathBuf::from(folded(&link)));
+        }
+    }
+    for path in head.outputs() {
+        let in_commit = Path::new(&folded(path))
+            .ancestors()
+            .any(|p| links.contains(p));
+        if in_commit || ((commit.is_none() || args.run) && files::linked(top, &top.join(path))) {
+            return Err(files::OUTPUT_LINK.to_owned());
+        }
+    }
     Ok(Some((base, head)))
 }
 
@@ -44,30 +108,6 @@ pub(super) fn policy(top: &Path, named: Option<&Path>) -> Option<String> {
     let files = on_disk(top, named, false).ok().flatten()?;
     let root = decode::root(&files).ok().flatten()?;
     Some(decode::digest(&root.digests()))
-}
-
-/// The record files of the root's base and head sides, `None` for a side without a root: a
-/// checkout is unconfigured when neither side has one (CHECK-02).
-fn sides(
-    top: &Path,
-    named: Option<&Path>,
-    base: &str,
-    head: Option<&str>,
-) -> Result<(Option<git::Files>, Option<git::Files>), String> {
-    // An external root's base side is its own repository's `HEAD`, absent before its first
-    // commit, and its head side is on disk. The in-repo root is read at both commits, or on
-    // disk for `WORKTREE` under its exact name, as Git reads it.
-    let (dir, prefix, base, head) = match named {
-        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
-        None => (top, ".keelume/", Some(base.to_owned()), head),
-    };
-    let at = |commit: &str| git::files(dir, commit, prefix, |_, path| decode::is_record(path));
-    let base = base.map(|commit| at(&commit)).transpose()?.flatten();
-    let head = match head {
-        Some(commit) => at(commit)?,
-        None => on_disk(top, named, true)?,
-    };
-    Ok((base, head))
 }
 
 /// The record files of the root on disk: the named one, else `.keelume/` at the top under its

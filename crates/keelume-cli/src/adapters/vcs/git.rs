@@ -2,7 +2,6 @@
 //! values leave this module: never Git's own messages.
 
 use std::{
-    collections::BTreeMap,
     ffi::OsStr,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
@@ -48,38 +47,55 @@ fn line(stdout: Vec<u8>) -> Result<String, String> {
     Ok(text.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-/// The top of the Git work tree that holds `dir` (GEN-04).
-pub(crate) fn top(dir: &Path) -> Result<PathBuf, String> {
-    let stdout = git(dir, &["rev-parse", "--show-toplevel"], &[]);
-    let stdout = stdout.map_err(|_| "this is not inside a Git work tree".to_owned())?;
-    line(stdout).map(PathBuf::from)
+/// Resolve once per judgment. Linked worktrees share objects but have private Git directories.
+pub(crate) struct Worktree {
+    pub top: PathBuf,
+    pub private: PathBuf,
+    index: PathBuf,
+    alternates: String,
 }
 
-/// Each linked worktree has a distinct Git directory, even when sharing objects and refs.
-pub(crate) fn private_dir(top: &Path) -> Result<PathBuf, String> {
-    line(git(top, &["rev-parse", "--absolute-git-dir"], &[])?).map(PathBuf::from)
+pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
+    let args = [
+        "rev-parse",
+        "--show-toplevel",
+        "--absolute-git-dir",
+        "--path-format=absolute",
+        "--git-path",
+        "index",
+        "--git-path",
+        "objects",
+    ];
+    let paths = git(dir, &args, &[]).map_err(|_| "this is not inside a Git work tree")?;
+    let paths = line(paths)?;
+    let [top, private, index, objects] = paths.lines().collect::<Vec<_>>()[..] else {
+        return Err("cannot resolve Git paths".to_owned());
+    };
+    // One C-style quoted entry, so that Git splits the path at no colon or semicolon.
+    let alternates = format!("\"{}\"", objects.replace('\\', "\\\\").replace('"', "\\\""));
+    Ok(Worktree {
+        top: top.into(),
+        private: private.into(),
+        index: index.into(),
+        alternates,
+    })
 }
 
-/// Match one literal path in the index including staged deletions, or among ignored
-/// untracked files only. An unborn branch has no HEAD entries.
-pub(crate) fn listed(
-    top: &Path,
-    path: &str,
-    has_head: bool,
-    ignored: bool,
-) -> Result<bool, String> {
-    let mut args = vec!["--literal-pathspecs", "ls-files", "-z"];
+/// Check both index and HEAD, including staged deletions and case aliases on any host.
+pub(crate) fn tracked(top: &Path, path: &str, has_head: bool) -> Result<bool, String> {
+    let spec = format!(":(literal,icase){path}");
+    let mut args = vec!["ls-files", "-z"];
     if has_head {
         args.push("--with-tree=HEAD");
     }
-    if ignored {
-        args.extend(["--others", "--ignored", "--exclude-standard"]);
-    }
-    args.extend(["--", path]);
-    let bytes = git(top, &args, &[])?;
-    Ok(bytes
-        .split(|b| *b == 0)
-        .any(|entry| entry == path.as_bytes()))
+    args.extend(["--", &spec]);
+    Ok(!git(top, &args, &[])?.is_empty())
+}
+
+/// Ignored does not imply untracked on a file system that ignores letter case.
+pub(crate) fn disposable(top: &Path, path: &str, has_head: bool) -> Result<bool, String> {
+    let args = ["check-ignore", "-q", "--", path];
+    Ok(!tracked(top, path, has_head)? && git(top, &args, &[]).is_ok())
 }
 
 /// The commit that `reference` names in the repository of `dir` (CHECK-01).
@@ -90,14 +106,14 @@ pub(crate) fn commit(dir: &Path, reference: &str) -> Result<String, String> {
     line(stdout)
 }
 
-/// The files of `commit` under `prefix` in `dir` for which `keep` holds of their mode and path,
+/// The files of `commit` under `prefix` in `dir` for which `keep` holds,
 /// by path relative to `prefix`, which is `.keelume/` from the top or empty for all of `dir`.
 /// `None` when `commit` holds no file there.
 pub(crate) fn files(
     dir: &Path,
     commit: &str,
     prefix: &str,
-    keep: fn(&str, &str) -> bool,
+    keep: fn(&str) -> bool,
 ) -> Result<Option<Files>, String> {
     let pathspec = format!("./{prefix}");
     let listing = git(dir, &["ls-tree", "-r", "-z", commit, "--", &pathspec], &[])?;
@@ -106,9 +122,9 @@ pub(crate) fn files(
     for entry in listing.split('\0') {
         // `<mode> <type> <object>\t<path>`, the path relative to `dir`; mode `120000` for a link.
         let fields: Vec<&str> = entry.splitn(4, [' ', '\t']).collect();
-        if let [mode, "blob", object, path] = fields[..]
+        if let [_, "blob", object, path] = fields[..]
             && let Some(path) = path.strip_prefix(prefix)
-            && keep(mode, path)
+            && keep(path)
         {
             objects.push((path, object));
         }
@@ -150,45 +166,49 @@ fn blobs(dir: &Path, objects: Vec<(&str, &str)>) -> io::Result<Files> {
     files
 }
 
-/// The symbolic links of `commit`'s tree, by path from the top, with the target text that
-/// each one's blob holds (STORE-02).
-pub(crate) fn links(top: &Path, commit: &str) -> Result<BTreeMap<String, String>, String> {
-    let links = files(top, commit, "", |mode, _| mode == "120000")?.unwrap_or_default();
-    let text = |(path, target): (String, Vec<u8>)| (path, String::from_utf8_lossy(&target).into());
-    Ok(links.into_iter().map(text).collect())
+/// Only link names matter. No output may traverse one, regardless of its target.
+pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
+    let listing = git(top, &["ls-tree", "-r", "-z", commit], &[])?;
+    Ok(String::from_utf8_lossy(&listing)
+        .split_terminator('\0')
+        .filter(|entry| entry.starts_with("120000 "))
+        .filter_map(|entry| entry.split_once('\t').map(|(_, path)| path.to_owned()))
+        .collect())
 }
 
-/// The tree of the head's files without `.keelume/` and `.keelume-local.toml`, and the product
-/// paths that differ between the `base` commit and it (CHECK-01). The head holds the files of
-/// `commit`, or with `None` (`WORKTREE`) the index plus unstaged edits and the untracked files
-/// that neither Git nor an `ignore` path hides. Git writes only a temporary copy of the index
-/// and, beside it, a temporary object directory that takes the repository's objects as an
-/// alternate, so that the repository gains no Git object (GEN-02).
-pub(crate) fn tree(
-    top: &Path,
-    base: &str,
-    commit: Option<&str>,
-    ignore: &[String],
-) -> Result<(String, Vec<String>), String> {
-    let index = git(top, &["rev-parse", "--git-path", "index"], &[])?;
-    let index = top.join(line(index)?);
-    let objects = git(top, &["rev-parse", "--git-path", "objects"], &[])?;
-    let objects = top.join(line(objects)?).display().to_string();
-    // One C-style quoted entry, so that Git splits the path at no colon or semicolon.
-    let alternates = format!("\"{}\"", objects.replace('\\', "\\\\").replace('"', "\\\""));
-    let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
-    let temporary = index.with_file_name(format!("keelume-{}.objects", process::id()));
-    let env = [
-        ("GIT_INDEX_FILE", copy.as_os_str()),
-        ("GIT_OBJECT_DIRECTORY", temporary.as_os_str()),
-        ("GIT_ALTERNATE_OBJECT_DIRECTORIES", OsStr::new(&alternates)),
-    ];
-    fs::create_dir_all(&temporary).map_err(|_| "a temporary Git directory cannot be created")?;
-    let tree = write_tree(top, commit, ignore, &index, &copy, &env)
-        .and_then(|tree| changed(top, base, &tree, &env).map(|paths| (tree, paths)));
-    let _ = fs::remove_file(&copy);
-    let _ = fs::remove_dir_all(&temporary);
-    tree
+impl Worktree {
+    /// The product tree for a commit, or the work tree with tracked edits and unignored files.
+    /// Only the first snapshot needs a diff. Git must still see the temporary objects then.
+    pub fn tree(
+        &self,
+        commit: Option<&str>,
+        ignore: &[String],
+        base: Option<&str>,
+    ) -> Result<(String, Vec<String>), String> {
+        let index = &self.index;
+        let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
+        let temporary = index.with_file_name(format!("keelume-{}.objects", process::id()));
+        let env = [
+            ("GIT_INDEX_FILE", copy.as_os_str()),
+            ("GIT_OBJECT_DIRECTORY", temporary.as_os_str()),
+            (
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                OsStr::new(&self.alternates),
+            ),
+        ];
+        fs::create_dir_all(&temporary)
+            .map_err(|_| "a temporary Git directory cannot be created")?;
+        let tree = write_tree(&self.top, commit, ignore, index, &copy, &env).and_then(|tree| {
+            let paths = match base {
+                Some(base) => changed(&self.top, base, &tree, &env)?,
+                None => Vec::new(),
+            };
+            Ok((tree, paths))
+        });
+        let _ = fs::remove_file(&copy);
+        let _ = fs::remove_dir_all(&temporary);
+        tree
+    }
 }
 
 fn write_tree(
@@ -218,8 +238,10 @@ fn write_tree(
             // reads a file of the root, whose entries leave the tree below with the local
             // file's. A sparse checkout would refuse an untracked file outside its cone, which
             // the head holds; skip-worktree entries stay as they are either way.
-            let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
-            git(top, &update, env)?;
+            if !ignore.is_empty() {
+                let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
+                git(top, &update, env)?;
+            }
             // Told to leave out a path that Git ignores itself, `git add` exits 1 once it has
             // added every other file, as it does with 0. It adds no untracked file there
             // either way. A file that it cannot add ends it whatever `add.ignoreErrors` says,
@@ -236,24 +258,18 @@ fn write_tree(
             }
         }
     };
-    // `git rm --cached` keeps skip-worktree entries and those outside a sparse checkout, so
-    // each listed entry is removed by name instead, on standard input: the list may pass the
-    // command line limit of any host, 32,767 characters on Windows. Git has no other stream to
-    // block on, and Keelume writes the whole input, closes it, and only then waits.
-    let governance = ["ls-files", "-z", "--", ".keelume", ".keelume-local.toml"];
-    let listed = git(top, &governance, env)?;
-    let remove = ["update-index", "--force-remove", "-z", "--stdin"];
-    let mut remove = command(top, &remove, env);
-    let remove = remove.stdin(Stdio::piped()).stdout(Stdio::null()).spawn();
-    let removed = remove.and_then(|mut child| {
-        if let Some(mut input) = child.stdin.take() {
-            input.write_all(&listed)?;
-        }
-        child.wait()
-    });
-    if !removed.is_ok_and(|status| status.success()) {
-        return Err("a Git command failed".to_owned());
-    }
+    // Only the private index is changed. --sparse also removes skip-worktree entries.
+    let remove = [
+        "rm",
+        "--cached",
+        "--sparse",
+        "--ignore-unmatch",
+        "-qrf",
+        "--",
+        ".keelume",
+        ".keelume-local.toml",
+    ];
+    git(top, &remove, env)?;
     line(git(top, &["write-tree"], env)?)
 }
 
@@ -324,11 +340,8 @@ fn product(path: &str) -> bool {
 }
 
 pub(crate) fn version() -> Option<String> {
-    let output = Command::new("git").arg("--version").output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    parse_version(&String::from_utf8_lossy(&output.stdout))
+    let version = git(Path::new("."), &["--version"], &[]).ok()?;
+    parse_version(&String::from_utf8_lossy(&version))
 }
 
 /// Keeps only the dotted number from a banner such as `git version 2.47.1.windows.1`,

@@ -10,7 +10,6 @@ pub(crate) mod exec {
 
 pub(crate) mod render {
     pub(crate) mod report;
-    pub(crate) mod text;
 }
 
 pub(crate) mod store {

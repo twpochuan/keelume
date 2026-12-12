@@ -6,23 +6,20 @@ use super::fixture::{
 };
 use super::{WITH_PASS, codes, renew};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, time::SystemTime};
+use std::{collections::BTreeMap, fs};
 
-/// Today in UTC, by the civil-from-days algorithm.
-fn today() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .expect("after 1970");
-    let shifted = seconds.as_secs() / 86_400 + 719_468;
-    let (era, day_of_era) = (shifted / 146_097, shifted % 146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month + 2) / 5 + 1;
-    let month = (month + 2) % 12 + 1;
-    let year = era * 400 + year_of_era + u64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+/// Obtain UTC dates independently of the binary's calendar arithmetic.
+fn today(demo: &Demo) -> String {
+    let script =
+        "from datetime import datetime, timezone; print(datetime.now(timezone.utc).date())";
+    let output = demo
+        .scratch
+        .command("python3", &demo.dir)
+        .args(["-c", script])
+        .output()
+        .expect("python3 starts");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
 #[test]
@@ -60,9 +57,13 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
     // N: without the exception each check-list entry lacks evidence, on any date. The default
     // date is today in UTC.
     let demo = Demo::new("p04-n", false, |_| {});
-    let before = today();
+    let before = today(&demo);
     let report = demo.check(&[]).report(2);
-    assert!([before, today()].contains(&report["as_of"].as_str().unwrap().to_owned()));
+    assert!(
+        [before, today(&demo)]
+            .iter()
+            .any(|date| report["as_of"] == *date)
+    );
     let gaps: Vec<&Value> = report["obligations"].as_array().unwrap().iter().collect();
     assert_eq!(gaps.len(), 2);
     for (obligation, (id, entry)) in gaps.iter().zip([("api", "ok"), ("worker", "deny")]) {

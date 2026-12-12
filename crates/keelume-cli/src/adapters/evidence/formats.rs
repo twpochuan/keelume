@@ -58,71 +58,76 @@ struct Event {
     output: String,
 }
 
-/// The cases of `go test -json` output, each line that is not blank a JSON object: each test,
-/// `<Package>::<Test>`, by its final `pass`, `fail` or `skip`, and erring until then. Every
-/// test of a package whose result line says `(cached)` skips, as it did not run now. A package
-/// that failed with no failed test, as on a build failure, adds an errored case `<Package>`.
+/// Go can interleave packages and replay test passes before reporting a cache hit.
+/// Leave each pass unfinished until its own package ends.
+#[derive(Default)]
+struct Package {
+    running: BTreeMap<String, usize>,
+    passes: Vec<usize>,
+    failed_test: bool,
+    cached: bool,
+}
+
 fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
     let mut cases: Vec<CaseResult> = Vec::new();
-    // Each test that runs, by ID, to the index of its case until its final action.
-    let mut running = BTreeMap::new();
-    let (mut cached, mut failed) = (Vec::new(), Vec::new());
+    let mut packages = BTreeMap::<String, Package>::new();
+    let mut errors = Vec::new();
     let lines = bytes.split(|byte| *byte == b'\n');
     for line in lines.filter(|line| !line.trim_ascii().is_empty()) {
         // serde would read a struct from an array of its fields too, which no event is.
         line.trim_ascii_start().starts_with(b"{").then_some(())?;
         let event: Event = serde_json::from_slice(line).ok()?;
-        if event.package.is_empty()
-            && (!event.test.is_empty() || !event.action.starts_with("build-"))
-        {
+        let name = event.package;
+        let action = event.action.as_str();
+        if event.test.is_empty() && action.starts_with("build-") {
+            continue;
+        }
+        if name.is_empty() {
             return None;
         }
+        let state = packages.entry(name.clone()).or_default();
         if event.test.is_empty() {
-            // A package's own events: its result line, then its final action.
-            if event.output.contains("\t(cached)") {
-                cached.push(format!("{}::", event.package));
-            } else if event.action == "fail" {
-                failed.push(event.package);
+            if action == "output"
+                && let Some(time) = event.output.strip_prefix(&format!("ok  \t{name}\t"))
+            {
+                state.cached = time.split_ascii_whitespace().next() == Some("(cached)");
+            } else if matches!(action, "pass" | "fail" | "skip") {
+                let done = std::mem::take(state);
+                let skip = done.cached || action == "skip";
+                for index in done.passes {
+                    cases[index].outcome = if skip { Outcome::Skip } else { Outcome::Pass };
+                }
+                if action == "fail" && !done.failed_test {
+                    let outcome = Outcome::Error;
+                    errors.push(CaseResult { id: name, outcome });
+                }
             }
             continue;
         }
-        let id = format!("{}::{}", event.package, event.test);
-        let outcome = match event.action.as_str() {
+        let index = match action {
             "run" => {
-                running.insert(id.clone(), cases.len());
-                let outcome = Outcome::Error;
-                cases.push(CaseResult { id, outcome });
-                continue;
+                state.running.insert(event.test.clone(), cases.len());
+                cases.len()
             }
-            "pass" => Outcome::Pass,
-            "fail" => Outcome::Fail,
-            "skip" => Outcome::Skip,
+            "pass" | "fail" | "skip" => state.running.remove(&event.test).unwrap_or(cases.len()),
             _ => continue,
         };
-        match running.remove(&id) {
-            Some(index) => cases[index].outcome = outcome,
-            None => cases.push(CaseResult { id, outcome }),
-        }
-    }
-    for package in failed {
-        let prefix = format!("{package}::");
-        let mut tests = cases.iter().filter(|case| case.id.starts_with(&prefix));
-        if !tests.any(|case| case.outcome == Outcome::Fail) {
+        if index == cases.len() {
+            let id = format!("{name}::{}", event.test);
             let outcome = Outcome::Error;
-            cases.push(CaseResult {
-                id: package,
-                outcome,
-            });
+            cases.push(CaseResult { id, outcome });
+        }
+        match action {
+            "pass" => state.passes.push(index),
+            "fail" => {
+                state.failed_test = true;
+                cases[index].outcome = Outcome::Fail;
+            }
+            "skip" => cases[index].outcome = Outcome::Skip,
+            _ => {}
         }
     }
-    for case in &mut cases {
-        if cached
-            .iter()
-            .any(|prefix| case.id.starts_with(prefix.as_str()))
-        {
-            case.outcome = Outcome::Skip;
-        }
-    }
+    cases.extend(errors);
     Some(cases)
 }
 

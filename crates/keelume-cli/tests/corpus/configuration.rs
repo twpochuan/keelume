@@ -21,6 +21,11 @@ fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
     for list in ["governance_changes", "obligations", "findings", "notices"] {
         assert_eq!(observed[list], json!([]), "{list}");
     }
+    for dir in [".keelume", ".Keelume/evidence"] {
+        demo.check(&["--allow-unconfigured", "--report-dir", dir])
+            .config_error();
+        assert!(fs::metadata(demo.dir.join(dir)).is_err());
+    }
     // A file named `.keelume` is no root either.
     write(&demo.dir.join(".keelume"), "x\n");
     assert_eq!(demo.check(&["--allow-unconfigured"]).report(0), observed);
@@ -275,7 +280,7 @@ fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
     for target in [outside.clone(), outside.join("missing")] {
         link(&target, &demo.dir.join("out"));
         let reason = demo.check(&AS_OF).config_error();
-        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{target:?}");
+        assert_eq!(reason, LINK_FAULT, "{target:?}");
         // A head commit is judged by the links of its own tree, whatever the disk holds.
         let at_head = [&AS_OF[..], &["--head", "HEAD"]].concat();
         assert_eq!(demo.check(&at_head).report(0)["verdict"], "PASS");
@@ -286,14 +291,13 @@ fn p08_a_governance_path_may_not_leave_the_work_tree_through_a_link() {
             "ignore = [\"tmp\"]\n",
         );
         let reason = demo.check(&AS_OF).config_error();
-        assert_eq!(
-            reason,
-            format!(".keelume-local.toml: {LINK_FAULT}"),
-            "{target:?}"
-        );
+        assert_eq!(reason, IGNORE_FAULT, "{target:?}");
         unlink(&demo.dir.join("tmp"));
     }
 }
+
+const IGNORE_FAULT: &str = ".keelume-local.toml: a governance path follows a symbolic link that does not \
+    resolve in the work tree outside .git and .keelume";
 
 /// Commits symbolic links on top of `HEAD`, each `(path, target)`, in the index alone, so that
 /// a host whose checkouts make no links commits them too, and returns that commit. `HEAD` and
@@ -319,30 +323,12 @@ fn commit_links(demo: &Demo, links: &[(&str, &str)]) -> String {
 fn p08_a_head_commit_is_judged_by_the_links_of_its_own_tree() {
     let demo = Demo::new("p08-commit-links", true, |_| {});
     let at = |commit: &str| demo.check(&[&AS_OF[..], &["--head", commit]].concat());
-    // `out/unit.xml` reaches `src/sub/` through two links, which stays in the tree.
-    let inside = commit_links(&demo, &[("out", "alias/sub"), ("alias", "src")]);
-    assert_eq!(at(&inside).report(0)["verdict"], "PASS");
-    // Each of these leads it out of the tree or into `.git` or `.keelume`, in a commit only, on
-    // some host: through a link in another letter case, which a file system that ignores case
-    // meets, though the tree holds another link or a directory in the path's own spelling, or
-    // through a backslash and a drive, which Windows reads as a separator and a drive.
-    for links in [
-        &[("out", "../outside")][..],
-        &[("out", "/tmp")],
-        &[("out", ".git")],
-        &[("out", "src/../.KEELUME")],
-        &[("out", "alias"), ("alias", ".git")],
-        &[("out", "alias"), ("alias", "out")],
-        &[("out", "d/up/../x"), ("d/up", "..")],
-        &[("out", "ALIAS"), ("alias", ".git")],
-        &[("OUT", "src"), ("out", ".git")],
-        &[("OUT", "src"), ("out/unit.xml", "../.git/x")],
-        &[("out", "src\\..\\..\\x/..")],
-        &[("out", "C:/../outside")],
-    ] {
-        let commit = commit_links(&demo, links);
-        let reason = at(&commit).config_error();
-        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{links:?}");
+    // Check components, not text prefixes. The link target is irrelevant.
+    let unrelated = commit_links(&demo, &[("ou", "src"), ("out/test", "src")]);
+    assert_eq!(at(&unrelated).report(0)["verdict"], "PASS");
+    for path in ["out", "OUT", "out/unit.xml"] {
+        let commit = commit_links(&demo, &[(path, "src")]);
+        assert_eq!(at(&commit).config_error(), LINK_FAULT, "{path}");
     }
     // macOS also meets a link in another normalization: here `e` with a combining accent in
     // the output path, and the one scalar in the link.
@@ -353,8 +339,7 @@ fn p08_a_head_commit_is_judged_by_the_links_of_its_own_tree() {
     let demo = Demo::new("p08-commit-links-nfc", true, decomposed);
     let commit = commit_links(&demo, &[("caf\u{e9}", ".git")]);
     let reason = demo.check(&[&AS_OF[..], &["--head", &commit]].concat());
-    let fault = format!("keelume.toml: {LINK_FAULT}");
-    assert_eq!(reason.config_error(), fault);
+    assert_eq!(reason.config_error(), LINK_FAULT);
 }
 
 #[test]
@@ -366,15 +351,14 @@ fn p08_an_output_or_ignore_path_through_a_link_into_git_or_the_root_is_refused()
         // `output = "out/unit.xml"`.
         link(target, &demo.dir.join("out"));
         let reason = demo.check(&AS_OF).config_error();
-        assert_eq!(reason, format!("keelume.toml: {LINK_FAULT}"), "{target}");
+        assert_eq!(reason, LINK_FAULT, "{target}");
         unlink(&demo.dir.join("out"));
         // The link itself, and a path through it.
         link(target, &demo.dir.join("tmp"));
         for ignore in ["tmp", "tmp/x"] {
             write(&local, &format!("ignore = [\"{ignore}\"]\n"));
             let reason = demo.check(&AS_OF).config_error();
-            let fault = format!(".keelume-local.toml: {LINK_FAULT}");
-            assert_eq!(reason, fault, "{target} {ignore}");
+            assert_eq!(reason, IGNORE_FAULT, "{target} {ignore}");
         }
         unlink(&demo.dir.join("tmp"));
         fs::remove_file(&local).expect("the local file is on disk");

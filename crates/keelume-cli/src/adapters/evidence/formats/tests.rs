@@ -230,6 +230,24 @@ fn go_test_skips_every_test_of_a_cached_package() {
 }
 
 #[test]
+fn interleaved_go_tests_only_take_their_own_package_result() {
+    let go = r#"{"Action":"pass","Package":"ex/a","Test":"TestX"}
+{"Action":"pass","Package":"ex/b","Test":"TestY"}
+{"Action":"output","Package":"ex/b","Output":"ok  \tex/b\t(cached)\tcoverage: 90%\n"}
+{"Action":"pass","Package":"ex/b"}
+{"Action":"pass","Package":"ex/c","Test":"TestZ"}
+{"Action":"output","Package":"ex/c","Output":"fixtures\t(cached)\n"}
+{"Action":"pass","Package":"ex/c"}
+"#;
+    let cases = expected(&[
+        ("ex/a::TestX", "error"),
+        ("ex/b::TestY", "skip"),
+        ("ex/c::TestZ", "pass"),
+    ]);
+    assert_eq!(read(Format::GoTest, go), cases);
+}
+
+#[test]
 fn a_go_package_that_fails_without_a_failed_test_is_an_errored_case() {
     let build = r##"
 {"ImportPath":"ex/bad [ex/bad.test]","Action":"build-output","Output":"# ex/bad\n"}

@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use super::{Facts, judge};
+use super::{Report, judge};
 use crate::guard::revised;
 use crate::root::{Entry, Root};
 use keelume_model::records::{Action, Decision, Exception, Invariant, Project, Status};
@@ -80,19 +80,6 @@ fn root(waivers: Vec<(Exception, Decision)>) -> Root {
     }
 }
 
-fn facts() -> Facts {
-    Facts {
-        trust_tier: "advisory-in-repo",
-        policy_digest: None,
-        tree_sha: String::new(),
-        as_of: "2027-01-15".to_owned(),
-        changed: Vec::new(),
-        hidden: Vec::new(),
-        dirty: Vec::new(),
-        run_codes: Vec::new(),
-    }
-}
-
 #[test]
 fn a_revision_rises_with_any_change_but_to_check_lists_and_exceptions() {
     let base = invariant();
@@ -145,8 +132,18 @@ fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
         waiver(6, "alpha", "other", "2027-01-01", "2027-12-31"),
         waiver(7, "beta", "beta", "2027-01-03", "2027-01-18"),
     ]);
-    let violations = super::governance(None, &root, &facts());
-    let report = judge(None, &root, facts(), Vec::new(), violations);
+    let violations = super::preflight(None, &root, &[], &[], &[]);
+    let mut report = Report {
+        as_of: "2027-01-15".to_owned(),
+        ..Report::default()
+    };
+    judge(
+        None,
+        &root,
+        &mut report,
+        &mut Default::default(),
+        violations,
+    );
     assert!(report.verdict == Verdict::Conflict);
     let findings: Vec<(&str, &str)> = report
         .findings

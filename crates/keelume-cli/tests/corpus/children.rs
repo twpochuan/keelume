@@ -227,18 +227,19 @@ fn evidence_of_4_mib_counts_and_one_byte_more_is_truncated() {
 
 #[cfg(unix)]
 #[test]
-fn a_link_at_the_output_path_is_removed_and_its_target_kept() {
+fn a_link_at_the_output_path_and_its_target_are_preserved() {
     let demo = Demo::new("u3", false, |_| {});
     let kept = super::fixture::junit("<failure/>");
     write(&demo.dir.join("out/kept.xml"), &kept);
     std::os::unix::fs::symlink("kept.xml", demo.dir.join("out/unit.xml")).unwrap();
-    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    with_run(&demo, &[]).config_error();
+    assert_eq!(taken(&demo), "");
     assert_eq!(
         fs::read_to_string(demo.dir.join("out/kept.xml")).unwrap(),
         kept
     );
     let output = fs::symlink_metadata(demo.dir.join("out/unit.xml")).unwrap();
-    assert!(output.is_file());
+    assert!(output.is_symlink());
 }
 
 /// An `emit.py` body that leaves a named pipe as the output. A descendant lets a reader of the

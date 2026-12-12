@@ -323,8 +323,7 @@ pub(super) fn fault(
     reason
 }
 
-pub(super) const LINK_FAULT: &str = "a governance path follows a symbolic link that does not resolve in the \
-    work tree outside .git and .keelume";
+pub(super) const LINK_FAULT: &str = "keelume.toml: an output path contains a symbolic link";
 
 /// Makes a symbolic link to a directory at `at`. std hands Windows the target as it is given,
 /// and a link's target there takes only the backslash as a separator.

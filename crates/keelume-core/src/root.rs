@@ -1,6 +1,6 @@
 //! One side of a governance root, decoded by the caller, and the rules it must obey (STORE-01).
 
-use keelume_model::records::{Check, Decision, Format, Invariant, Project, Receipt};
+use keelume_model::records::{Decision, Format, Invariant, Project, Receipt};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -54,86 +54,71 @@ impl Root {
     /// returned as `<root-relative file>: <what is wrong>`.
     pub fn validate(&self, version: &str) -> Result<(), String> {
         let (path, project) = (&self.project.path, &self.project.record);
-        let mut names = vec![&project.id];
-        names.extend(project.checks.keys());
+        ensure(is_name(&project.id), path, NAME)?;
         for (tag, seats) in &project.review_seats {
-            names.push(tag);
-            names.extend(seats);
+            let valid = is_name(tag) && seats.iter().all(|seat| is_name(seat));
+            ensure(valid, path, NAME)?;
         }
-        ensure(names.iter().all(|n| is_name(n)), path, NAME)?;
         let seats = project.review_seats.get("default");
         let seated = seats.is_some_and(|seats| !seats.is_empty());
-        ensure(
-            seated,
-            path,
-            "the default review seats are missing or empty",
-        )?;
-        let commands = project.checks.values().all(|check| {
-            check
-                .command
-                .first()
-                .is_some_and(|program| !program.is_empty())
-        });
-        ensure(commands, path, "a check has an empty command")?;
+        let missing = "the default review seats are missing or empty";
+        ensure(seated, path, missing)?;
+        for (name, check) in &project.checks {
+            ensure(is_name(name), path, NAME)?;
+            ensure(name != "receipt", path, "a check is named receipt")?;
+            let command = check.command.first().is_some_and(|p| !p.is_empty());
+            ensure(command, path, "a check has an empty command")?;
+            let within = check
+                .timeout_seconds
+                .is_none_or(|t| (1..=3600).contains(&t));
+            ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
+            let lens = check.format == Format::CratelensV2 && check.required_ids.is_some();
+            ensure(!lens, path, "a cratelens-v2 check has required_ids")?;
+        }
         let minimum = precedence(&project.min_keelume_version);
         ensure(minimum.is_some(), path, "min_keelume_version is not SemVer")?;
         let supported = minimum <= precedence(version);
         ensure(supported, path, "min_keelume_version is above this binary")?;
-        let mut timeouts = project.checks.values().filter_map(|c| c.timeout_seconds);
-        let within = timeouts.all(|t| (1..=3600).contains(&t));
-        ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
-        // `--evidence receipt=PATH` names a receipt, never a check (EVID-01).
-        let receipt = project.checks.contains_key("receipt");
-        ensure(!receipt, path, "a check is named receipt")?;
-        // A `cratelens-v2` output is one case, which no ID names (EVID-03).
-        let lens = |check: &Check| check.format == Format::CratelensV2;
-        let mut checks = project.checks.values();
-        let required = checks.any(|check| lens(check) && check.required_ids.is_some());
-        ensure(!required, path, "a cratelens-v2 check has required_ids")?;
         governance_paths(path, self.outputs())?;
-        let declared = |entry: &String| match entry.split_once(':') {
-            Some((check, case)) => !case.is_empty() && project.checks.contains_key(check),
-            None => project.checks.contains_key(entry),
-        };
-        let cased = |entry: &String| {
-            let check = entry.split_once(':').map(|(check, _)| check);
-            check
-                .and_then(|check| project.checks.get(check))
-                .is_some_and(lens)
-        };
         let mut ids = BTreeSet::from([project.id.as_str()]);
+        let mut register = |path: &str, id| {
+            ensure(is_name(id), path, NAME)?;
+            if !ids.insert(id) {
+                return Err(format!("{path}: the ID {id} is used twice"));
+            }
+            Ok(())
+        };
         // Each decision's id is judged against its path before an exception names it.
         for Entry { path, record, .. } in &self.decisions {
             let number = record.id.strip_prefix("DEC-").filter(|n| n.len() == 4);
-            let numbered = number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+            let numbered = number.is_some_and(digits);
             let named = numbered && stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
             let dates = [&record.valid_from, &record.expires_on];
             let dated = dates.into_iter().flatten().all(|date| is_date(date));
             ensure(dated, path, DATE)?;
-            let id = &record.id;
-            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
+            register(path, &record.id)?;
         }
         for Entry { path, record, .. } in &self.invariants {
             let named = stem(path) == Some(record.id.as_str()) && record.id.starts_with("INV-");
             ensure(named, path, "the id does not match the file name")?;
-            let mut record_ids = vec![&record.id];
-            record_ids.extend(record.exceptions.iter().map(|e| &e.id));
-            let surfaces = record.surface_checks.keys();
-            let mut names = surfaces.chain(record_ids.iter().copied());
-            ensure(names.all(|n| is_name(n)), path, NAME)?;
-            for id in record_ids {
-                ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
-            }
+            register(path, &record.id)?;
+            let mut surfaces = record.surface_checks.keys();
+            ensure(surfaces.all(|s| is_name(s)), path, NAME)?;
             let lists = record.surface_checks.values();
             let filled = lists.len() > 0 && lists.clone().all(|list| !list.is_empty());
             ensure(filled, path, "a surface or a check list is missing")?;
-            let declared = lists.clone().flatten().all(&declared);
-            ensure(declared, path, "a check-list entry names no declared check")?;
-            let cased = lists.flatten().any(&cased);
-            let what = "a check-list entry names a case of a cratelens-v2 check";
-            ensure(!cased, path, what)?;
+            for entry in lists.flatten() {
+                let (name, case) = entry.split_once(':').unzip();
+                let check = project.checks.get(name.unwrap_or(entry));
+                let unknown = "a check-list entry names no declared check";
+                ensure(check.is_some() && case != Some(""), path, unknown)?;
+                let lens = check.is_some_and(|c| c.format == Format::CratelensV2);
+                let what = "a check-list entry names a case of a cratelens-v2 check";
+                ensure(!lens || case.is_none(), path, what)?;
+            }
             for exception in &record.exceptions {
+                register(path, &exception.id)?;
                 let dated = is_date(&exception.valid_from) && is_date(&exception.expires_on);
                 ensure(dated, path, DATE)?;
                 let decided = self.decision(&exception.decision).is_some();
@@ -143,8 +128,7 @@ impl Root {
         for Entry { path, record, .. } in &self.receipts {
             let named = stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
-            let id = &record.id;
-            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
+            register(path, &record.id)?;
         }
         Ok(())
     }
@@ -172,7 +156,7 @@ fn is_name(name: &str) -> bool {
 }
 
 /// A path as STORE-02 compares names: after NFC, with ASCII letters in lower case.
-fn folded(path: &str) -> String {
+pub fn folded(path: &str) -> String {
     path.nfc().collect::<String>().to_ascii_lowercase()
 }
 
@@ -195,39 +179,6 @@ pub fn governance_paths<'a>(
     mut paths: impl Iterator<Item = &'a String>,
 ) -> Result<(), String> {
     ensure(paths.all(|p| lexical(p)), path, PATH)
-}
-
-/// Where `path` leads in a tree whose symbolic links map their paths, as Git lists them, to
-/// their target text, resolved one component at a time as a host does, so that `..` leaves the
-/// real directory: each link met gives way to its target, read from the link's directory.
-/// `None` when a link is another spelling of the path so far, in ASCII letter case or in
-/// normalization, since hosts differ on whether such a link is met; when a target is absolute
-/// or holds a backslash or a colon, which Windows reads as a separator and a drive; when a path
-/// climbs above the top; or after 40 links, as in a cycle (STORE-02).
-pub fn resolve(path: &str, links: &BTreeMap<String, String>) -> Option<String> {
-    let (mut real, mut rest) = (Vec::new(), Vec::from_iter(path.split('/').rev()));
-    let mut followed = 0;
-    while let Some(part) = rest.pop() {
-        if part == ".." {
-            real.pop()?;
-        } else if !part.is_empty() && part != "." {
-            real.push(part);
-            let at = real.join("/");
-            let same = folded(&at);
-            if links.keys().any(|key| *key != at && folded(key) == same) {
-                return None;
-            }
-            if let Some(target) = links.get(&at) {
-                followed += 1;
-                if followed > 40 || target.starts_with('/') || target.contains(['\\', ':']) {
-                    return None;
-                }
-                real.pop();
-                rest.extend(target.split('/').rev());
-            }
-        }
-    }
-    Some(real.join("/"))
 }
 
 /// A prerelease identifier. Numeric identifiers rank below alphanumeric ones.
