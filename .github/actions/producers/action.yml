@@ -1,0 +1,27 @@
+name: Install Keelume producers
+description: Install the pinned Linux x86_64 test and architecture tools.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        # Downloads URL, checks its SHA-256, unpacks it into DIR and puts DIR on PATH.
+        fetch() {
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/download.tar.gz" "$1"
+          echo "$2  $RUNNER_TEMP/download.tar.gz" | sha256sum --check --strict
+          mkdir "$3"
+          tar -xzf "$RUNNER_TEMP/download.tar.gz" -C "$3"
+          echo "$3" >> "$GITHUB_PATH"
+        }
+        host=x86_64-unknown-linux-gnu
+        fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-$host.tar.gz" \
+          d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
+        fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.2/cratelens-v0.1.2-x86_64-unknown-linux-gnu.tar.gz" \
+          43caab149ff5fe08cd2bf93fa130dbcc43fcdf4bd9bc818623df224b697230bf "$RUNNER_TEMP/cratelens"
+        # CrateLens 0.1.2 loads its driver into exactly this compiler. The components that
+        # rust-toolchain.toml names come with it: rustup would else install them inside the
+        # first check that Keelume runs here, which failed in half of the runs.
+        rustup toolchain install 1.97.1 --profile minimal --no-self-update \
+          --component rustc-dev --component llvm-tools-preview \
+          --component clippy --component rustfmt

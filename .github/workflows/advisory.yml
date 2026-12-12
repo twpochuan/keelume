@@ -1,0 +1,55 @@
+name: Keelume advisory
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Advisory handoff
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/producers
+      - run: cargo build --locked
+      - name: Compare the PR commits and collect fresh evidence
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          reports="$RUNNER_TEMP/advisory"
+          mkdir -p "$reports"
+          impact=0
+          check=0
+          target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$reports/impact.json" || impact=$?
+          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" --run --format json > "$reports/check.json" || check=$?
+          cat "$reports/impact.json" "$reports/check.json"
+          {
+            echo "### Advisory only"
+            echo "Comparing $BASE to $CANDIDATE"
+            echo "- impact exited $impact"
+            echo "- check exited $check"
+            jq -r '"- \(.verdict) with \(.counts.passed // 0) passed, \(.counts.failed // 0) failed, \(.counts.skipped // 0) skipped and \(.notices | length) notices"' "$reports/check.json"
+            jq -r '.findings[] | "- Finding: " + .code + " (" + .verdict + ")"' "$reports/check.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( impact || check )) || jq -e '.notices | length > 0' "$reports/check.json" >/dev/null; then
+            echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: advisory-reports
+          path: ${{ runner.temp }}/advisory/*.json
+          if-no-files-found: ignore

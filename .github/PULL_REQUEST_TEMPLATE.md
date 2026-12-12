@@ -6,6 +6,12 @@ Name the milestone and the requirement IDs from `docs/REQUIREMENTS.md` that this
 
 Paste the `keelume` commands you ran against a real Git checkout, with their exit codes and output.
 
+## Handoff
+
+For substantive work, link the PLAN, WP and relevant decisions or reviews. Give the base and head,
+impact of changed requirements, remaining issues and next decision. Note any mistakes Keelume caught,
+extra effort and friction worth removing. Omit this section when there is nothing to hand off.
+
 ## Budget
 
 Paste the output of `python3 tools/check-budgets.py` and link the green four-host CI run.
