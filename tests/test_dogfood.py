@@ -157,6 +157,19 @@ def verify(executable):
     print("Dogfood checks passed.")
 
 
+def show_runs(report, environment):
+    """Runs once more each check whose run left a finding and prints the end of what it prints,
+    which Keelume never shows (RUN-02)."""
+    import tomllib  # In Python from 3.11 on, which only this failure path needs.
+    checks = tomllib.loads((FIXTURE / "keelume.toml").read_text(encoding="utf-8"))["checks"]
+    for name in sorted({finding["subject"] for finding in report["findings"]} & set(checks)):
+        result = subprocess.run(checks[name]["command"], cwd=REPOSITORY, env=environment,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+        end = result.stdout.decode("utf-8", "replace")[-4000:]
+        print(f"$ {' '.join(checks[name]['command'])}\n{end}\nexit {result.returncode}\n")
+
+
 def run_checks(executable):
     """`check --run` in this repository with the dogfood root as its `.keelume/`: both checks
     run, every obligation passes on their outputs, and the receipts they leave credit a second
@@ -173,6 +186,8 @@ def run_checks(executable):
                                 capture_output=True, timeout=3600)
         stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
         print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
+        if result.returncode == 2 and "--run" in args:
+            show_runs(json.loads(stdout), environment)
         expect(result.returncode == 0 and not stderr,
                f"keelume {args[0]} exited {result.returncode}")
         return json.loads(stdout)
