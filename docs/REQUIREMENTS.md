@@ -50,6 +50,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Keelume release` or, failing only Git, `keelume: Git is unavailable`.
 - GEN-04 (Slice 1) Commands except `doctor` need a Git work tree; the root is `--governance-dir`, else
   `KEELUME_DIR`, else top-level `.keelume/`; an external root's base side is its own `HEAD`, head side its files.
+  External governance rejects inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_OBJECT_DIRECTORY` (exit 3).
+  An unborn branch or a readable commit without a policy supplies no base. An unreadable external HEAD exits 3.
   Exit 3: no root (but `init`, CHECK-02), a missing named root (but `init`), one in the work tree or out of Git.
 - GEN-05 (Slice 1) `--format` (default `text`) alters no verdict or exit. The `check` JSON report is one
   `keelume-report` v1 object, identical on all targets. It holds, in order, `schema_version`, `trust_tier`
@@ -181,7 +183,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `--scope`; `exception` without `--valid-from` and a later `--expires`; `rebind` without `--rebind` or ISS target.
   Both readers and writers require STORE-01 names for `by` and `target`, nonblank `reason` and any supplied `scope`,
   and valid calendar dates. Only `rebind` accepts `rebinds` and requires at least one pair of names. Violations exit 3.
-  A stored decision may name a target that no longer exists.
+  A stored decision may name a target that no longer exists. `decide release` records a decision only.
 - REVIEW-01 (Slice 3) `review` replaces only `reviews/<target>/<seat>.toml`, recording the target's `revision` and
   digest and both digests of each requirement it owns or holds; it prints that path, exit 0. `--spec-only` (the `--plan`
   default) records `spec`, `--candidate REF` (the `--wp` default, `HEAD`) `implementation` and REF's product `tree_sha`.
@@ -199,11 +201,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   For `resolved`, `resolution_ref` names one stored EV credited under EVID-01 for the candidate tree and host.
   That EV alone must pass EVID-02 for the specified entry or, if omitted, the whole obligation.
   `invalidated` needs a live `approve` binding the target revision and digest, scoped to the finding ID.
-  A closure at head stands if `status`, `resolution_ref`, `obligation` and `check` all match the same finding at base,
-  even on a different tree or host. Validate new or changed closures against the head. Current obligations still
-  require their own evidence and fresh reviews. An open or unsupported blocking finding gives VIOLATION
-  `open_finding`. A blocker open at base persists until backed even if its finding, review, obligation or WP
-  disappears or the WP becomes done. A known finding may be invalidated after its obligation disappears.
+  A blocking closure at head stands across trees and hosts if the same finding was blocking at base and its
+  `status`, `resolution_ref`, `obligation` and `check` are unchanged. Validate new or changed closures against
+  the head. Current obligations still require their own evidence and fresh reviews. An open or unsupported
+  blocking finding gives VIOLATION `open_finding`. A blocker open at base persists until backed even if its
+  finding, review, obligation or WP disappears or the WP becomes done. A known finding may be invalidated
+  after its obligation disappears.
 - ISSUE-01 (Slice 3) An `open` issue whose `current_binding` is a judged INV, Plan, requirement or WP is VIOLATION
   `open_issue`; a `deferred` one needs `reason` and `revisit_conditions` (else exit 3) and `status` lists it. From the
   base side, a changed `origin_ref` or `user_origin`, a deleted issue, `current_binding` moved without a live `rebind`

@@ -253,6 +253,14 @@ fn p24_external_policy_has_its_own_baseline() {
         check().lines().nth(1),
         Some("governance: no external base -> WORKTREE")
     );
+    demo.scratch.git(
+        &root,
+        &["commit", "--allow-empty", "-qm", "Before adoption"],
+    );
+    assert_eq!(
+        check().lines().nth(1),
+        Some("governance: no external base -> WORKTREE")
+    );
     demo.scratch.commit(&root, &Default::default(), "Adopt");
     assert_eq!(
         check().lines().nth(1),

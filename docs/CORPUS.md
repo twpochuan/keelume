@@ -149,7 +149,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P24 (CHECK-04, GEN-03) C: default text shows `HEAD (<H commit ID>) -> WORKTREE`. Pin B and H by canary tags
   in Markdown and save both reports. The opening gives both resolved IDs. Saved Markdown matches stdout and JSON
   matches the same check with ordinary refs. N: no tag or directory leaks. External governance shows its own
-  HEAD to work tree comparison even for a pinned product, or no external base before its first commit.
+  HEAD to work tree comparison even for a pinned product, or no external base on an unborn branch or empty commit.
+  Change external INV-001 without an amend. With `pass` -> 1 `unauthorized_change`. With product `GIT_DIR` set
+  or the external HEAD commit object missing -> 3 with `pass` or `--run`. No child, receipt or report.
+  Restore the commit object and clear the override -> 1 with `pass` again.
 - P25 (CHECK-05, GEN-02, GEN-05) C: without input -> 2 INCOMPLETE, zero violations, two incomplete obligations.
   N: commit a revision increase of INV-001 without an amend. Comparing to B still gives 2 INCOMPLETE but opens
   with one `unauthorized_change` on INV-001 in text and Markdown. With `pass` -> 1 VIOLATION. Add a live matching

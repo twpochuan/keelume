@@ -36,6 +36,17 @@ pub(super) fn locate(top: &Path, named: Option<&Path>, init: bool) -> Result<Pat
         }
         return Ok(root);
     };
+    // Git -C alone cannot switch repositories under an inherited repository override.
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+    ] {
+        if env::var_os(name).is_some() {
+            return Err(format!("unset {name} before using external governance"));
+        }
+    }
     let dir = files::probe(root, init).ok_or("the named governance root does not exist")?;
     if files::within(root, top).is_some() {
         return Err("the named governance root is inside the product work tree".to_owned());
@@ -81,7 +92,7 @@ pub(super) fn load(
     // commit, and its head side is on disk. The in-repo root is read at both commits, or on
     // disk for `WORKTREE` under its exact name, as Git reads it.
     let (dir, prefix, base, head) = match named {
-        Some(root) => (root, "", git::commit(root, "HEAD").ok(), None),
+        Some(root) => (root, "", git::external_head(root)?, None),
         None => (top, ".keelume/", Some(base.to_owned()), commit),
     };
     let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
