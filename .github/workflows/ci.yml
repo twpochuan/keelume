@@ -92,7 +92,7 @@ jobs:
           binary=keelume
           if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
           python tests/test_dogfood.py "target/$NATIVE_TARGET/release/$binary"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: candidate-${{ matrix.host }}
           path: target/distribution/
@@ -115,7 +115,7 @@ jobs:
         with:
           go-version: '1.25.5'
           cache: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: candidate-x86_64-unknown-linux-gnu
           path: ${{ runner.temp }}/candidate
@@ -136,7 +136,7 @@ jobs:
       # The downloads above are outside the checkout, so it is clean and its runs leave receipts.
       - name: Run Keelume's own tests and architecture policy through keelume check --run
         run: python -B tests/test_dogfood.py "$RUNNER_TEMP/keelume/keelume" --run
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: heldout-outputs
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: candidate-*
           path: candidates
@@ -170,7 +170,7 @@ jobs:
         run: echo "version=$(python tools/distribution.py version)" >> "$GITHUB_OUTPUT"
       - run: python tools/distribution.py assemble candidates dist
       - id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qualified-distribution
           path: |
@@ -187,7 +187,7 @@ jobs:
       fail-fast: false
       matrix: *native-matrix
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.distribution.outputs.bundle-id }}
           merge-multiple: true
