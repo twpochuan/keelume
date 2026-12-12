@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = "1.0.230"
+serde_json = "1.0.157"
 keelume-model = { path = "../keelume-model" }
 unicode-normalization = "0.1.26"
 

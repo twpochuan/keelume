@@ -2,8 +2,8 @@
 
 use super::codes;
 use super::fixture::{
-    AS_OF, CHECK, DEC, DEMO_MINIMUM, Demo, INV, LINK_FAULT, PROJECT, demo_files, edit, fault,
-    init_text, link, unlink, write,
+    AS_OF, CHECK, DEC, DEC2, DEMO_BOUND, DEMO_MINIMUM, Demo, INV, LINK_FAULT, PROJECT, demo_files,
+    edit, fault, init_text, link, ruling, unlink, write,
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs};
@@ -25,10 +25,8 @@ fn records_need_named_fields_even_inside_tables_or_arrays() {
         inv.truncate(inv.find("[[exceptions]]").unwrap());
         let at = inv.find("[surface_checks]").unwrap();
         inv.insert_str(at, &format!("exceptions = [{exception}]\n"));
-        files
-            .get_mut(DEC)
-            .unwrap()
-            .push_str(&format!("rebinds = [{rebind}]\n"));
+        let historical = ruling("DEC-0002", "rebind", "ISS-001", Some(1), DEMO_BOUND);
+        files.insert(DEC2, format!("{historical}rebinds = [{rebind}]\n"));
     });
     assert_eq!(super::with_run(&demo, &[]).report(0)["verdict"], "PASS");
     for (path, field, malformed) in [
@@ -42,7 +40,7 @@ fn records_need_named_fields_even_inside_tables_or_arrays() {
             exception,
             r#"["EXC-001","window","DEC-0001","Planned maintenance","2027-01-02","2027-01-31"]"#,
         ),
-        (DEC, rebind, r#"["old","new"]"#),
+        (DEC2, rebind, r#"["old","new"]"#),
         (PROJECT, r#""junit""#, "{ junit = [] }"),
         (INV, r#""active""#, "{ active = {} }"),
         (DEC, r#""exception""#, "{ exception = {} }"),

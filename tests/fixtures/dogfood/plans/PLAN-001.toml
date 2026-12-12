@@ -1,0 +1,18 @@
+schema_version = 1
+id = "PLAN-001"
+revision = 1
+title = "Reuse verification after a run"
+status = "active"
+authors = ["maker"]
+
+[[requirements]]
+id = "REQ-01"
+revision = 1
+summary = "Reuse a passing receipt on the same tree until a new attempt starts, even if that attempt times out."
+surfaces = ["receipts"]
+
+[requirements.positive_checks]
+receipts = ["tests:corpus::receipts::p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2"]
+
+[requirements.negative_checks]
+receipts = ["tests:corpus::attempts::a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree"]

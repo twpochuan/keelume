@@ -1,0 +1,13 @@
+schema_version = 1
+id = "WP-001"
+revision = 1
+plan = "PLAN-001"
+title = "Select the latest local attempt"
+status = "active"
+authors = ["maker"]
+depends_on = []
+owns = ["REQ-01"]
+in_scope = ["Receipt selection in a working tree"]
+out_of_scope = ["Receipt archival"]
+allowed_paths = ["crates/keelume-cli", "crates/keelume-core"]
+risk_tags = []

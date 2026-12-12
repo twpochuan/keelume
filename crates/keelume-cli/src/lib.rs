@@ -2,6 +2,7 @@
 
 mod adapters;
 mod args;
+mod commands;
 mod roots;
 
 use adapters::{
@@ -30,28 +31,6 @@ use std::{
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-const HELP: &str = "\
-Keelume checks project commitments, change scope and verification evidence.
-
-Usage: keelume <COMMAND>
-
-Commands:
-  init           Create the governance root with only keelume.toml
-                 [--in-repo | --governance-dir DIR]
-  status         List record digests, exception states and pending items of the root
-                 [--compact] [--role maker|verifier|owner] [--as-of DATE]
-                 [--format text|json|markdown] [--governance-dir DIR]
-  check          Judge a change against the active commitments of the root
-                 [--base REF] [--head REF|WORKTREE] [--run] [--allow-unconfigured]
-                 [--as-of DATE] [--evidence CHECK=PATH|receipt=PATH]... [--report-dir DIR]
-                 [--format text|json|markdown] [--governance-dir DIR]
-                 Use an ignored or external report directory to keep the tree unchanged.
-  doctor         Report the Keelume version, the native target and the Git version
-
-Options:
-  -h, --help     Print help
-  -V, --version  Print version";
-
 /// Why `--run` does not run the checks of a head (RUN-01).
 const UNCLEAN: &str = "--run needs the work tree or a clean checked-out HEAD";
 
@@ -64,11 +43,13 @@ pub fn run() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let result = match args.as_deref().and_then(args::parse) {
-        Some(Command::Help) => Ok((HELP.to_owned(), 0)),
+        Some(Command::Help) => Ok((args::HELP.to_owned(), 0)),
         Some(Command::Version) => Ok((format!("keelume {VERSION}"), 0)),
         Some(Command::Doctor) => doctor().map(|text| (text, 0)),
         Some(Command::Init(in_repo, governance_dir)) => roots::init(in_repo, governance_dir),
         Some(Command::Check(args)) => check(args),
+        Some(Command::Impact(a, b, flags)) => commands::impact(a, b, flags),
+        Some(Command::Write(record, dir)) => commands::write(*record, dir, &environment()),
         Some(Command::Status(args, compact)) => status(args, compact),
         None => Err("invalid arguments; see 'keelume --help'".to_owned()),
     };
@@ -84,6 +65,13 @@ pub fn run() -> ExitCode {
             let _ = writeln!(io::stderr(), "keelume: {message}");
             ExitCode::from(CONFIG_ERROR)
         }
+    }
+}
+
+fn environment() -> ExecutionEnv {
+    ExecutionEnv {
+        os: env::consts::OS.into(),
+        arch: env::consts::ARCH.into(),
     }
 }
 
@@ -123,8 +111,10 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
     let head = head.expect("a judgment that allows no unconfigured checkout has a root");
     let view = check::status(&head, &report);
     let text = match (compact, args.format) {
-        (true, Format::Json) => report::json(&check::compact(&view)),
-        (true, Format::Text | Format::Markdown) => report::compact(&check::compact(&view)),
+        (true, Format::Json) => report::json(&check::compact(&view, &args.role)),
+        (true, Format::Text | Format::Markdown) => {
+            report::compact(&check::compact(&view, &args.role))
+        }
         (false, Format::Json) => report::json(&view),
         (false, Format::Text) => report::status(&view, false),
         (false, Format::Markdown) => report::status(&view, true),
@@ -179,6 +169,10 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let at_commit = args.run && commit.is_some();
     let roots = roots::load(top, named.as_deref(), &base, commit.as_deref(), args)?;
     let head = roots.as_ref().map(|(_, head)| head);
+    let mut selected = head
+        .map(|h| h.select(args.plan.as_deref(), &args.wps))
+        .transpose()?
+        .unwrap_or_default();
     let (inputs, receipts) = evidence(&args.evidence, head)?;
     let has_head = checked_out.is_some();
     let snapshot = if commit.is_none() || args.run {
@@ -188,10 +182,13 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     };
     let (ignore, hidden, dirty) = &snapshot;
     let clean = hidden.is_empty() && dirty.is_empty();
-    let (tree_sha, changed) = repo.tree(commit.as_deref(), ignore, Some(&base))?;
+    let packages = &selected.packages;
+    let (tree_sha, changed, scopes) =
+        repo.tree(commit.as_deref(), ignore, Some(&base), packages, true)?;
+    selected.scopes = scopes;
     let same_tree = |head| {
-        repo.tree(head, ignore, None)
-            .map(|(sha, _)| sha == tree_sha)
+        repo.tree(head, ignore, None, packages, false)
+            .map(|(sha, _, _)| sha == tree_sha)
     };
     if at_commit && (commit != checked_out || !clean || !same_tree(None)?) {
         return Err(UNCLEAN.to_owned());
@@ -208,30 +205,27 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         as_of: args.as_of.clone().unwrap_or_else(today),
         ..Report::default()
     };
-    let Some((old, head)) = roots else {
+    let Some((old, head)) = &roots else {
         write_report(&root, dir, &report, Vec::new())?;
         return Ok((report, None));
     };
 
-    let outcomes = check::preflight(old.as_ref(), &head, &changed, hidden, dirty);
-    let runs = check::runs(&head, &report.as_of, &outcomes, args.run);
+    let outcomes = check::preflight(old.as_ref(), head, &changed, hidden, dirty, &selected);
+    let runs = check::runs(head, &report.as_of, &outcomes, args.run, &selected);
     let mut evidence = Evidence { inputs, runs };
-    let env = ExecutionEnv {
-        os: env::consts::OS.to_owned(),
-        arch: env::consts::ARCH.to_owned(),
-    };
+    let env = environment();
     // The worktree's private Git directory moves with it. Only external roots need a path key.
     let identity = named.as_deref().map(files::identity);
     let marker = |name: &str| {
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
-    let stored = history(&head, &evidence.runs, commit.is_none().then_some(marker))?;
+    let stored = history(head, &evidence.runs, commit.is_none().then_some(marker))?;
     let current = commit.as_deref().or(checked_out.as_deref());
     evidence.inputs.extend(
         stored
             .chain(&receipts)
-            .filter_map(|r| credited(r, &head, &tree_sha, &env, current)),
+            .filter_map(|r| credited(r, head, &tree_sha, &env, current)),
     );
 
     // Recheck each boundary before another check could undo a change.
@@ -239,24 +233,24 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         let tree = roots::workspace(top, has_head).is_ok_and(|state| state == snapshot)
             && same_tree(None).unwrap_or(false);
         let on_disk = commit.is_none() || named.is_some();
-        let policy = !on_disk || roots::policy(top, named.as_deref()) == report.policy_digest;
+        let policy = !on_disk || roots::stable(top, named.as_deref(), head);
         (tree, policy)
     };
-    let outcomes = execute(
-        top,
-        &head,
-        has_head,
-        marker,
-        stable,
-        &mut evidence,
-        outcomes,
-    )?;
-    let normalize = decode::case_ids(&head);
+    let outcomes = execute(top, head, has_head, marker, stable, &mut evidence, outcomes)?;
+    let normalize = decode::case_ids(head);
     for input in &mut evidence.inputs {
         let stored = matches!(input.source, Source::Receipt | Source::Reused);
         normalize(&input.check, &mut input.results, stored);
     }
-    check::judge(old.as_ref(), &head, &mut report, &mut evidence, outcomes);
+    check::judge(
+        old.as_ref(),
+        head,
+        &mut report,
+        &mut evidence,
+        outcomes,
+        &selected,
+        &env,
+    );
 
     let mut ran = evidence
         .inputs
@@ -279,7 +273,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         write_report(&root, dir, &report, Vec::new())?;
         drop(normalize);
     }
-    Ok((report, Some(head)))
+    Ok((report, roots.map(|(_, head)| head)))
 }
 
 /// Hold the root lock from the first bounded receipt until all files are published.

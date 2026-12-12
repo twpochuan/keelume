@@ -112,26 +112,34 @@ severity = "error"
 
 [modules.keelume_core.allow_internal]
 "" = []
-"check" = ["evidence", "guard", "root"]
+"check" = ["evidence", "guard", "review", "root", "work"]
 "check::tests" = ["check", "guard", "root"]
-"evidence" = ["root"]
-"guard" = ["root"]
+"digest" = []
+"evidence" = ["digest", "root"]
+"guard" = ["digest", "root"]
+"impact" = ["digest", "root"]
+"review" = ["evidence", "guard", "impact", "root", "work"]
 "root" = []
 "root::tests" = ["root"]
+"work" = ["root"]
 [modules.keelume_core.allow_external]
 "" = []
 "check" = ["keelume_model::records", "keelume_model::report"]
 "check::tests" = ["keelume_model::records", "keelume_model::report"]
+"digest" = ["serde", "serde_json"]
 "evidence" = ["keelume_model::records", "keelume_model::report"]
 "guard" = ["keelume_model::records"]
+"impact" = ["keelume_model::records", "serde", "serde_json"]
+"review" = ["keelume_model::records", "keelume_model::report"]
 "root" = ["keelume_model::records", "unicode_normalization"]
 "root::tests" = []
+"work" = ["keelume_model::records"]
 
 [modules.keelume_cli.allow_internal]
 "" = [
     "adapters::evidence::formats", "adapters::exec::child", "adapters::render::report",
     "adapters::store::decode", "adapters::store::files",
-    "adapters::vcs::git", "args", "roots",
+    "adapters::vcs::git", "args", "commands", "roots",
 ]
 "adapters" = []
 "adapters::evidence" = []
@@ -146,13 +154,17 @@ severity = "error"
 "adapters::store::decode::tests" = ["adapters::store::decode"]
 "adapters::store::files" = ["adapters::store::decode"]
 "adapters::vcs" = []
-"adapters::vcs::git" = []
+"adapters::vcs::git" = ["adapters::store::decode"]
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
 "args" = []
+"commands" = [
+    "adapters::render::report", "adapters::store::decode", "adapters::store::files",
+    "adapters::vcs::git", "args", "roots",
+]
 "roots" = ["adapters::store::files", "adapters::store::decode", "adapters::vcs::git", "args"]
 [modules.keelume_cli.allow_external]
 "" = [
-    "keelume_core::check", "keelume_core::evidence", "keelume_core::root",
+    "keelume_core::check", "keelume_core::digest", "keelume_core::evidence", "keelume_core::root", "keelume_core::work",
     "keelume_model", "keelume_model::records", "keelume_model::report",
 ]
 "adapters" = []
@@ -165,15 +177,20 @@ severity = "error"
 "adapters::render::report" = ["keelume_model::report"]
 "adapters::store" = []
 "adapters::store::decode" = [
-    "keelume_core::evidence", "keelume_core::root", "keelume_model::records",
+    "keelume_core::digest", "keelume_core::evidence", "keelume_core::review", "keelume_core::root",
+    "keelume_model::records",
 ]
-"adapters::store::decode::tests" = []
-"adapters::store::files" = ["keelume_core::root"]
+"adapters::store::decode::tests" = ["keelume_core::digest"]
+"adapters::store::files" = ["keelume_core::digest", "keelume_core::root"]
 "adapters::vcs" = []
-"adapters::vcs::git" = []
+"adapters::vcs::git" = ["keelume_core::digest", "keelume_core::work", "keelume_model::records"]
 "adapters::vcs::git::tests" = []
-"args" = ["keelume_core::root"]
-"roots" = ["keelume_core::root"]
+"args" = ["keelume_core::root", "keelume_model::records"]
+"commands" = [
+    "keelume_core::guard", "keelume_core::impact", "keelume_core::review",
+    "keelume_core::work", "keelume_model::records",
+]
+"roots" = ["keelume_core::root", "keelume_model::records"]
 
 # Cargo compiles the public binary as a distinct crate from the CLI library.
 [modules.keelume.allow_internal]

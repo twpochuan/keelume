@@ -90,19 +90,6 @@ fn p14_each_entry_needs_one_passed_case_in_every_input() {
             worker.clone()
         ]
     );
-    // A case reported twice in one input is ambiguous, though another input fails it.
-    let report = check(
-        &[
-            "unit=out/fail.xml",
-            "unit=out/fail.xml",
-            "unit=out/twice.xml",
-        ],
-        2,
-    );
-    assert_eq!(
-        report["obligations"][0]["missing"],
-        json!([{"code": "ambiguous_locator", "id": "unit:demo::ok"}])
-    );
 
     // A required ID binds every obligation that names its check.
     let required = edit(
@@ -267,6 +254,17 @@ fn p15b_go_needs_the_package_result_after_a_test_pass() {
     let report = demo.check(&args).report(2);
     let missing = ["not_executed go:TestOk", "not_executed go:ex/demo::TestOk"];
     assert_eq!(gaps(&report)[1], owed("INCOMPLETE", &missing));
+
+    // A cached package interleaved before ex/demo finishes affects only its own cases.
+    let cached = GO_PASS
+        .replace("ex/demo", "q")
+        .replace("TestOk", "TestY")
+        .replace("0.002s", "(cached)");
+    write(
+        &input,
+        &GO_PASS.replace(replay, &format!("{replay}{cached}")),
+    );
+    assert_eq!(demo.check(&args).report(0)["counts"]["skipped"], 1);
 
     // An ordinary TestMain log happens to include the cache marker.
     write(

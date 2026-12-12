@@ -130,7 +130,7 @@ if os.path.exists("out/wait"):
 }
 
 #[test]
-fn p11_nothing_runs_for_another_head_or_once_the_judgment_holds_a_violation() {
+fn p11_nothing_runs_for_another_head_or_a_protected_path() {
     let demo = Demo::new("p11-n", false, |_| {});
     // An output that a run would delete first.
     let output = demo.dir.join("out/unit.xml");
@@ -155,6 +155,59 @@ fn p11_nothing_runs_for_another_head_or_once_the_judgment_holds_a_violation() {
     assert_eq!(gaps(&report), owed_both);
     assert_eq!(fs::read_to_string(&output).unwrap(), stale);
     assert_eq!(taken(&demo), "");
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+}
+
+#[test]
+fn p11c_unfinished_work_allows_evidence_but_a_scope_violation_blocks_execution() {
+    use super::planned::{WP, second_wp, setup};
+    let request = ["--wp", "WP-001"];
+    for issue in [true, false] {
+        let demo = setup("p11-repair", |files| {
+            if issue {
+                files.insert(
+                    ".keelume/issues/ISS-001.toml",
+                    r#"schema_version = 1
+id = "ISS-001"
+revision = 1
+title = "Check the missing case"
+status = "open"
+origin_ref = "REQ-01"
+user_origin = "Review"
+current_binding = "REQ-01"
+"#
+                    .to_owned(),
+                );
+            } else {
+                second_wp(files);
+                edit(WP, "depends_on = []", "depends_on = [\"WP-002\"]")(files);
+            }
+        });
+        let expected = if issue {
+            "open_issue ISS-001"
+        } else {
+            "unmet_dependency WP-001"
+        };
+        let root = demo.dir.join(".keelume");
+        let outside = demo.dir.join("src-old");
+        write(&outside, "outside the work package");
+        let blocked = with_run(&demo, &request).report(2);
+        let findings = codes(&blocked, "findings");
+        assert!(findings.iter().any(|f| f == "out_of_scope src-old"));
+        assert!(findings.iter().any(|f| f == expected));
+        assert_eq!(taken(&demo), "");
+        assert!(receipts(&root).is_empty());
+        fs::remove_file(outside).unwrap();
+        let run = with_run(&demo, &request).report(1);
+        assert_eq!(codes(&run, "findings"), [expected]);
+        assert_eq!(run["counts"]["passed"], 2);
+        assert_eq!(taken(&demo), "emit.py\n");
+        assert_eq!(receipts(&root).len(), 1);
+        let reread = demo.check(&request).report(1);
+        assert_eq!(reread["findings"], run["findings"]);
+        assert_eq!(reread["counts"], run["counts"]);
+        assert_eq!(taken(&demo), "");
+    }
 }
 
 #[test]

@@ -4,8 +4,8 @@
     python tests/test_dogfood.py KEELUME --run    # in this repository, with its own tools
 
 The fixture in tests/fixtures/dogfood/ is the Keelume repository's own governance root. This
-script checks its hand-writing rules, copies it as `.keelume/` into a new repository, commits it
-and runs `status`, `status --compact` and `check` at a pinned date. Every host must print the
+script checks its hand-writing rules and copies it as `.keelume/` into a new repository. The CLI
+approves and reviews the Plan and WP before the fixture is committed. Every host must print the
 same `policy_digest`, since record digests ignore line endings, layout and comments.
 
 With `--run` it copies the root into this repository instead, where `check --run` runs Keelume's
@@ -14,6 +14,7 @@ CrateLens on PATH, the pinned toolchain with every component that rust-toolchain
 a clean checkout, which it leaves as it found it.
 """
 
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -28,10 +29,10 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "dogfood"
 REPOSITORY = FIXTURE.parents[2]
 MAX_LINES = 35
 AS_OF = "2027-01-15"
-POLICY_DIGEST = "60a5750a8e5e7421d70cec750d630836cb305bd60e5a065db4c06df928a58d2b"
+POLICY_DIGEST = "a4473f4add79671e8ff20a8efe3ca410003f4d91fbdd2d90eb649af6cc58c83f"
 # Without a run or a receipt, every surface lacks evidence.
 PENDING = ["INV-001/diagnostics", "INV-001/reports", "INV-002/crates", "INV-003/index",
-           "INV-003/objects"]
+           "INV-003/objects", "REQ-01/receipts"]
 COMPACT_KEYS = ["policy_digest", "pending_count", "blockers", "truncated", "next_permitted", "next"]
 
 
@@ -41,8 +42,10 @@ def expect(holds, message):
 
 
 def check_fixture(fixture=FIXTURE):
-    """Each TOML file stays within 35 lines, and each check list sits on one line, once, under a
-    `[surface_checks]` header."""
+    """Check the hand-written line cap and require one line per unique INV or REQ list."""
+    headers = {"surface_checks": "[surface_checks]",
+               "positive_checks": "[requirements.positive_checks]",
+               "negative_checks": "[requirements.negative_checks]"}
     first_seen = {}
     for path in sorted(fixture.rglob("*.toml")):
         name = path.relative_to(fixture).as_posix()
@@ -52,11 +55,12 @@ def check_fixture(fixture=FIXTURE):
         for number, line in enumerate(lines, 1):
             text = line.strip()
             # Any other spelling of the header or key would hold check lists that go unchecked.
-            expect("surface_checks" not in text or text == "[surface_checks]",
-                   f"{name}:{number}: write check lists under a plain [surface_checks] header")
+            for key, header in headers.items():
+                expect(key not in text or text == header,
+                       f"{name}:{number}: write check lists under a plain {header} header")
             if text.startswith("["):
                 table = text
-            elif table == "[surface_checks]" and text and not text.startswith("#"):
+            elif table in headers.values() and text and not text.startswith("#"):
                 where = f"{name}:{number}"
                 value = text.partition(" = ")[2]
                 expect(value.startswith("[") and value.endswith("]"),
@@ -92,6 +96,33 @@ def parse_status(text):
     return fields, sections
 
 
+def invoke(executable, checkout, environment, expected_code, *args):
+    if args[0] in ("check", "status"):
+        args = [*args, "--as-of", AS_OF]
+    result = subprocess.run([str(executable), *args], cwd=checkout, env=environment,
+                            capture_output=True, timeout=3600 if "--run" in args else 60)
+    stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
+    print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
+    if result.returncode == 2 and "--run" in args:
+        show_runs(json.loads(stdout), environment)
+    expect(result.returncode == expected_code and not stderr,
+           f"keelume {args[0]} exited {result.returncode}, not {expected_code}")
+    return stdout
+
+
+def approve_and_review(keelume, root):
+    """Generate version-bound decisions and reviews against the actual checkout."""
+    for flag, target, expected in [("--plan", "PLAN-001", "DEC-0001"), ("--wp", "WP-001", "DEC-0002")]:
+        decision = keelume(0, "decide", "approve", "--target", target, "--by", "owner",
+                           "--reason", "Accept receipt selection").strip()
+        expect(decision == expected and (root / "decisions" / f"{expected}.toml").is_file(),
+               f"decide printed {decision} for {target}")
+        review = keelume(0, "review", flag, target, "--seat", "maintainer", "--by", "verifier",
+                         "--requirement-coverage", "pass", "--verification-sufficiency", "pass").strip()
+        expect(review == f"reviews/{target}/maintainer.toml" and (root / review).is_file(),
+               f"review printed {review} for {target}")
+
+
 def verify(executable):
     check_fixture()
     with tempfile.TemporaryDirectory(prefix="keelume-dogfood-") as temporary:
@@ -105,16 +136,7 @@ def verify(executable):
             subprocess.run(["git", *args], cwd=checkout, env=environment, check=True,
                            capture_output=True, timeout=60)
 
-        def keelume(expected_code, *args):
-            args = [*args, "--as-of", AS_OF]
-            result = subprocess.run([str(executable), *args], cwd=checkout, env=environment,
-                                    capture_output=True, timeout=60)
-            stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
-            print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
-            expect(result.returncode == expected_code and not stderr,
-                   f"keelume {args[0]} exited {result.returncode}, not {expected_code}")
-            return stdout
-
+        keelume = partial(invoke, executable, checkout, environment)
         git("init", "-q")
         settings = [("user.name", "Keelume Dogfood"), ("user.email", "dogfood@example.com"),
                     ("commit.gpgsign", "false"), ("core.autocrlf", "false"),
@@ -123,18 +145,30 @@ def verify(executable):
                     ("maintenance.auto", "false"), ("gc.auto", "0")]
         for key, value in settings:
             git("config", key, value)
-        shutil.copytree(FIXTURE, checkout / ".keelume")
-        git("add", "--all")
+        git("commit", "-q", "--allow-empty", "-m", "Start without governance")
+        root = checkout / ".keelume"
+        shutil.copytree(FIXTURE, root)
+        first = json.loads(keelume(0, "status", "--compact", "--role", "owner", "--format", "json"))
+        expect(first["next"] == "decide", f"new Plan and WP need approval, got {first}")
+        approve_and_review(keelume, root)
+        git("add", "--", "*.toml")
         git("commit", "-q", "-m", "Add the dogfood root")
 
         fields, sections = parse_status(keelume(0, "status"))
         compact = json.loads(keelume(0, "status", "--compact", "--format", "json"))
         report = json.loads(keelume(2, "check", "--format", "json"))
+        committed = json.loads(keelume(2, "check", "--base", "HEAD^", "--head", "HEAD",
+                                      "--plan", "PLAN-001", "--wp", "WP-001", "--format", "json"))
+        expect(not committed["findings"] and committed["obligations"] == report["obligations"],
+               f"committed approvals, seats or selection differ: {committed}")
 
     records = [record["id"] for record in sections["records"]]
-    expect(records == ["INV-001", "INV-002", "INV-003", "keelume"],
+    expect(records == ["DEC-0001", "DEC-0002", "INV-001", "INV-002", "INV-003", "ISS-001",
+                       "PLAN-001", "WP-001", "keelume", "reviews/PLAN-001/maintainer.toml",
+                       "reviews/WP-001/maintainer.toml"],
            f"status lists the records {records}")
     expect(sections["exceptions"] == [], f"status lists {sections['exceptions']}")
+    expect(sections["deferred"] == ["ISS-001"], f"status lists {sections['deferred']}")
     pending = [(item["id"], item["verdict"], item["code"]) for item in sections["pending"]]
     expect(pending == [(item, "INCOMPLETE", "no_evidence") for item in PENDING],
            f"status lists the pending items {pending}")
@@ -149,11 +183,13 @@ def verify(executable):
                                 [gap["code"] for gap in item["missing"]])
                    for item in report["obligations"]}
     expected = {item: ("INCOMPLETE", "none", ["no_evidence"]) for item in PENDING}
+    expected["REQ-01/receipts"] = ("INCOMPLETE", "none", ["no_evidence", "no_evidence"])
     expect(obligations == expected, f"check judges {obligations}")
     for key in ["governance_changes", "findings", "notices"]:
         expect(report[key] == [], f"check reports {key} {report[key]}")
 
-    digests = {fields["policy_digest"], compact["policy_digest"], report["policy_digest"]}
+    digests = {fields["policy_digest"], compact["policy_digest"], report["policy_digest"],
+               committed["policy_digest"]}
     expect(digests == {POLICY_DIGEST}, f"the policy digests {sorted(digests)} are not pinned")
     print("Dogfood checks passed.")
 
@@ -190,31 +226,22 @@ def run_checks(executable):
     environment = {key: value for key, value in os.environ.items()
                    if key.upper() != "KEELUME_DIR"}
 
-    def keelume(*args):
-        args = [*args, "--as-of", AS_OF]
-        result = subprocess.run([str(executable), *args], cwd=REPOSITORY, env=environment,
-                                capture_output=True, timeout=3600)
-        stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
-        print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
-        if result.returncode == 2 and "--run" in args:
-            show_runs(json.loads(stdout), environment)
-        expect(result.returncode == 0 and not stderr,
-               f"keelume {args[0]} exited {result.returncode}")
-        return json.loads(stdout)
-
+    keelume = partial(invoke, executable, REPOSITORY, environment)
     shutil.copytree(FIXTURE, root)
     try:
-        reports = [keelume("check", "--run", "--format", "json"),
-                   keelume("check", "--format", "json")]
-        compact = keelume("status", "--compact", "--format", "json")
+        approve_and_review(keelume, root)
+        reports = [json.loads(keelume(0, "check", "--run", "--format", "json")),
+                   json.loads(keelume(0, "check", "--format", "json"))]
+        compact = json.loads(keelume(0, "status", "--compact", "--format", "json"))
         receipts = sorted(path.name for path in (root / "evidence").iterdir())
     finally:
         shutil.rmtree(root)
     for report in reports:
         obligations = {item["id"]: (item["verdict"], item["evidence_method"], item["missing"])
                        for item in report["obligations"]}
-        # No case of either check may fail, named by an invariant or not.
-        expect(report["verdict"] == "PASS" and report["findings"] == []
+        # Require the full suite to pass, including cases outside the selected obligations.
+        expect(report["policy_digest"] == POLICY_DIGEST and report["verdict"] == "PASS"
+               and report["findings"] == [] and report["notices"] == []
                and report["counts"]["failed"] == 0
                and obligations == {item: ("PASS", "direct", []) for item in PENDING},
                f"check judges {report['verdict']}, {report['findings']}, {report['counts']} "
@@ -226,10 +253,11 @@ def run_checks(executable):
 
 
 class FixtureRules(unittest.TestCase):
-    def test_check_lists_stand_only_under_the_surface_checks_header(self):
+    def test_check_lists_stand_only_under_plain_headers(self):
         for line in ['surface_checks.api = ["tests"]', 'surface_checks = { api = ["tests"] }',
                      '"surface_checks".api = ["tests"]', "[ surface_checks ]",
-                     "[surface_checks] # lists"]:
+                     "[surface_checks] # lists", 'positive_checks = { api = ["tests"] }',
+                     'requirements.negative_checks.api = ["tests"]']:
             with tempfile.TemporaryDirectory() as temporary:
                 fixture = Path(temporary)
                 header = '[surface_checks]\nworker = ["architecture"]\n'
@@ -239,6 +267,22 @@ class FixtureRules(unittest.TestCase):
                                                       encoding="utf-8")
                 with self.assertRaises(AssertionError, msg=line):
                     check_fixture(fixture)
+
+    def test_requirements_cannot_repeat_any_check_list(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = Path(temporary)
+            (fixture / "INV-001.toml").write_text('[surface_checks]\na = ["x", "y"]\n',
+                                                   encoding="utf-8")
+            plan = fixture / "PLAN-001.toml"
+            body = '[[requirements]]\n[requirements.positive_checks]\na = ["z"]\n'
+            for entries in ['["x"]', '["y", "x"]', '["z"]']:
+                plan.write_text(body + f"[requirements.negative_checks]\na = {entries}\n",
+                                encoding="utf-8")
+                if entries == '["x"]':
+                    check_fixture(fixture)
+                else:
+                    with self.assertRaisesRegex(AssertionError, "repeats the check list"):
+                        check_fixture(fixture)
 
 
 if __name__ == "__main__":

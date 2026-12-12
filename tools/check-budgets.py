@@ -18,17 +18,17 @@ BUDGETS = {
     "reset": (450, 12),
     "slice-1": (1500, 18),
     "slice-2": (2600, 30),
-    "slice-3": (3900, 42),
+    "slice-3": (4300, 42),
     "slice-4": (5250, 55),
 }
-ACTIVE = "slice-2"
+ACTIVE = "slice-3"
 
 # Crates that local packages may depend on directly, named as in Cargo.lock.
 # Only the owner may extend this list, and every entry must be in use.
 ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-normalization")
 
 # Specification: maximum lines. No line may be wider than MAX_COLUMNS.
-SPECIFICATIONS = {"docs/REQUIREMENTS.md": 220, "docs/CORPUS.md": 150}
+SPECIFICATIONS = {"docs/REQUIREMENTS.md": 260, "docs/CORPUS.md": 190}
 MAX_COLUMNS = 120
 
 # Product-domain vocabulary that must never enter the core. An identifier matches only

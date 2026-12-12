@@ -8,6 +8,7 @@ use super::{
     args,
 };
 use keelume_core::root::{Root, folded};
+use keelume_model::records::Package;
 use std::{
     collections::BTreeSet,
     env,
@@ -98,32 +99,62 @@ pub(super) fn load(
     };
     let base = decode::root(&base_files.unwrap_or_default())?;
     let head = decode::root(&head_files)?.ok_or("the governance root has no keelume.toml")?;
-    for side in base.iter().chain([&head]) {
-        side.validate(env!("CARGO_PKG_VERSION"))?;
+    check_paths(
+        top,
+        commit,
+        commit.is_none() || args.run,
+        head.outputs(),
+        head.packages.iter().map(|wp| &wp.record),
+    )?;
+    Ok(Some((base, head)))
+}
+
+/// A commit supplies its own links. A run also uses the paths on disk.
+pub(super) fn check_paths<'a>(
+    top: &Path,
+    commit: Option<&str>,
+    on_disk: bool,
+    outputs: impl Iterator<Item = &'a String>,
+    packages: impl Iterator<Item = &'a Package>,
+) -> Result<(), String> {
+    let mut outputs = outputs.peekable();
+    let mut packages = packages.peekable();
+    if outputs.peek().is_none() && packages.peek().is_none() {
+        return Ok(());
     }
-    // A commit supplies its own links. A run also uses the paths on disk.
     let mut links = BTreeSet::new();
-    if let Some(c) = head.outputs().next().and(commit) {
+    if let Some(c) = commit {
         for link in git::links(top, c)? {
             links.insert(PathBuf::from(folded(&link)));
         }
     }
-    for path in head.outputs() {
+    let linked = |path: &String| {
         let in_commit = Path::new(&folded(path))
             .ancestors()
             .any(|p| links.contains(p));
-        if in_commit || ((commit.is_none() || args.run) && files::linked(top, &top.join(path))) {
-            return Err(files::OUTPUT_LINK.to_owned());
+        in_commit || (on_disk && files::linked(top, &top.join(path)))
+    };
+    if outputs.any(linked) {
+        return Err(files::OUTPUT_LINK.to_owned());
+    }
+    for wp in packages {
+        if wp.allowed_paths.iter().any(linked) {
+            return Err(format!(
+                "work/{}.toml: allowed_paths contains a symbolic link",
+                wp.id
+            ));
         }
     }
-    Ok(Some((base, head)))
+    Ok(())
 }
 
-/// The policy digest of the root on disk, `None` once it no longer decodes.
-pub(super) fn policy(top: &Path, named: Option<&Path>) -> Option<String> {
-    let files = on_disk(top, named, false).ok().flatten()?;
-    let root = decode::root(&files).ok().flatten()?;
-    Some(decode::digest(&root.digests()))
+/// Recheck all governance records that can change a judgment, excluding receipts.
+pub(super) fn stable(top: &Path, named: Option<&Path>, head: &Root) -> bool {
+    on_disk(top, named, false)
+        .ok()
+        .flatten()
+        .and_then(|files| decode::root(&files).ok().flatten())
+        .is_some_and(|root| root.governance() == head.governance())
 }
 
 /// The record files of the root on disk: the named one, else `.keelume/` at the top under its

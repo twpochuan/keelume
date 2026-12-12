@@ -66,9 +66,9 @@ jobs:
               grep -E '^test result: ok\. [1-9][0-9]* passed;'
           done
       - name: Enforce architecture for dev and release
-        uses: twpochuan/cratelens@v0.1.1
+        uses: twpochuan/cratelens@v0.1.2
         with:
-          release: v0.1.1
+          release: v0.1.2
           toolchain: 1.97.1
           strict-waivers: 'true'
           scenario: |
@@ -134,9 +134,9 @@ jobs:
           host=x86_64-unknown-linux-gnu
           fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-$host.tar.gz" \
             d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
-          fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.1/cratelens-v0.1.1-$host.tar.gz" \
-            f891eca3f1b11328236e7d72974b4e2f4c9870e93b22f0492204872d9c47ab32 "$RUNNER_TEMP/cratelens"
-          # CrateLens 0.1.1 loads its driver into exactly this compiler. The components that
+          fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.2/cratelens-v0.1.2-x86_64-unknown-linux-gnu.tar.gz" \
+            43caab149ff5fe08cd2bf93fa130dbcc43fcdf4bd9bc818623df224b697230bf "$RUNNER_TEMP/cratelens"
+          # CrateLens 0.1.2 loads its driver into exactly this compiler. The components that
           # rust-toolchain.toml names come with it: rustup would else install them inside the
           # first check that Keelume runs here, which failed in half of the runs.
           rustup toolchain install 1.97.1 --profile minimal --no-self-update \
