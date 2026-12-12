@@ -156,13 +156,12 @@ impl Root {
             .flat_map(|other| other.findings.iter().map(|f| &f.id))
             .collect();
         for f in &r.findings {
-            let previous = base
-                .and_then(|b| b.finding(&r.target, &f.id))
-                .or_else(|| self.finding(&r.target, &f.id));
+            let prior = base.and_then(|b| b.finding(&r.target, &f.id));
+            let previous = prior.or_else(|| self.finding(&r.target, &f.id));
             if !t.valid(f)
                 || !ids.insert(&f.id)
                 || previous.is_some_and(|old| !same(old, f))
-                || !self.supports(&r.target, f, tree, env, previous.is_some())
+                || !self.supports(&r.target, f, tree, env, prior.is_some())
             {
                 return Err("invalid or unsupported finding".into());
             }
@@ -292,7 +291,9 @@ impl Root {
                 }
                 let prior = base.and_then(|b| b.finding(&r.target, &f.id));
                 let unchanged = prior.is_some_and(|old| {
-                    old.status == f.status && old.resolution_ref == f.resolution_ref
+                    old.severity == "blocking"
+                        && old.status == f.status
+                        && old.resolution_ref == f.resolution_ref
                 });
                 if f.status != "open"
                     && prior.is_none_or(|old| same(old, f))

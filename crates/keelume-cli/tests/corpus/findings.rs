@@ -344,3 +344,45 @@ fn p22_check_and_closure_resolve_the_same_previously_private_case() {
     assert_eq!(file_finding(&demo, &found).code, 0);
     demo.check(&[]).report(0);
 }
+
+#[test]
+fn p22_an_uncommitted_finding_cannot_establish_a_removed_obligation_on_reread() {
+    let demo = planned("p22-local-removed");
+    let path = demo.dir.join(WP_REVIEW);
+    assert_eq!(file_finding(&demo, &blocking()).code, 0);
+    let original = fs::read(&path).unwrap();
+    let changed = PLAN_TEXT
+        .replace("api", "new")
+        .replace("revision = 1", "revision = 2");
+    put(&demo, PLAN, &changed);
+    decide(&demo, "amend", "PLAN-001", &[]);
+    pass_review(&demo, "PLAN-001");
+    let dec = decide(&demo, "approve", "WP-001", &["--scope", "F-1"]);
+    let closed = close(blocking(), "invalidated", &dec);
+    file_finding(&demo, &closed).config_error();
+    assert_eq!(fs::read(path).unwrap(), original);
+    judged(&demo, 2, "open_finding");
+}
+
+#[test]
+fn p22_promoting_a_finding_to_blocking_requires_current_proof() {
+    for severity in ["minor", "major"] {
+        let demo = planned("p22-promotion");
+        let (tree, base) = head(&demo);
+        let proof = receipt(&tree, &base).to_string();
+        put(&demo, STORED, &proof);
+        let mut resolved = close(blocking(), "resolved", "EV-0123456789ab");
+        resolved["severity"] = json!(severity);
+        assert_eq!(file_finding(&demo, &resolved).code, 0);
+        // The base carries a non-blocking resolution without its cited receipt.
+        fs::remove_file(demo.dir.join(STORED)).unwrap();
+        rebase_demo(&demo);
+        demo.check(&WITH_PASS).report(0);
+
+        let seat = fs::read_to_string(demo.dir.join(WP_REVIEW)).unwrap();
+        put(&demo, WP_REVIEW, &seat.replace(severity, "blocking"));
+        judged(&demo, 1, "open_finding");
+        put(&demo, STORED, &proof);
+        demo.check(&[]).report(0);
+    }
+}
