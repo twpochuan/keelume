@@ -4,7 +4,7 @@ use super::fixture::{
     AS_OF, CHECK, Demo, INV, SECRET_CANARY, USER_CANARY, demo_files, edit, init_text, put, status,
     write,
 };
-use super::planned::{commit, decide};
+use super::planned::{commit, decide, planned};
 use super::{PASS_SHA256, UNCLEAN, UNWRITTEN, WITH_PASS, receipts, reported, taken, with_run};
 use serde_json::json;
 use std::{fs, process::Stdio, sync::mpsc, thread, time::Duration, time::Instant};
@@ -291,7 +291,7 @@ fn p25_missing_evidence_does_not_hide_unauthorized_changes() {
     assert!(md.stdout.lines().skip(1).take(4).eq([
         "- verdict: INCOMPLETE",
         "- violations: 1",
-        "  - unauthorized_change: \"INV-001\"",
+        "  - unauthorized_change: `\"INV-001\"`",
         "- incomplete_obligations: 2",
     ]));
     assert_eq!(
@@ -344,4 +344,41 @@ fn p25_a_failed_case_survives_an_incomplete_obligation() {
         "incomplete_obligations: 1",
     ]));
     assert!(run.stdout.contains("missing_required_id"));
+}
+
+#[test]
+fn p25_markdown_preserves_literal_paths_in_the_summary_and_findings() {
+    let demo = planned("p25-markdown");
+    let paths = [
+        ("scripts/__init__.py", "`"),
+        ("scripts/init.py", "`"),
+        ("docs/[draft](intro).md", "`"),
+        ("docs/two``ticks.md", "```"),
+    ];
+    for (path, _) in paths {
+        put(&demo, path, "Outside the work package\n");
+    }
+    let args = [&CHECK[..3], &WITH_PASS].concat();
+    let text = demo.keelume(&args);
+    let save = ["--format", "markdown", "--report-dir", "out/r"];
+    let md = demo.keelume(&[&args[..], &save].concat());
+    assert_eq!((text.code, md.code), (1, 1));
+    let dir = demo.dir.join("out/r");
+    assert_eq!(reported(&dir, "keelume-report.md"), md.stdout);
+    assert_eq!(
+        reported(&dir, "keelume-report.json"),
+        demo.check(&WITH_PASS).stdout
+    );
+    let (opening, details) = md.stdout.split_once("\n\n").unwrap();
+    for (path, ticks) in paths {
+        assert!(
+            text.stdout
+                .contains(&format!("  out_of_scope: \"{path}\"\n"))
+        );
+        assert!(opening.contains(&format!("- out_of_scope: {ticks}\"{path}\"{ticks}")));
+        assert!(details.lines().any(|line| {
+            line.starts_with(&format!("- {ticks}{{"))
+                && line.ends_with(&format!("\"{path}\"}}{ticks}"))
+        }));
+    }
 }

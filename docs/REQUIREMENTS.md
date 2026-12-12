@@ -217,5 +217,6 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   subject, then one `failed_case` per obligation with at least one failing gap, naming the obligation. Keep these
   visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
   counts obligations judged INCOMPLETE. The two counts can overlap. Use bullets for this opening in Markdown.
-  Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. Saved Markdown
-  matches Markdown stdout. The opening adds no fields to JSON v1.
+  Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. In Markdown,
+  render quoted subjects, obligation IDs and detail records as inline code to preserve literal paths.
+  Saved Markdown matches Markdown stdout. The opening adds no fields to JSON v1.

@@ -57,7 +57,7 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
     lines.push(format!("{bullet}{}", field("verdict", &report.verdict)));
     lines.push(format!("{bullet}violations: {}", violations.len()));
     for (code, subject) in violations {
-        lines.push(format!("  {bullet}{code}: {}", compact_json(subject)));
+        lines.push(format!("  {bullet}{code}: {}", literal(subject, markdown)));
     }
     lines.push(format!("{bullet}incomplete_obligations: {incomplete}"));
     lines.push(String::new());
@@ -116,9 +116,20 @@ pub(crate) fn section(key: &str, items: &[impl Serialize], markdown: bool) -> St
     };
     let mut lines = vec![format!("{heading}{key}{colon}")];
     for item in items {
-        lines.push(format!("{bullet}{}", compact_json(item)));
+        lines.push(format!("{bullet}{}", literal(item, markdown)));
     }
     lines.join("\n")
+}
+
+/// A Markdown code span needs a delimiter longer than any backtick run inside the JSON.
+fn literal(value: &impl Serialize, markdown: bool) -> String {
+    let json = compact_json(value);
+    if !markdown {
+        return json;
+    }
+    let longest = json.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest + 1);
+    format!("{ticks}{json}{ticks}")
 }
 
 /// Compact JSON for receipt files, fields and section entries.

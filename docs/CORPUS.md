@@ -155,7 +155,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   with one `unauthorized_change` on INV-001 in text and Markdown. With `pass` -> 1 VIOLATION. Add a live matching
   amend -> 0 PASS, zero violations. Before amendment, `pass` and `fail` together -> 2 CONFLICT with the violation.
   With `fail` and an absent required case on `api`, that obligation appears in both counts and its `failed_case`
-  remains visible even though the missing case makes it INCOMPLETE.
+  remains visible even though the missing case makes it INCOMPLETE. Two failures on one obligation count once.
+  In Markdown, `scripts/__init__.py` and `scripts/init.py` stay distinct in both the summary and findings.
+  Link syntax and embedded backticks in paths remain literal in the saved report and on stdout.
 ## Heldout gate (Slice 2)
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
