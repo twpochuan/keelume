@@ -3,15 +3,11 @@
     python tests/test_dogfood.py KEELUME          # in a fresh Git checkout, on every host
     python tests/test_dogfood.py KEELUME --run    # in this repository, with its own tools
 
-The fixture in tests/fixtures/dogfood/ is the Keelume repository's own governance root. This
-script checks its hand-writing rules and copies it as `.keelume/` into a new repository. The CLI
-approves and reviews the Plan and WP before the fixture is committed. Every host must print the
-same `policy_digest`, since record digests ignore line endings, layout and comments.
+The fixture in tests/fixtures/dogfood/ is synthetic. The CLI approves and reviews its Plan
+and WP in a fresh checkout. Every host must print the same policy digest.
 
-With `--run` it copies the root into this repository instead, where `check --run` runs Keelume's
-own tests and architecture policy and judges their outputs. That needs cargo-nextest and
-CrateLens on PATH, the pinned toolchain with every component that rust-toolchain.toml names, and
-a clean checkout, which it leaves as it found it.
+With `--run`, keep the fixture in a temporary Git repository and run cargo-nextest and
+CrateLens in the clean product checkout. Leave its real governance records alone.
 """
 
 from functools import partial
@@ -23,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "dogfood"
@@ -72,10 +69,14 @@ def check_fixture(fixture=FIXTURE):
     expect(first_seen, "the dogfood fixture holds no check list")
 
 
+def clean_environment():
+    """Keep the caller's tools without inheriting a product or governance checkout."""
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith("GIT_") and key.upper() != "KEELUME_DIR"}
+
+
 def isolated_environment(home):
-    """The environment without Git settings or a named root, and with an empty home."""
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith("GIT_") and key.upper() != "KEELUME_DIR"}
+    environment = clean_environment()
     environment.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home),
                        GIT_CONFIG_NOSYSTEM="1")
     return environment
@@ -217,25 +218,20 @@ def show_runs(report, environment):
 
 
 def run_checks(executable):
-    """`check --run` in this repository with the dogfood root as its `.keelume/`: both checks
-    run, every obligation passes on their outputs, and the receipts they leave credit a second
-    `check` and `status` without a run."""
+    """Run both producers and verify receipt reuse without touching the in-repo root."""
     check_fixture()
-    root = REPOSITORY / ".keelume"
-    expect(not root.exists(), "this checkout already has a .keelume")
-    environment = {key: value for key, value in os.environ.items()
-                   if key.upper() != "KEELUME_DIR"}
-
-    keelume = partial(invoke, executable, REPOSITORY, environment)
-    shutil.copytree(FIXTURE, root)
-    try:
+    with tempfile.TemporaryDirectory(prefix="keelume-producers-") as temporary:
+        root = Path(temporary) / "policy"
+        shutil.copytree(FIXTURE, root)
+        environment = clean_environment()
+        environment["KEELUME_DIR"] = str(root)
+        subprocess.run(["git", "init", "-q"], cwd=root, env=environment, check=True)
+        keelume = partial(invoke, executable, REPOSITORY, environment)
         approve_and_review(keelume, root)
         reports = [json.loads(keelume(0, "check", "--run", "--format", "json")),
                    json.loads(keelume(0, "check", "--format", "json"))]
         compact = json.loads(keelume(0, "status", "--compact", "--format", "json"))
         receipts = sorted(path.name for path in (root / "evidence").iterdir())
-    finally:
-        shutil.rmtree(root)
     for report in reports:
         obligations = {item["id"]: (item["verdict"], item["evidence_method"], item["missing"])
                        for item in report["obligations"]}
@@ -253,6 +249,28 @@ def run_checks(executable):
 
 
 class FixtureRules(unittest.TestCase):
+    def test_interrupted_run_preserves_the_real_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            checkout = Path(temporary)
+            live = checkout / ".keelume"
+            live.mkdir()
+            policy = live / "keelume.toml"
+            policy.write_bytes(b"original")
+
+            def interrupt(executable, cwd, environment, *args):
+                self.assertEqual(cwd, checkout)
+                fixture = Path(environment["KEELUME_DIR"])
+                self.assertNotEqual(fixture, live)
+                self.assertTrue((fixture / ".git").is_dir())
+                self.assertTrue((fixture / "keelume.toml").is_file())
+                raise InterruptedError
+
+            with patch.dict(globals(), REPOSITORY=checkout, invoke=interrupt):
+                with self.assertRaises(InterruptedError):
+                    run_checks(None)
+            self.assertEqual(list(live.iterdir()), [policy])
+            self.assertEqual(policy.read_bytes(), b"original")
+
     def test_check_lists_stand_only_under_plain_headers(self):
         for line in ['surface_checks.api = ["tests"]', 'surface_checks = { api = ["tests"] }',
                      '"surface_checks".api = ["tests"]', "[ surface_checks ]",

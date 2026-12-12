@@ -1,0 +1,35 @@
+schema_version = 1
+id = "PLAN-001"
+revision = 1
+title = "Make the next handoff verifiable from the repository"
+status = "active"
+authors = ["adoption-agent"]
+
+[[requirements]]
+id = "REQ-01"
+revision = 1
+summary = "Preserve accepted closures, reject local-only invalidation and flag unproven promotions in check and compact status."
+surfaces = ["writer", "check", "status"]
+
+[requirements.positive_checks]
+writer = ["tests:p22a_removing_an_obligation_still_needs_a_backed_invalidation"]
+check = ["tests:p22_a_committed_resolution_survives_another_wps_edit_but_does_not_prove_it"]
+status = ["tests:p09_status_lists_digests_exception_states_and_pending_items"]
+
+[requirements.negative_checks]
+writer = ["tests:p22_an_uncommitted_finding_cannot_establish_a_removed_obligation_on_reread"]
+check = ["tests:p22_promoting_a_finding_to_blocking_requires_current_proof"]
+status = ["tests:p22_compact_status_tracks_proof_after_promotion"]
+
+[[requirements]]
+id = "REQ-02"
+revision = 1
+summary = "Compare obligations to an explicit base, require decisions for edits and honor the latest local attempt."
+surfaces = ["base", "receipts"]
+
+[requirements.positive_checks]
+base = ["tests:p19_impact_separates_the_requirement_and_the_checks_that_verify_it"]
+receipts = ["tests:p13a_reruns_replace_local_credit_without_destroying_history"]
+[requirements.negative_checks]
+base = ["tests:p16_an_invariant_changed_beyond_its_exceptions_needs_a_live_amend_of_its_bound_digest"]
+receipts = ["tests:a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree"]

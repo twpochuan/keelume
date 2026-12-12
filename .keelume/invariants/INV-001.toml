@@ -1,0 +1,15 @@
+schema_version = 1
+id = "INV-001"
+revision = 1
+title = "Output never shows where a checkout lives"
+status = "active"
+authority = "Keelume maintainers"
+beneficiaries = ["Keelume users", "CI operators"]
+statement = """
+Standard output, standard error and written files name product files by workspace-relative \
+path and governance records by ID. They never show an absolute path, the root's location, a \
+user name or an environment value (GEN-03)."""
+
+[surface_checks]
+diagnostics = ["tests:keelume-cli::cli::invalid_invocations_are_configuration_errors_that_never_echo_arguments"]
+reports = ["tests:keelume-cli::corpus::p07_an_external_root_in_another_work_tree_is_trusted"]

@@ -1,4 +1,5 @@
-.keelume/
+/.keelume/.keelume.lock
+/.keelume/evidence/
 .keelume-local*
 .cpb/
 .codegraph/

@@ -1,0 +1,17 @@
+schema_version = 1
+id = "WP-001"
+revision = 1
+plan = "PLAN-001"
+title = "Adopt advisory checks and carry the PR 6 handoff forward"
+status = "done"
+authors = ["adoption-agent"]
+depends_on = []
+owns = ["REQ-01", "REQ-02"]
+in_scope = ["Repository records and contributor guidance", "Isolated fixture runs", "Advisory PR comparison"]
+out_of_scope = ["Product behavior", "Required merge checks", "Hooks", "Release", "Slice 4"]
+allowed_paths = [
+  ".gitignore", "AGENTS.md", "CONTRIBUTING.md", ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/workflows/ci.yml", ".github/workflows/advisory.yml", ".github/actions/producers/action.yml",
+  "tests/test_dogfood.py", "tests/fixtures/dogfood/keelume.toml",
+]
+risk_tags = []

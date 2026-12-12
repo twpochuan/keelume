@@ -4,6 +4,71 @@ Keelume v2 is a small command line tool that checks a change against a project's
 
 Keep file names, code, fixtures, commit messages and pull requests in English. Use synthetic public examples in fixtures.
 
+## Using Keelume on this repository
+
+Start with the binary built from this checkout and the tracked [.keelume](.keelume/) records. These are advisory.
+Keep the usual pull request, native CI and owner decision. No hook or extra required check is installed.
+Clear any external root override before working here.
+
+```sh
+unset KEELUME_DIR
+cargo build --locked
+k=target/debug/keelume
+"$k" status --compact
+"$k" status
+```
+
+Compact status exits zero even with pending items. Read full status for deferred issues and truncated lists.
+A fresh checkout usually lacks local evidence. Read the active Plan and any relevant WP, decisions and reviews
+before changing a requirement. PLAN-001 retains the PR 6 regressions and the base and receipt checks.
+WP-001 records the adoption work. A completed WP owns its requirements without constraining later edits.
+
+For substantive changes, reuse or update a Plan and give each requirement an owner in a scoped WP.
+Keep the paired checks in the Plan. A small edit within existing commitments needs no new records.
+Use `decide` to record actual authority and reasons. New Plans and WPs need unscoped approval for the
+version that reaches the PR head. Use `review` after an independent reader checks the assertions and
+the committed candidate. Identify AI reviewers as such in the notes. Never represent an agent as the owner.
+These records are unsigned. Review changes to the policy and its commands before running them.
+
+### Comparing a pull request
+
+Fetch the target branch and pin its commit. For an existing PR use its actual base and head SHAs.
+Check uncommitted work with `"$k" check --base "$base"`. After committing, run the following at the
+clean PR head with cargo-nextest 0.9.152 and CrateLens v0.1.2 on PATH.
+
+```sh
+git fetch origin main
+base=$(git rev-parse origin/main)
+head=$(git rev-parse HEAD)
+"$k" impact "$base" "$head"
+"$k" check --base "$base" --head "$head" --run
+"$k" check --base "$base"
+```
+
+Inspect `impact` when requirements or checks change. A missing governance side makes impact unknown
+(exit 2), including the first adoption PR. Still run the comparison. Plain `check` compares HEAD with
+the working tree and can miss a requirement removed in a commit. The last command above keeps the trusted
+base and reads local receipts. A committed `--head` reads committed evidence unless supplied more proof.
+Only active Plans and WPs are selected by default. To review a completed scope, add both `--plan PLAN-001`
+and `--wp WP-001` to the appropriate comparison.
+
+The separate **Keelume advisory** workflow repeats the comparison with the event SHAs on PR code and
+base changes. Read the exit codes, verdict, counts and notices in its summary and JSON reports.
+Workflow completion alone says nothing about the verdict. Required CI still tests the merge candidate.
+
+### What travels with a handoff
+
+Commit the policy, commitments, decisions, independent reviews and unresolved or deferred issues with the
+change. Keep local settings, locks and routine receipts (including failures) out of Git. Put reports under `target/`.
+If a blocking resolution needs an EV, inspect it for privacy and stage just its referenced file with
+`git add -f -- .keelume/evidence/EV-<id>.json` using the actual ID. Never edit a committed receipt.
+Only the worktree remembers its latest attempt. Even a matching committed receipt can predate a failed
+local attempt, so rerun on the receiving host. A new closure needs matching tree, check and host evidence.
+
+Leave the base, candidate, commands, results, outstanding IDs and next decision in the PR so a fresh agent
+can resume from the clone. Note concrete catches, extra work and friction worth removing when observed.
+Use those observations to inform the owner's Slice 4 decision. Skip empty reporting for small edits.
+
 ## Checks
 
 Run these with the pinned Rust toolchain before opening a pull request.
@@ -40,7 +105,7 @@ These six rules keep the product small. CI checks the mechanical parts of the fi
 | Budgets | `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap or extend the list. |
 | Black-box specifications | `docs/REQUIREMENTS.md` stays within 260 lines and `docs/CORPUS.md` within 190, with no line wider than 120 columns. Every requirement can be tested by running the compiled binary. Leave out domain stories and Rust signatures. |
 | Vertical slices | A pull request delivers working commands with end-to-end tests against the compiled binary and focused unit tests. A library-only pull request is out of scope. |
-| Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the hand-written fixture in `tests/fixtures/dogfood/`, Keelume's own governance root, with `tests/test_dogfood.py`. Each TOML file there stays within 35 lines and no check list appears twice. The script checks both rules, runs `status` and `check` on a fresh checkout and pins the `policy_digest`, so every host must agree on it; a change to a fixture record updates that constant too. From Slice 2 on, one Linux job also runs it with `--run` in the repository itself: `check --run` runs Keelume's own tests through cargo-nextest and its architecture policy through CrateLens, every obligation passes on their outputs with no failed case, and the receipts credit a second `check`. Keelume shows nothing that a check prints, so when that run ends INCOMPLETE the script reruns a check with a finding only if it left no output file, then prints the end of its diagnostic output. This preserves the original JUnit report. |
+| Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the synthetic hand-written fixture in `tests/fixtures/dogfood/` with `tests/test_dogfood.py`. Each TOML file there stays within 35 lines and no check list appears twice. The script checks both rules, runs `status` and `check` on a fresh checkout and pins the `policy_digest`, so every host must agree on it; a change to a fixture record updates that constant too. From Slice 2 on, one Linux job also runs it with `--run` using a temporary external Git root. In the product checkout, `check --run` runs Keelume's own tests through cargo-nextest and its architecture policy through CrateLens, every obligation passes on their outputs with no failed case, and the receipts credit a second `check`. Keelume shows nothing that a check prints, so when that run ends INCOMPLETE the script reruns a check with a finding only if it left no output file, then prints the end of its diagnostic output. This preserves the original JUnit report. |
 | Heldout gate | From Slice 2 on, the same Linux job composes three pinned public projects (hexyl, markupsafe and go-humanize) into one checkout, runs their own test tools and CrateLens on them unmodified, and makes exactly the three `keelume check --evidence` calls of `docs/CORPUS.md` on the raw outputs, with `tests/heldout.py`. It records the upstream commits, the producer commands and versions and each output's SHA-256 before the first call. |
 | Owner review | One pull request per milestone. Report the production and test code line counts, file count, green four-host CI run and live command output, then wait for approval. |
 

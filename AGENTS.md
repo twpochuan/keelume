@@ -5,7 +5,9 @@ Keelume v2 is a small, single-binary Safe Rust gate for project commitments, cha
 ## How work is delivered
 
 - Use English for file names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Run `python3 tools/check-english.py` before pushing.
-- Develop through ordinary GitHub pull requests, automated CI and owner review. No other governance tool, private record store or earlier Keelume release takes part in developing this repository.
+- Use this checkout's Keelume and tracked `.keelume/` records by default. Follow [the handoff guide](CONTRIBUTING.md#using-keelume-on-this-repository). GitHub pull requests, native CI and owner review remain authoritative. Keep Keelume advisory and leave hooks and required checks alone.
+- Start with `status`. Reuse or update a PLAN and scoped WP for substantive work. Small edits need no new ceremony. Run `impact` for requirement changes and compare the exact PR base and head. Plain `check` can miss committed changes.
+- Preserve decisions, independent reviews, deferred issues and necessary closure evidence. Hand off the refs, results and remaining work in the PR. Note concrete mistakes caught, overhead and friction worth removing before the owner chooses Slice 4.
 - Deliver one pull request per milestone: Reset, then Slices 1 to 4. Each one ships working commands, tested end to end against the compiled binary. Never open a library-only pull request.
 - Stop after each pull request. Report the production and test code line counts, the production file count, the green four-host CI run and live command output, then wait for owner approval before starting the next milestone.
 - Keep `README.md` brief until the release stage. Never merge a release pull request, push a release tag or publish a release without explicit owner approval.
