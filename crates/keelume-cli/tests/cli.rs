@@ -67,6 +67,10 @@ fn help_lists_the_implemented_commands() {
     for command in ["init", "status", "check", "doctor"] {
         assert!(stdout.contains(&format!("\n  {command} ")), "{command}");
     }
+    // Only `check` takes `--run` and `--report-dir`.
+    for flag in [" [--run] ", " [--report-dir DIR]\n"] {
+        assert_eq!(stdout.matches(flag).count(), 1, "{flag}");
+    }
     let unshipped = [
         "impact", "diff", "decide", "review", "spike", "hotfix", "release", "hook",
     ];
@@ -115,7 +119,7 @@ fn doctor_fails_as_a_configuration_error_without_git() {
 
 #[test]
 fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
-    let invocations: [&[&str]; 30] = [
+    let invocations: [&[&str]; 46] = [
         &[],
         &["launch-canary"],
         &["doctor", "extra-canary"],
@@ -129,7 +133,12 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["init", "--in-repo", "--governance-dir", "/private/canary"],
         &["init", "--governance-dir"],
         &["check", "extra-canary"],
-        &["check", "--run"],
+        &["check", "--run", "--run"],
+        &["check", "--run=yes"],
+        &["check", "--report-dir"],
+        &["check", "--report-dir", ""],
+        &["check", "--report-dir", "-canary"],
+        &["check", "--report-dir", "a", "--report-dir", "b"],
         &["check", "--base"],
         &["check", "--base", "--allow-unconfigured"],
         &["check", "--base", ""],
@@ -139,6 +148,17 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "--as-of", "2027-02-30"],
         &["check", "--as-of=2027-01-15"],
         &["check", "--compact"],
+        &["check", "--evidence"],
+        &["check", "--evidence", "unit-canary"],
+        &["check", "--evidence", "=out/canary.xml"],
+        &["check", "--evidence", "unit="],
+        &["check", "--evidence", "-canary="],
+        &["check", "--evidence", "unit=x", "--evidence"],
+        &["check", "--base", "--evidence", "unit=x"],
+        &["check", "--format", "--evidence", "unit=x", "json"],
+        &["status", "--evidence", "unit=out/canary.xml"],
+        &["status", "--run"],
+        &["status", "--report-dir", "x"],
         &["status", "extra-canary"],
         &["status", "--compact", "--compact"],
         &["status", "--role", "canary"],
@@ -158,5 +178,9 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
 fn an_argument_that_is_not_unicode_is_a_configuration_error() {
     use std::os::unix::ffi::OsStrExt;
     let outcome = keelume(&[OsStr::from_bytes(b"\xff")], |_| {});
+    assert_eq!(outcome, (3, String::new(), INVALID_ARGUMENTS.to_owned()));
+    let evidence = ["check", "--evidence"].map(OsStr::new);
+    let path = OsStr::from_bytes(b"unit=out/\xff.xml");
+    let outcome = keelume(&[&evidence[..], &[path]].concat(), |_| {});
     assert_eq!(outcome, (3, String::new(), INVALID_ARGUMENTS.to_owned()));
 }

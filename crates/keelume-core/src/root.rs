@@ -1,6 +1,6 @@
 //! One side of a governance root, decoded by the caller, and the rules it must obey (STORE-01).
 
-use keelume_model::records::{Decision, Invariant, Project};
+use keelume_model::records::{Decision, Format, Invariant, Project, Receipt};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -16,6 +16,13 @@ pub struct Root {
     pub project: Entry<Project>,
     pub invariants: Vec<Entry<Invariant>>,
     pub decisions: Vec<Entry<Decision>>,
+    /// The receipts in `evidence/`, which no policy digest covers.
+    pub receipts: Vec<Entry<Receipt>>,
+    /// The digest of each `[checks.<name>]` table, by name, which a receipt binds (EVID-01).
+    pub check_digests: BTreeMap<String, String>,
+    /// The digest of each invariant without its `[[exceptions]]`, by ID, which a decision
+    /// binds (STORE-03).
+    pub bound_digests: BTreeMap<String, String>,
 }
 
 impl Root {
@@ -47,72 +54,81 @@ impl Root {
     /// returned as `<root-relative file>: <what is wrong>`.
     pub fn validate(&self, version: &str) -> Result<(), String> {
         let (path, project) = (&self.project.path, &self.project.record);
-        let mut names = vec![&project.id];
-        names.extend(project.checks.keys());
+        ensure(is_name(&project.id), path, NAME)?;
         for (tag, seats) in &project.review_seats {
-            names.push(tag);
-            names.extend(seats);
+            let valid = is_name(tag) && seats.iter().all(|seat| is_name(seat));
+            ensure(valid, path, NAME)?;
         }
-        ensure(names.iter().all(|n| is_name(n)), path, NAME)?;
         let seats = project.review_seats.get("default");
         let seated = seats.is_some_and(|seats| !seats.is_empty());
-        ensure(
-            seated,
-            path,
-            "the default review seats are missing or empty",
-        )?;
-        let commands = project
-            .checks
-            .values()
-            .all(|check| !check.command.is_empty());
-        ensure(commands, path, "a check has an empty command")?;
+        let missing = "the default review seats are missing or empty";
+        ensure(seated, path, missing)?;
+        for (name, check) in &project.checks {
+            ensure(is_name(name), path, NAME)?;
+            ensure(name != "receipt", path, "a check is named receipt")?;
+            let command = check.command.first().is_some_and(|p| !p.is_empty());
+            ensure(command, path, "a check has an empty command")?;
+            let within = check
+                .timeout_seconds
+                .is_none_or(|t| (1..=3600).contains(&t));
+            ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
+            let lens = check.format == Format::CratelensV2 && check.required_ids.is_some();
+            ensure(!lens, path, "a cratelens-v2 check has required_ids")?;
+        }
         let minimum = precedence(&project.min_keelume_version);
         ensure(minimum.is_some(), path, "min_keelume_version is not SemVer")?;
         let supported = minimum <= precedence(version);
         ensure(supported, path, "min_keelume_version is above this binary")?;
-        let mut timeouts = project.checks.values().filter_map(|c| c.timeout_seconds);
-        let within = timeouts.all(|t| (1..=3600).contains(&t));
-        ensure(within, path, "timeout_seconds is outside 1 to 3600")?;
         governance_paths(path, self.outputs())?;
-        let declared = |entry: &String| match entry.split_once(':') {
-            Some((check, case)) => !case.is_empty() && project.checks.contains_key(check),
-            None => project.checks.contains_key(entry),
-        };
         let mut ids = BTreeSet::from([project.id.as_str()]);
+        let mut register = |path: &str, id| {
+            ensure(is_name(id), path, NAME)?;
+            if !ids.insert(id) {
+                return Err(format!("{path}: the ID {id} is used twice"));
+            }
+            Ok(())
+        };
         // Each decision's id is judged against its path before an exception names it.
         for Entry { path, record, .. } in &self.decisions {
             let number = record.id.strip_prefix("DEC-").filter(|n| n.len() == 4);
-            let numbered = number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+            let numbered = number.is_some_and(digits);
             let named = numbered && stem(path) == Some(record.id.as_str());
             ensure(named, path, "the id does not match the file name")?;
             let dates = [&record.valid_from, &record.expires_on];
             let dated = dates.into_iter().flatten().all(|date| is_date(date));
             ensure(dated, path, DATE)?;
-            let id = &record.id;
-            ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
+            register(path, &record.id)?;
         }
         for Entry { path, record, .. } in &self.invariants {
             let named = stem(path) == Some(record.id.as_str()) && record.id.starts_with("INV-");
             ensure(named, path, "the id does not match the file name")?;
-            let mut record_ids = vec![&record.id];
-            record_ids.extend(record.exceptions.iter().map(|e| &e.id));
-            let surfaces = record.surface_checks.keys();
-            let mut names = surfaces.chain(record_ids.iter().copied());
-            ensure(names.all(|n| is_name(n)), path, NAME)?;
-            for id in record_ids {
-                ensure(ids.insert(id), path, &format!("the ID {id} is used twice"))?;
-            }
+            register(path, &record.id)?;
+            let mut surfaces = record.surface_checks.keys();
+            ensure(surfaces.all(|s| is_name(s)), path, NAME)?;
             let lists = record.surface_checks.values();
             let filled = lists.len() > 0 && lists.clone().all(|list| !list.is_empty());
             ensure(filled, path, "a surface or a check list is missing")?;
-            let declared = lists.flatten().all(&declared);
-            ensure(declared, path, "a check-list entry names no declared check")?;
+            for entry in lists.flatten() {
+                let (name, case) = entry.split_once(':').unzip();
+                let check = project.checks.get(name.unwrap_or(entry));
+                let unknown = "a check-list entry names no declared check";
+                ensure(check.is_some() && case != Some(""), path, unknown)?;
+                let lens = check.is_some_and(|c| c.format == Format::CratelensV2);
+                let what = "a check-list entry names a case of a cratelens-v2 check";
+                ensure(!lens || case.is_none(), path, what)?;
+            }
             for exception in &record.exceptions {
+                register(path, &exception.id)?;
                 let dated = is_date(&exception.valid_from) && is_date(&exception.expires_on);
                 ensure(dated, path, DATE)?;
                 let decided = self.decision(&exception.decision).is_some();
                 ensure(decided, path, "an exception names no decision")?;
             }
+        }
+        for Entry { path, record, .. } in &self.receipts {
+            let named = stem(path) == Some(record.id.as_str());
+            ensure(named, path, "the id does not match the file name")?;
+            register(path, &record.id)?;
         }
         Ok(())
     }
@@ -128,9 +144,10 @@ fn ensure(holds: bool, path: &str, what: &str) -> Result<(), String> {
     holds.then_some(()).ok_or_else(|| format!("{path}: {what}"))
 }
 
-/// The file name of a record path without `.toml`.
+/// The file name of a record path without its extension, `.toml` or `.json`.
 fn stem(path: &str) -> Option<&str> {
-    path.rsplit('/').next()?.strip_suffix(".toml")
+    let name = path.rsplit('/').next()?;
+    name.rsplit_once('.').map(|(stem, _)| stem)
 }
 
 fn is_name(name: &str) -> bool {
@@ -138,23 +155,30 @@ fn is_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.bytes().all(allowed)
 }
 
+/// A path as STORE-02 compares names: after NFC, with ASCII letters in lower case.
+pub fn folded(path: &str) -> String {
+    path.nfc().collect::<String>().to_ascii_lowercase()
+}
+
 /// Whether a forward-slash path has an empty, `.`, `..`, `.git` or `.keelume` component,
 /// compared ASCII case-insensitively after NFC (STORE-02).
 pub fn protected(path: &str) -> bool {
-    let path: String = path.nfc().collect();
     let names = ["", ".", "..", ".git", ".keelume"];
-    path.split('/')
-        .any(|part| names.iter().any(|name| part.eq_ignore_ascii_case(name)))
+    folded(path).split('/').any(|part| names.contains(&part))
 }
 
-/// Checks that the governance paths of the file at `path` are forward-slash, relative and
-/// free of protected components (STORE-02). A colon would name a drive on Windows.
+/// Whether a path is forward-slash, relative and free of protected components. A colon would
+/// name a drive on Windows.
+pub fn lexical(path: &str) -> bool {
+    !path.contains(['\\', ':']) && !protected(path)
+}
+
+/// Checks that the governance paths of the file at `path` obey the lexical rule (STORE-02).
 pub fn governance_paths<'a>(
     path: &str,
     mut paths: impl Iterator<Item = &'a String>,
 ) -> Result<(), String> {
-    let valid = paths.all(|p| !p.contains(['\\', ':']) && !protected(p));
-    ensure(valid, path, PATH)
+    ensure(paths.all(|p| lexical(p)), path, PATH)
 }
 
 /// A prerelease identifier. Numeric identifiers rank below alphanumeric ones.
@@ -231,98 +255,4 @@ pub fn civil_date(days: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{civil_date, is_date, is_name, precedence, protected};
-
-    #[test]
-    fn semver_precedence_follows_the_specification() {
-        let ordered = [
-            "1.0.0-alpha",
-            "1.0.0-alpha.1",
-            "1.0.0-alpha.beta",
-            "1.0.0-beta",
-            "1.0.0-beta.2",
-            "1.0.0-beta.11",
-            "1.0.0-rc.1",
-            "1.0.0",
-            "2.0.0-dev.0",
-            "2.0.0",
-            "2.1.0",
-            "10.0.0",
-        ];
-        for pair in ordered.windows(2) {
-            assert!(precedence(pair[0]) < precedence(pair[1]), "{pair:?}");
-        }
-        assert!(precedence("2.0.0-dev.0+build.07") == precedence("2.0.0-dev.0"));
-    }
-
-    #[test]
-    fn versions_that_are_not_semver_are_refused() {
-        for version in [
-            "", "1", "1.0", "1.0.0.0", "01.0.0", "1.0.0-", "1.0.0-01", "1.0.0+", "+1.0.0", "v1.0.0",
-        ] {
-            assert!(precedence(version).is_none(), "{version}");
-        }
-    }
-
-    #[test]
-    fn dates_must_exist_on_the_calendar() {
-        for date in ["2027-01-15", "2028-02-29", "2000-02-29", "2027-12-31"] {
-            assert!(is_date(date), "{date}");
-        }
-        for date in [
-            "2027-02-29",
-            "1900-02-29",
-            "2027-13-01",
-            "2027-00-10",
-            "2027-04-31",
-            "2027-1-15",
-            "+027-01-15",
-        ] {
-            assert!(!is_date(date), "{date}");
-        }
-    }
-
-    #[test]
-    fn civil_dates_count_from_the_unix_epoch() {
-        assert_eq!(civil_date(0), "1970-01-01");
-        assert_eq!(civil_date(11_016), "2000-02-29");
-        assert_eq!(civil_date(20_833), "2027-01-15");
-    }
-
-    #[test]
-    fn protected_components_match_after_nfc_in_any_ascii_case() {
-        for path in [
-            "src/.Keelume/x",
-            "src/.\u{212A}eelume/x",
-            ".git/config",
-            "out/.GIT/o.xml",
-            "../o.xml",
-            "a/./b",
-            "a//b",
-            "/a",
-            "a/",
-            "",
-        ] {
-            assert!(protected(path), "{path}");
-        }
-        for path in [
-            "src/a.rs",
-            "tmp",
-            ".keelumex/a",
-            "src/.gitignore",
-            "a.git/b",
-            ".keelume-local.toml",
-            "...",
-        ] {
-            assert!(!protected(path), "{path}");
-        }
-    }
-
-    #[test]
-    fn names_hold_one_to_sixty_four_safe_characters() {
-        assert!(is_name("INV-001") && is_name("a_b") && is_name(&"x".repeat(64)));
-        assert!(!is_name("") && !is_name("a.b") && !is_name("a/b") && !is_name(&"x".repeat(65)));
-    }
-}
+mod tests;

@@ -1,0 +1,5 @@
+# The cargo-nextest profile of the heldout `nextest` check: the default profile plus a JUnit
+# report at target/nextest/heldout/junit.xml. tests/heldout.py copies it beside the checkout and
+# the check passes it with --config-file, so hexyl's tree stays unmodified.
+[profile.heldout.junit]
+path = "junit.xml"

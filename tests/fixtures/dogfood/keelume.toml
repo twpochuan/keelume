@@ -1,5 +1,6 @@
 # The governance root of the Keelume repository itself. tests/test_dogfood.py copies it into
-# a fresh checkout as `.keelume/` and runs the compiled binary on it.
+# a fresh checkout as `.keelume/` and runs the compiled binary on it, and with `--run` into
+# this repository, where `check --run` runs both checks.
 schema_version = 1
 id = "keelume"
 min_keelume_version = "2.0.0-dev.0"

@@ -11,11 +11,3 @@ the network. The CLI gathers facts through its adapters and hands them over as p
 
 [surface_checks]
 crates = ["architecture"]
-
-[[exceptions]]
-id = "EXC-001"
-scope = "slice-1"
-decision = "DEC-0001"
-reason = "Keelume takes no check evidence before Slice 2; CI runs CrateLens directly until then."
-valid_from = "2026-12-11"
-expires_on = "2027-03-31"

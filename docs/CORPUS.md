@@ -6,8 +6,9 @@ output or written file may show. The fixture's Waived and Planned parts are opt-
 ## Fixture
 `demo` ignores `out/`; `B` holds `emit.py`, `src/a.rs` and `.keelume/`; `H`, checked out, edits `src/a.rs` on it.
 Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is `keelume check --base B --format json`.
-- `keelume.toml`: as `init` writes it, but `id = "demo"`, seat `authority = ["review", "security"]` and `[checks.unit]`
-  running `["python3", "emit.py"]`, `format = "junit"`, `output = "out/unit.xml"`.
+- `keelume.toml`: as `init` writes it, with `id = "demo"`, `min_keelume_version = "2.0.0-dev.0"` and the extra seat
+  `authority = ["review", "security"]`. `[checks.unit]` runs `["python3", "emit.py"]`, `format = "junit"`,
+  `output = "out/unit.xml"`.
 - `INV-001`: `active`, `revision = 1`, `api = ["unit:demo::ok"]`, `worker = ["unit:demo::deny"]`; Waived: `EXC-001`,
   scope `window`, 2027-01-02 to 2027-01-31, backed by the matching `exception` decision `DEC-0001`.
 - `out/pass.xml` passes JUnit cases `demo::ok`, `demo::deny`; `fail` and `skip` variants change `demo::ok`; `emit.py`
@@ -30,40 +31,71 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `expired`; `DEC-0001` with another `expires_on`, or withdrawn, -> 2 keeping `unauthorized_exception` (with `pass`,
   Slice 2 on: 1); no `DEC-0001` -> 3; a second backed, active `window` exception -> 2 `overlapping_exceptions`.
 - P06 (STORE-05, STORE-03, GEN-05) C: Waived; `H` raising INV-001 to `revision = 2` with a new `statement` and a live
-  `amend` `DEC-0002` of its revision and digest -> 0, both in `governance_changes`; CRLF, comments and key order change
-  no digest. N: `revision = 1`, amend matching -> 1 `revision_not_raised`.
+  `amend` `DEC-0002` plus a new matching waiver decision -> 0; CRLF, comments and key order change no digest.
+  N: `revision = 1`, matching decisions -> 1 `revision_not_raised`. Keeping the old waiver at revision 2 with `pass`
+  -> 1 `unauthorized_exception`. Changing only a check list also invalidates the old waiver's digest.
 - P07 (GEN-03, GEN-04) C: Waived, its root committed in another Git work tree at the canary path, named by flag or
   `KEELUME_DIR` -> 0, `external-governance-dir`. N: an invalid INV-001 there, or that root outside Git -> 3.
 - P08 (STORE-01, STORE-02) C: Waived with `.keelume-local.toml` `ignore = ["tmp"]` -> 0. N: `schema_version = 2`
   (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`, an empty
   `[surface_checks]`, `command = []`, `default = []`, `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or
   `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
-- P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its
-  six keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`,
-  `truncated = true`; no root -> 3. Slice 3 on: `DEC-0001` withdrawn gives `next = "decide"`; Planned with `EV-0001`
-  and `risk_tags = ["authority"]` gives `"review"`, without `EV-0001` `"check"`.
+- P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its six
+  keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`, `truncated = true`;
+  no root -> 3. Slice 3 on: `DEC-0001` withdrawn gives `next = "decide"`; Planned with P11's receipt and
+  `risk_tags = ["authority"]` gives `"review"`, without it `"check"`.
 - P10 (CHECK-01) C: Waived with `src/a.rs` edited unstaged -> 0, `tree_sha` not `H`'s, `.git/index` unchanged; untracked
   `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
-  unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3.
+  unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3; Slice 2 on, any host: a `.Keelume/` root -> 3.
 ## Slice 2
-- P11 (RUN-01, RUN-02) C: `check --run --report-dir out/r` -> 0, `emit.py` run once, writing `EV-0001.json` and
-  `out/r/keelume-report.json`, `.md`. N: `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping
-  `protected_path`, nothing run.
-- P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run`. N, each -> 2, no EV: `emit.py` sleeping 60 s (`timeout`, in
-  10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`), printing 5 MiB (`output_truncated`), leaving
-  a child on stdout (`unreaped`); `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
+- P11 (RUN-01, RUN-02, STORE-04) C: `check --run --report-dir out/r` -> 0, `emit.py` run once, writing one receipt named
+  per STORE-04, kept as it is by a rerun, and `out/r/keelume-report.json`, `.md`; Waived, nothing runs. N:
+  `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping `protected_path`, nothing run; `out` a link to `.git`
+  -> 3, nothing deleted; the root's lock held 15 s elsewhere -> 3 after 10 s, no receipt.
+- P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run` even with 5 MiB of logs alongside a valid file. N, each
+  -> 2, no EV: sleeping 60 s (`timeout`, in 10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`),
+  5 MiB of file or stdout evidence (`output_truncated`), leaving a child on stdout (`unreaped`), or
+  `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
 - P13 (EVID-01) C: with `pass` -> 0 citing `raw_sha256`, no path, `pass` twice counting once; P11's receipt read at
   `H2`, another commit of `H`'s tree -> 0 `reused`. N: `--evidence nope=out/pass.xml`, a missing file or
   `receipt=out/pass.xml` -> 3; that receipt alone but with another `check_digest` or `os` -> 2 `no_evidence`.
+  C: rename `unit` to `-unit`, then `--evidence -unit=out/pass.xml` -> 0.
 - P14 (EVID-02) C: with `pass` -> 0, `counts.passed = 2`. N: `fail` -> 1 `failed_case`, `worker` still PASS; `skip` -> 2
   `not_executed`; required `demo::gone` -> 2 `missing_required_id`; `demo::ok` twice -> 2 `ambiguous_locator`; a bare
   `unit` on no cases -> 2 `no_cases`; `pass` plus `fail` -> 2 `contradictory_evidence`.
+  Add the duplicate case input to that conflict -> 2 with both findings, the same two witnesses and overlap.
 - P15 (EVID-03) C: `go test -json -count=1` output passing `TestOk` in `ex/demo` for `go-test` check `go`, cited as
   `go:ex/demo::TestOk`, `go:TestOk`, plus `cratelens-v2` check `arch` cited bare with `gating = true`,
   `verdict = "PASS"` -> 0. N: `(cached)` or `gating = false` -> 2 `not_executed`; `"VIOLATION"` -> 1; `arch:x` -> 3.
-- P16 (GUARD-01) Waived with `pass` and an active INV-002 citing `unit:demo::ok`. C: P06's `H`, or deleting INV-002 with
-  a live `withdraw` -> 0. N: no or stale `amend` -> 1 `unauthorized_change`, as for INV-002 deleted unbacked or
-  `keelume.toml` edited without an `amend` of `demo`; editing `DEC-0001` -> 1 `decision_changed`.
+- P16 (GUARD-01, STORE-03) Waived with `pass` and an active INV-002 citing `unit:demo::ok`. C: P06's `H`, its amend's
+  digest taken without EXC-001, or deleting INV-002 with a live `withdraw` -> 0. N: no or stale `amend` -> 1
+  `unauthorized_change`, as for INV-002 deleted unbacked or `keelume.toml` edited without an `amend` of `demo`; editing
+  `DEC-0001` or a receipt committed at `B` -> 1 `decision_changed`, `evidence_changed`.
+- P11a (RUN-01, STORE-04) C: rerun on an ignored stale output -> 0. N: empty program, tracked, staged or unignored
+  existing output, local settings as output, a report in the root or a directory replacing either report file -> 3,
+  no command or data loss. A new output link to a passing file -> 2 `not_run`.
+  A concurrent second run in the same checkout -> 3; runs in separate checkouts sharing one root both persist.
+- P12a (RUN-02, CHECK-01) C: a clean submodule allows a receipt. N: edits or untracked files there -> 2
+  `dirty_submodule`, no receipt. Tracked local settings -> 3. A first check changing product or index visibility
+  -> 2 `tree_changed`, no later check runs even if it would restore the original tree.
+- P13a (RUN-03, EVID-01) C: same tree and check, run pass, fail, pass -> 0, 1, 0; plain check after each agrees,
+  two immutable receipts, two cases counted each time. N: rerun without `demo::deny` -> 2 `missing_required_id`
+  even with an explicit pass. Timeout then plain check -> 2, no old pass. Explicit failure plus pass -> 2 CONFLICT.
+- P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
+  N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
+- P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or
+  counts -> 3. Bad EV or positional check, exception or rebind -> 3, file and fault only, no run. C: inline tables work.
+- P11b (RUN-01, STORE-02) N: ignored output tracked under a case alias in HEAD, index or both -> 3, edits intact.
+  Include ASCII on all hosts and U+00C9 vs U+00E9 where equivalent, also after renaming the file on disk.
+  An existing link anywhere in the output path -> 3. A command linking its parent to old evidence -> 2, no EV.
+  Reports under `new/../.keelume/evidence` or in an unconfigured checkout's absent `.keelume` -> 3, nothing written.
+- P12b (RUN-02, RUN-03) N: timeout, rename checkout with Git directory, plain check -> 2. Failed command with explicit
+  pass -> 2, obligations incomplete. Rerun a failure after editing its EV to pass -> 1 `receipt_mismatch`, then plain
+  check -> 2. C: 40,000 short bare cases -> 0 again on reuse. EV over 4 MiB -> 0 `receipt_too_large`, then check -> 2.
+- P15b (EVID-03, STORE-01) C: ordinary Go log containing `(cached)` and complete uncached pass -> 0. N: stop after
+  test pass before the package ends -> 2. Receipt arrays replacing environment, counts or individual results -> 3.
+- P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
+  after reactivation at a later revision -> 1 `unauthorized_change`.
 ## Slice 3
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
@@ -82,9 +114,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   print `reviews/PLAN-001/review.toml` (`spec`) and `reviews/WP-001/review.toml` (`implementation`), -> 0; an empty `H`
   keeps them current. N: `--by alice` -> 1, nothing written; `risk_tags = ["authority"]` -> 2 `missing_seat`, `bob` also
   on `security` -> 1; a `fail` -> 1 `review_failed`; `H` editing `src/a.rs` unreviewed -> 2 `stale_review`.
-- P22 (REVIEW-03) Planned with `pass` and `EV-0001`. C: a `blocking` finding open at `B`, `resolved` at `H` with
-  `resolution_ref = "EV-0001"` -> 0. N: still open -> 1 `open_finding`; its review deleted -> 2 keeping `open_finding`;
-  `--finding` `resolved` without `resolution_ref` -> 3.
+- P22 (REVIEW-03) Planned with `pass` and P11's receipt. C: a `blocking` finding open at `B`, `resolved` at `H` with
+  that receipt's ID as `resolution_ref` -> 0. N: still open -> 1 `open_finding`; its review deleted -> 2 keeping
+  `open_finding`; `--finding` `resolved` without `resolution_ref` -> 3.
 - P23 (ISSUE-01) Planned with `pass`, `--wp WP-001`. C: `ISS-001` `deferred` with `reason` and `revisit_conditions`,
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.

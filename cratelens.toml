@@ -38,6 +38,12 @@ from = "keelume_cli::adapters::render::**"
 to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Render supplied data in memory. The composition root writes the output."
 
+[[rules.forbid]]
+id = "pure-evidence-readers"
+from = "keelume_cli::adapters::evidence::formats::**"
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
+reason = "Read cases from bytes the caller supplies. The CLI reads the files."
+
 [[rules.layers]]
 id = "crate-direction"
 scope = "crate"
@@ -69,8 +75,8 @@ reason = "Only the filesystem adapter may ask the host about a path."
 [[rules.gateway]]
 id = "process-commands"
 targets = ["std::process::Command::**"]
-only_from = ["keelume_cli::adapters::vcs::git", "cli", "corpus"]
-reason = "Only the Git adapter starts child processes. The end-to-end tests start the keelume binary."
+only_from = ["keelume_cli::adapters::vcs::git", "keelume_cli::adapters::exec::child", "cli", "corpus::**"]
+reason = "Only the Git adapter and the check runner start child processes. The end-to-end tests start the keelume binary."
 
 [[rules.unreferenced]]
 id = "cli-reachable-only"
@@ -96,7 +102,7 @@ severity = "error"
 [modules.keelume_model.allow_internal]
 "" = []
 "records" = []
-"report" = []
+"report" = ["records"]
 "tests" = [""]
 [modules.keelume_model.allow_external]
 "" = []
@@ -105,32 +111,36 @@ severity = "error"
 "tests" = []
 
 [modules.keelume_core.allow_internal]
-"" = ["ports"]
-"check" = ["root"]
-"check::tests" = ["check", "root"]
-"ports" = []
+"" = []
+"check" = ["evidence", "guard", "root"]
+"check::tests" = ["check", "guard", "root"]
+"evidence" = ["root"]
+"guard" = ["root"]
 "root" = []
 "root::tests" = ["root"]
-"tests" = [""]
 [modules.keelume_core.allow_external]
-"" = ["keelume_model"]
+"" = []
 "check" = ["keelume_model::records", "keelume_model::report"]
 "check::tests" = ["keelume_model::records", "keelume_model::report"]
-"ports" = []
+"evidence" = ["keelume_model::records", "keelume_model::report"]
+"guard" = ["keelume_model::records"]
 "root" = ["keelume_model::records", "unicode_normalization"]
 "root::tests" = []
-"tests" = ["keelume_model"]
 
 [modules.keelume_cli.allow_internal]
 "" = [
-    "adapters::render::report", "adapters::render::text", "adapters::store::decode",
-    "adapters::store::files", "adapters::vcs::git", "args",
+    "adapters::evidence::formats", "adapters::exec::child", "adapters::render::report",
+    "adapters::store::decode", "adapters::store::files",
+    "adapters::vcs::git", "args", "roots",
 ]
 "adapters" = []
+"adapters::evidence" = []
+"adapters::evidence::formats" = []
+"adapters::evidence::formats::tests" = ["adapters::evidence::formats"]
+"adapters::exec" = []
+"adapters::exec::child" = ["adapters::store::decode", "adapters::store::files"]
 "adapters::render" = []
 "adapters::render::report" = []
-"adapters::render::text" = []
-"adapters::render::text::tests" = ["adapters::render::text"]
 "adapters::store" = []
 "adapters::store::decode" = []
 "adapters::store::decode::tests" = ["adapters::store::decode"]
@@ -139,21 +149,31 @@ severity = "error"
 "adapters::vcs::git" = []
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
 "args" = []
+"roots" = ["adapters::store::files", "adapters::store::decode", "adapters::vcs::git", "args"]
 [modules.keelume_cli.allow_external]
-"" = ["keelume_core", "keelume_core::check", "keelume_core::root", "keelume_model::report"]
+"" = [
+    "keelume_core::check", "keelume_core::evidence", "keelume_core::root",
+    "keelume_model", "keelume_model::records", "keelume_model::report",
+]
 "adapters" = []
+"adapters::evidence" = []
+"adapters::evidence::formats" = ["keelume_model::records"]
+"adapters::evidence::formats::tests" = ["keelume_model::records"]
+"adapters::exec" = []
+"adapters::exec::child" = ["keelume_model::records"]
 "adapters::render" = []
 "adapters::render::report" = ["keelume_model::report"]
-"adapters::render::text" = ["keelume_model"]
-"adapters::render::text::tests" = ["keelume_model"]
 "adapters::store" = []
-"adapters::store::decode" = ["keelume_core::root", "keelume_model::records"]
+"adapters::store::decode" = [
+    "keelume_core::evidence", "keelume_core::root", "keelume_model::records",
+]
 "adapters::store::decode::tests" = []
-"adapters::store::files" = []
+"adapters::store::files" = ["keelume_core::root"]
 "adapters::vcs" = []
-"adapters::vcs::git" = ["keelume_core::ports"]
+"adapters::vcs::git" = []
 "adapters::vcs::git::tests" = []
 "args" = ["keelume_core::root"]
+"roots" = ["keelume_core::root"]
 
 # Cargo compiles the public binary as a distinct crate from the CLI library.
 [modules.keelume.allow_internal]

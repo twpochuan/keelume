@@ -1,12 +1,22 @@
-//! A governance root on disk: where it is, its records and `init`'s file, and the local file.
-//! This is the only module that asks the host about paths.
+//! A governance root on disk: where it is, its records, `init`'s file, its lock and receipts,
+//! the local file, the evidence inputs, the report files, and where governance paths lead
+//! through symbolic links. This is the only module that asks the host about paths.
 
 use super::decode::{self, LOCAL, MAX_BYTES, is_record};
+use keelume_core::root::{folded, lexical};
 use std::{
-    fs,
+    ffi::OsStr,
+    fs::{self, TryLockError},
     io::{self, ErrorKind, Read, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
+    process, thread,
+    time::{Duration, Instant},
 };
+
+const LINK: &str = "a governance path follows a symbolic link that does not resolve in the work \
+    tree outside .git and .keelume";
+
+const UNWRITABLE: &str = "the governance root cannot be written";
 
 /// The existing entry from which Git places a root: the root itself, or for `init`, which may
 /// create it, its nearest existing ancestor. `None` when there is none.
@@ -14,69 +24,149 @@ pub(crate) fn probe(root: &Path, init: bool) -> Option<PathBuf> {
     if !init {
         return root.is_dir().then(|| root.to_owned());
     }
-    nearest(root)
+    Some(resolved(root)?.0)
 }
 
-/// The nearest of `path` and its ancestors that exists, though it be a dangling link.
-fn nearest(path: &Path) -> Option<PathBuf> {
+/// `dir/name` when a listing of `dir` holds exactly `name`. A file system that ignores letter
+/// case would open `dir/NAME` under that name too, which Git and Linux never do.
+fn child(dir: &Path, name: &str) -> Option<PathBuf> {
+    let mut entries = fs::read_dir(dir).ok()?.flatten();
+    entries
+        .any(|entry| entry.file_name() == name)
+        .then(|| dir.join(name))
+}
+
+/// The in-repo root, `.keelume/` at the work tree top, under exactly that name (GEN-04).
+pub(crate) fn in_repo(top: &Path) -> Option<PathBuf> {
+    child(top, ".keelume").filter(|root| root.is_dir())
+}
+
+/// The nearest existing ancestor (possibly `path` itself) and the full path through it.
+/// Reject unresolved `..` so creating missing directories cannot change the destination.
+fn resolved(path: &Path) -> Option<(PathBuf, PathBuf)> {
     let path = std::path::absolute(path).ok()?;
-    let exists = |entry: &&Path| entry.symlink_metadata().is_ok();
-    path.ancestors().find(exists).map(Path::to_owned)
-}
-
-/// Whether `path` lies in the work tree at `top` once the nearest existing entry of `path`,
-/// itself included, is resolved through symbolic links; a dangling one leaves it (GEN-04,
-/// STORE-02).
-pub(crate) fn inside(path: &Path, top: &Path) -> bool {
-    let path = nearest(path).and_then(|path| path.canonicalize().ok());
-    match (path, top.canonicalize()) {
-        (Some(path), Ok(top)) => path.starts_with(top),
-        _ => false,
+    let existing = path.ancestors().find(|p| present(p))?;
+    let tail = path.strip_prefix(existing).ok()?;
+    if tail.components().any(|part| part == Component::ParentDir) {
+        return None;
     }
+    let parent = existing.canonicalize().ok()?;
+    let full = parent.join(tail);
+    Some((parent, full))
 }
 
-/// Checks that each governance path of `file` stays in the work tree at `top` (STORE-02).
-pub(crate) fn contained<'a>(
-    top: &Path,
-    file: &str,
-    mut paths: impl Iterator<Item = &'a String>,
-) -> Result<(), String> {
-    // The lexical rule has refused `..` and absolute paths already, so only a link leads out.
-    match paths.all(|path| inside(&top.join(path), top)) {
-        true => Ok(()),
-        false => Err(format!(
-            "{file}: a governance path follows a symbolic link that does not resolve inside the \
-             work tree"
-        )),
+pub(crate) fn within(path: &Path, top: &Path) -> Option<PathBuf> {
+    let top = top.canonicalize().ok()?;
+    let (_, full) = resolved(path)?;
+    full.strip_prefix(top).ok().map(Path::to_owned)
+}
+
+/// The forward-slash path from the top that a workspace-relative `path` leads to on disk
+/// (STORE-02).
+fn real(top: &Path, path: &str) -> Option<String> {
+    let real = within(&top.join(path), top)?;
+    let parts: Option<Vec<&str>> = real.iter().map(OsStr::to_str).collect();
+    parts.map(|parts| parts.join("/"))
+}
+
+pub(crate) const OUTPUT_LINK: &str = "keelume.toml: an output path contains a symbolic link";
+
+pub(crate) fn linked(top: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .take_while(|p| *p != top)
+        .any(Path::is_symlink)
+}
+
+/// Recheck the actual output before removal, even if a previous command changed its parents.
+pub(crate) fn existing_output(top: &Path, path: &str) -> Result<Option<String>, String> {
+    let file = top.join(path);
+    if linked(top, &file) {
+        return Err(OUTPUT_LINK.to_owned());
     }
+    let exists = present(&file);
+    if folded(path) == LOCAL || (exists && !file.is_file()) {
+        return Err("keelume.toml: invalid output file".to_owned());
+    }
+    exists
+        .then(|| real(top, path).ok_or_else(|| "cannot resolve an output".to_owned()))
+        .transpose()
 }
 
-/// The bytes of a file, but never more than one past the most a record may hold, so that the
-/// decoder refuses a larger file without it being read whole (STORE-01).
-fn read(path: &Path) -> io::Result<Vec<u8>> {
+/// Git's icase pathspec misses aliases on some volumes. Resolve both spellings because
+/// even the name on disk may differ from the one Git recorded.
+pub(crate) fn tracked_output(top: &Path, actual: &str, listing: &[u8]) -> bool {
+    // An unrelated ASCII directory rules out the whole subtree without a disk lookup.
+    let possible =
+        |(a, b): (&str, &str)| !a.is_ascii() || !b.is_ascii() || a.eq_ignore_ascii_case(b);
+    let names = String::from_utf8_lossy(listing);
+    names.split_terminator('\0').any(|name| {
+        let mut parts = name.split('/').zip(actual.split('/'));
+        name.eq_ignore_ascii_case(actual)
+            || (parts.all(possible) && real(top, name).as_deref() == Some(actual))
+    })
+}
+
+/// Read at most one byte beyond the record or evidence limit (STORE-01, RUN-02).
+pub(crate) fn bounded(source: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let limit = MAX_BYTES as u64 + 1;
-    fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    source.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
-/// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file.
-pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
-    let bytes = match read(&top.join(LOCAL)) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Err(format!("{LOCAL}: the file cannot be read")),
-    };
-    let paths = decode::ignore(&bytes)?;
-    contained(top, LOCAL, paths.iter())?;
-    Ok(paths)
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    bounded(fs::File::open(path)?)
 }
 
-/// The record files of a root on disk, sorted by root-relative path.
-pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut paths = vec!["keelume.toml".to_owned()];
-    for dir in ["invariants", "decisions"] {
-        for entry in fs::read_dir(root.join(dir)).into_iter().flatten().flatten() {
+/// The bytes that a run left at its `output` path, none unless a regular file is there: a pipe
+/// or a device would keep its reader waiting past every bound of a run (RUN-02).
+pub(crate) fn output(top: &Path, path: &Path) -> Vec<u8> {
+    if !linked(top, path) && path.is_file() {
+        read(path).unwrap_or_default()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The bytes of an evidence input, which may hold no more than a record (EVID-01).
+pub(crate) fn evidence(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = read(path).ok().filter(|bytes| bytes.len() <= MAX_BYTES);
+    bytes.ok_or_else(|| "an evidence input cannot be read".to_owned())
+}
+
+/// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file,
+/// as Git finds them: through the symbolic links of their directories on disk.
+pub(crate) fn ignore(top: &Path) -> Result<Vec<String>, String> {
+    let Some(path) = child(top, LOCAL) else {
+        return Ok(Vec::new());
+    };
+    let bytes = read(&path).map_err(|_| format!("{LOCAL}: the file cannot be read"))?;
+    let paths = decode::ignore(&bytes)?;
+    let entry = |path: String| {
+        real(top, &path).filter(|whole| lexical(whole))?;
+        // Give Git the real directory. A link in the final component keeps its own name.
+        if let Some((dir, name)) = path.rsplit_once('/')
+            && linked(top, &top.join(dir))
+        {
+            let entry = format!("{}/{name}", real(top, dir)?);
+            let entry = entry.trim_start_matches('/');
+            return lexical(entry).then(|| entry.to_owned());
+        }
+        Some(path)
+    };
+    paths
+        .into_iter()
+        .map(|path| entry(path).ok_or_else(|| format!("{LOCAL}: {LINK}")))
+        .collect()
+}
+
+/// The record files of a root on disk, sorted by root-relative path. Each name is matched
+/// exactly, as in a commit.
+pub(crate) fn records(root: &Path, receipts: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut paths = Vec::from_iter(child(root, "keelume.toml").map(|_| "keelume.toml".to_owned()));
+    let dirs = ["invariants", "decisions"];
+    for dir in dirs.into_iter().chain(receipts.then_some("evidence")) {
+        let entries = child(root, dir).and_then(|dir| fs::read_dir(dir).ok());
+        for entry in entries.into_iter().flatten().flatten() {
             if let Some(name) = entry.file_name().to_str() {
                 paths.push(format!("{dir}/{name}"));
             }
@@ -89,6 +179,82 @@ pub(crate) fn records(root: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         Err(_) => Err(format!("{path}: the file cannot be read")),
     };
     paths.into_iter().map(record).collect()
+}
+
+const WRITE_ERROR: &str = "a report file or a receipt cannot be written";
+
+/// Reject both report destinations before either is staged or a command starts.
+pub(crate) fn reports(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
+    let paths = ["keelume-report.json", "keelume-report.md"].map(|name| dir.join(name));
+    let (parent, target) = resolved(dir).ok_or(WRITE_ERROR)?;
+    let (_, root) = resolved(root).ok_or(WRITE_ERROR)?;
+    // An absent root can still be created under another spelling on a case-insensitive host.
+    let key = |p: PathBuf| PathBuf::from(folded(&p.to_string_lossy()));
+    let inside = key(target).starts_with(key(root));
+    if inside || !parent.is_dir() || paths.iter().any(|p| p.is_dir()) {
+        return Err(WRITE_ERROR.to_owned());
+    }
+    Ok(paths)
+}
+
+pub(crate) fn present(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// Resolve aliases and relative names before deriving an opaque local key.
+pub(crate) fn identity(root: &Path) -> String {
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    decode::sha256_hex(real.as_os_str().as_encoded_bytes())
+}
+
+/// The latest attempt in this work tree. An empty marker suppresses all automatic credit.
+pub(crate) fn selected(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(id) => Ok(Some(id.trim().to_owned())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("cannot read the last check attempt".to_owned()),
+    }
+}
+
+/// Wait up to ten seconds for a root writer. A competing work tree run fails immediately.
+/// The empty file stays in place. The lock lasts until the returned handle is dropped.
+pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".keelume.lock"))
+        .map_err(|_| UNWRITABLE.to_owned())?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if wait && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) if !wait => return Err("the work tree is locked".to_owned()),
+            Err(_) => return Err("the governance root is locked".to_owned()),
+        }
+    }
+}
+
+/// Writes each text and a final line break as its file, creating its directory when missing.
+/// Every one is first written whole beside its file, under a name of this process, and renamed
+/// once all are staged. Readers always see a whole file (STORE-04).
+pub(crate) fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
+    let temporary = |path: &Path| path.with_added_extension(format!("{}.tmp", process::id()));
+    let stage = |(path, text): &(PathBuf, String)| {
+        path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        fs::write(temporary(path), format!("{text}\n"))
+    };
+    let mut written = files.iter().try_for_each(stage);
+    for (path, _) in files {
+        written = written.and_then(|()| fs::rename(temporary(path), path));
+        if written.is_err() {
+            let _ = fs::remove_file(temporary(path));
+        }
+    }
+    written.map_err(|_| WRITE_ERROR.to_owned())
 }
 
 /// Creates the root and its `keelume.toml`, unless that file exists: then it keeps every byte

@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
   workflow_call:
     outputs:
@@ -14,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# A base recheck has caller-prefixed job names. It must not cancel the required code checks.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   english:
     name: English-only
@@ -23,29 +29,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: python tools/check-english.py
-      - run: python -B -m unittest discover -s tests -p test_english.py
-      # Branch protection requires this job by name, so it also hosts the budget guard.
-      - name: Check size budgets, dependencies, specification caps and core vocabulary
-        run: python tools/check-budgets.py
-      - run: python -B -m unittest discover -s tests -p test_budgets.py
-      - run: python -B -m unittest discover -s tests -p test_dogfood.py
-      - name: Check locked dependencies and product languages
-        shell: python
-        run: |
-          from pathlib import Path
-          import subprocess
-          import tomllib
-          packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
-          forbidden = {"libc", "libsqlite3-sys"}
-          if any(package["name"] in forbidden for package in packages):
-              raise SystemExit("The workspace contains a forbidden locked dependency")
-          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-          if any(Path(name).suffix.lower() in {".js", ".mjs", ".cjs", ".jsx"} for name in tracked):
-              raise SystemExit("JavaScript sources are outside the product stack")
+      - uses: ./.github/actions/policy
 
   native:
     name: Build and check / ${{ matrix.host }}
@@ -113,6 +97,71 @@ jobs:
           name: candidate-${{ matrix.host }}
           path: target/distribution/
           if-no-files-found: error
+          overwrite: true
+
+  heldout:
+    name: Heldout gate and dogfood run
+    needs: native
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.18'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.5'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-x86_64-unknown-linux-gnu
+          path: ${{ runner.temp }}/candidate
+      - name: Install the pinned producers and the candidate binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Downloads URL, checks its SHA-256, unpacks it into DIR and puts DIR on PATH.
+          fetch() {
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/download.tar.gz" "$1"
+            echo "$2  $RUNNER_TEMP/download.tar.gz" | sha256sum --check --strict
+            mkdir "$3"
+            tar -xzf "$RUNNER_TEMP/download.tar.gz" -C "$3"
+            echo "$3" >> "$GITHUB_PATH"
+          }
+          host=x86_64-unknown-linux-gnu
+          fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-$host.tar.gz" \
+            d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
+          fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.1/cratelens-v0.1.1-$host.tar.gz" \
+            f891eca3f1b11328236e7d72974b4e2f4c9870e93b22f0492204872d9c47ab32 "$RUNNER_TEMP/cratelens"
+          # CrateLens 0.1.1 loads its driver into exactly this compiler. The components that
+          # rust-toolchain.toml names come with it: rustup would else install them inside the
+          # first check that Keelume runs here, which failed in half of the runs.
+          rustup toolchain install 1.97.1 --profile minimal --no-self-update \
+            --component rustc-dev --component llvm-tools-preview \
+            --component clippy --component rustfmt
+          python -m pip install --no-deps --only-binary :all: --require-hashes \
+            -r tests/fixtures/heldout/requirements.txt
+          mkdir "$RUNNER_TEMP/keelume"
+          tar -xzf "$RUNNER_TEMP"/candidate/keelume-v*-$host.tar.gz -C "$RUNNER_TEMP/keelume"
+      - name: Compose the pinned projects and run their own tools
+        run: python -B tests/heldout.py produce "$RUNNER_TEMP/heldout"
+      - name: Judge the raw outputs with exactly three keelume calls
+        run: python -B tests/heldout.py judge "$RUNNER_TEMP/heldout" "$RUNNER_TEMP/keelume/keelume"
+      # The downloads above are outside the checkout, so it is clean and its runs leave receipts.
+      - name: Run Keelume's own tests and architecture policy through keelume check --run
+        run: python -B tests/test_dogfood.py "$RUNNER_TEMP/keelume/keelume" --run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heldout-outputs
+          path: |
+            ${{ runner.temp }}/heldout/work/target/heldout/
+            ${{ runner.temp }}/heldout/work/target/nextest/heldout/junit.xml
+            target/nextest/ci/junit.xml
+          if-no-files-found: ignore
           overwrite: true
 
   distribution:

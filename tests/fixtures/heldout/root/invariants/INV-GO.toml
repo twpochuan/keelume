@@ -1,0 +1,15 @@
+schema_version = 1
+id = "INV-GO"
+revision = 1
+title = "go-humanize writes ordinals, groups digits and joins English words"
+status = "active"
+authority = "Heldout gate maintainers"
+beneficiaries = ["Keelume maintainers"]
+statement = """
+go-humanize v1.0.1 writes ordinal suffixes, groups digits with commas and joins English word \
+series, each shown by named Go tests of its two packages."""
+
+[surface_checks]
+ordinals = ["gotest:github.com/dustin/go-humanize::TestOrdinals"]
+commas = ["gotest:TestCommas", "gotest:github.com/dustin/go-humanize::TestCommafWithDigits"]
+english = ["gotest:github.com/dustin/go-humanize/english::TestPluralWord", "gotest:TestOxfordWordSeries"]

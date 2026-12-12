@@ -1,9 +1,17 @@
-"""Run the compiled CLI on the hand-written dogfood root in a fresh Git checkout.
+"""Run the compiled CLI on the hand-written dogfood root.
+
+    python tests/test_dogfood.py KEELUME          # in a fresh Git checkout, on every host
+    python tests/test_dogfood.py KEELUME --run    # in this repository, with its own tools
 
 The fixture in tests/fixtures/dogfood/ is the Keelume repository's own governance root. This
 script checks its hand-writing rules, copies it as `.keelume/` into a new repository, commits it
 and runs `status`, `status --compact` and `check` at a pinned date. Every host must print the
 same `policy_digest`, since record digests ignore line endings, layout and comments.
+
+With `--run` it copies the root into this repository instead, where `check --run` runs Keelume's
+own tests and architecture policy and judges their outputs. That needs cargo-nextest and
+CrateLens on PATH, the pinned toolchain with every component that rust-toolchain.toml names, and
+a clean checkout, which it leaves as it found it.
 """
 
 import json
@@ -17,11 +25,13 @@ import unittest
 
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "dogfood"
+REPOSITORY = FIXTURE.parents[2]
 MAX_LINES = 35
 AS_OF = "2027-01-15"
-POLICY_DIGEST = "c54c48bc99c9f436ae79f69ee162dc34d806b61e0b2313c37928c80765738d87"
-# Slice 1 takes no evidence, so every surface but the waived INV-002/crates lacks it.
-PENDING = ["INV-001/diagnostics", "INV-001/reports", "INV-003/index", "INV-003/objects"]
+POLICY_DIGEST = "60a5750a8e5e7421d70cec750d630836cb305bd60e5a065db4c06df928a58d2b"
+# Without a run or a receipt, every surface lacks evidence.
+PENDING = ["INV-001/diagnostics", "INV-001/reports", "INV-002/crates", "INV-003/index",
+           "INV-003/objects"]
 COMPACT_KEYS = ["policy_digest", "pending_count", "blockers", "truncated", "next_permitted", "next"]
 
 
@@ -122,10 +132,9 @@ def verify(executable):
         report = json.loads(keelume(2, "check", "--format", "json"))
 
     records = [record["id"] for record in sections["records"]]
-    expect(records == ["DEC-0001", "INV-001", "INV-002", "INV-003", "keelume"],
+    expect(records == ["INV-001", "INV-002", "INV-003", "keelume"],
            f"status lists the records {records}")
-    active = [{"id": "EXC-001", "invariant": "INV-002", "state": "active"}]
-    expect(sections["exceptions"] == active, f"status lists {sections['exceptions']}")
+    expect(sections["exceptions"] == [], f"status lists {sections['exceptions']}")
     pending = [(item["id"], item["verdict"], item["code"]) for item in sections["pending"]]
     expect(pending == [(item, "INCOMPLETE", "no_evidence") for item in PENDING],
            f"status lists the pending items {pending}")
@@ -140,7 +149,6 @@ def verify(executable):
                                 [gap["code"] for gap in item["missing"]])
                    for item in report["obligations"]}
     expected = {item: ("INCOMPLETE", "none", ["no_evidence"]) for item in PENDING}
-    expected["INV-002/crates"] = ("PASS", "none", [])
     expect(obligations == expected, f"check judges {obligations}")
     for key in ["governance_changes", "findings", "notices"]:
         expect(report[key] == [], f"check reports {key} {report[key]}")
@@ -148,6 +156,73 @@ def verify(executable):
     digests = {fields["policy_digest"], compact["policy_digest"], report["policy_digest"]}
     expect(digests == {POLICY_DIGEST}, f"the policy digests {sorted(digests)} are not pinned")
     print("Dogfood checks passed.")
+
+
+def show_runs(report, environment):
+    """Rerun checks for diagnostics (RUN-02) without replacing their original output files."""
+    import tomllib  # In Python from 3.11 on, which only this failure path needs.
+    checks = tomllib.loads((FIXTURE / "keelume.toml").read_text(encoding="utf-8"))["checks"]
+    for name in sorted({finding["subject"] for finding in report["findings"]} & set(checks)):
+        output = checks[name].get("output")
+        if output and (REPOSITORY / output).exists():
+            print(f"Skipping diagnostic rerun of {name} to preserve {output}.")
+            continue
+        command = checks[name]["command"]
+        try:
+            result = subprocess.run(command, cwd=REPOSITORY, env=environment,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT,
+                                    timeout=checks[name].get("timeout_seconds", 300))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"$ {' '.join(command)}\n{error}\n")
+            continue
+        end = result.stdout.decode("utf-8", "replace")[-4000:]
+        print(f"$ {' '.join(command)}\n{end}\nexit {result.returncode}\n")
+
+
+def run_checks(executable):
+    """`check --run` in this repository with the dogfood root as its `.keelume/`: both checks
+    run, every obligation passes on their outputs, and the receipts they leave credit a second
+    `check` and `status` without a run."""
+    check_fixture()
+    root = REPOSITORY / ".keelume"
+    expect(not root.exists(), "this checkout already has a .keelume")
+    environment = {key: value for key, value in os.environ.items()
+                   if key.upper() != "KEELUME_DIR"}
+
+    def keelume(*args):
+        args = [*args, "--as-of", AS_OF]
+        result = subprocess.run([str(executable), *args], cwd=REPOSITORY, env=environment,
+                                capture_output=True, timeout=3600)
+        stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
+        print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
+        if result.returncode == 2 and "--run" in args:
+            show_runs(json.loads(stdout), environment)
+        expect(result.returncode == 0 and not stderr,
+               f"keelume {args[0]} exited {result.returncode}")
+        return json.loads(stdout)
+
+    shutil.copytree(FIXTURE, root)
+    try:
+        reports = [keelume("check", "--run", "--format", "json"),
+                   keelume("check", "--format", "json")]
+        compact = keelume("status", "--compact", "--format", "json")
+        receipts = sorted(path.name for path in (root / "evidence").iterdir())
+    finally:
+        shutil.rmtree(root)
+    for report in reports:
+        obligations = {item["id"]: (item["verdict"], item["evidence_method"], item["missing"])
+                       for item in report["obligations"]}
+        # No case of either check may fail, named by an invariant or not.
+        expect(report["verdict"] == "PASS" and report["findings"] == []
+               and report["counts"]["failed"] == 0
+               and obligations == {item: ("PASS", "direct", []) for item in PENDING},
+               f"check judges {report['verdict']}, {report['findings']}, {report['counts']} "
+               f"and {obligations}")
+    expect(len(receipts) == 2 and all(name.startswith("EV-") and name.endswith(".json")
+                                      for name in receipts), f"the runs left {receipts}")
+    expect(compact["pending_count"] == 0, f"status --compact prints {compact}")
+    print("Dogfood run passed.")
 
 
 class FixtureRules(unittest.TestCase):
@@ -167,4 +242,6 @@ class FixtureRules(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve(strict=True))
+    if sys.argv[2:] not in ([], ["--run"]):
+        raise SystemExit(__doc__)
+    (run_checks if sys.argv[2:] else verify)(Path(sys.argv[1]).resolve(strict=True))
