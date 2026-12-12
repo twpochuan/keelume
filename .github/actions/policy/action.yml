@@ -1,0 +1,33 @@
+name: Check repository policy
+description: Run the same required policy checks for code changes and pull request edits.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - shell: bash
+      run: python tools/check-english.py
+    - shell: bash
+      run: python -B -m unittest discover -s tests -p test_english.py
+    # Branch protection requires this job by name, so it also hosts the budget guard.
+    - name: Check size budgets, dependencies, specification caps and core vocabulary
+      shell: bash
+      run: python tools/check-budgets.py
+    - shell: bash
+      run: python -B -m unittest discover -s tests -p test_budgets.py
+    - shell: bash
+      run: python -B -m unittest discover -s tests -p test_dogfood.py
+    - name: Check locked dependencies and product languages
+      shell: python
+      run: |
+        from pathlib import Path
+        import subprocess
+        import tomllib
+        packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
+        forbidden = {"libc", "libsqlite3-sys"}
+        if any(package["name"] in forbidden for package in packages):
+            raise SystemExit("The workspace contains a forbidden locked dependency")
+        tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+        if any(Path(name).suffix.lower() in {".js", ".mjs", ".cjs", ".jsx"} for name in tracked):
+            raise SystemExit("JavaScript sources are outside the product stack")

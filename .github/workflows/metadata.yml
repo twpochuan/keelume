@@ -1,0 +1,32 @@
+name: Pull request metadata
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions:
+  contents: read
+
+jobs:
+  retest:
+    name: Recheck base
+    if: github.event.changes.base != null
+    uses: ./.github/workflows/ci.yml
+
+  english:
+    name: English-only
+    needs: retest
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    steps:
+      # A base recheck already includes the policy. Propagate its result under the required name.
+      - name: Require the new merge candidate to pass CI
+        if: github.event.changes.base != null
+        run: test "${{ needs.retest.result }}" = success
+      - uses: actions/checkout@v6
+        if: github.event.changes.base == null
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/policy
+        if: github.event.changes.base == null
