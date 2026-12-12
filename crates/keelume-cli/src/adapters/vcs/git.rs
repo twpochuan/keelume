@@ -17,8 +17,8 @@ pub(crate) type Files = Vec<(String, Vec<u8>)>;
 /// The setting under which `git add` takes every file of a sparse checkout's work tree.
 const UNSPARSE: &str = "core.sparseCheckout=false";
 
-/// The pathspecs under which `git add` takes the head's files: all but (`:!`) the in-repo
-/// root's, which may be locked, renamed or unreadable while Git walks the work tree.
+/// The pathspecs under which `git add -u` takes the head's tracked files: all but (`:!`) the
+/// in-repo root's, which may be locked, renamed or unreadable while Git walks the work tree.
 const PRODUCT: [&str; 3] = ["--", ".", ":!.keelume"];
 
 /// Environment variables for a Git command, by name.
@@ -158,12 +158,16 @@ fn write_tree(
             // the head holds; skip-worktree entries stay as they are either way.
             let update = [&["-c", UNSPARSE, "add", "-u"][..], &PRODUCT].concat();
             git(top, &update, env)?;
-            let excluded = ignore
-                .iter()
-                .map(|path| format!(":(exclude,literal){path}"));
-            let mut add: Vec<String> = ["-c", UNSPARSE, "add", "--all"].map(String::from).into();
-            add.extend(PRODUCT.map(String::from).into_iter().chain(excluded));
-            git(top, &add, env)?
+            // `git add` fails when told to leave out an untracked path that Git ignores, which
+            // it leaves out by itself, so only the other paths are named.
+            let mut excluded = Vec::new();
+            for path in ignore.iter().map(String::as_str).chain([".keelume"]) {
+                if git(top, &["check-ignore", "-q", "--", path], env).is_err() {
+                    excluded.push(format!(":(exclude,literal){path}"));
+                }
+            }
+            let add = ["-c", UNSPARSE, "add", "--all", "--", "."].map(String::from);
+            git(top, &[&add[..], &excluded].concat(), env)?
         }
     };
     // `git rm --cached` keeps skip-worktree entries and those outside a sparse checkout, so

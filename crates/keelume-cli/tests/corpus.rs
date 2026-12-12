@@ -1310,6 +1310,45 @@ const P09_COMPACT: &str = r#"{
 }
 "#;
 
+/// Git fails when told to leave out an untracked path that it ignores itself, so the in-repo
+/// root and an `ignore` path are judged alike whether or not a `.gitignore` hides them too
+/// (CHECK-01).
+#[test]
+fn a_root_and_an_ignore_path_that_git_ignores_too_are_judged_as_any_other() {
+    // `out/` is ignored and on disk with `out/pass.xml`; `tmp` is not ignored.
+    let demo = Demo::new("ignored-twice", false, |_| {});
+    let plain = demo.check(&AS_OF).report(2);
+    let local = "ignore = [\"out/pass.xml\", \"out\", \"tmp\"]\n";
+    write(&demo.dir.join(".keelume-local.toml"), local);
+    write(&demo.dir.join("tmp/x"), "scratch\n");
+    assert_eq!(demo.check(&AS_OF).report(2), plain);
+
+    // A root on disk that no commit holds, since `.gitignore` hides it: every record is new,
+    // the tree is the commit's, and a run leaves its receipt in that root.
+    let hidden = Demo::new("ignored-root", false, |files| {
+        files.insert(".gitignore", "out/\n.keelume/\n".to_owned());
+    });
+    let committed = hidden
+        .scratch
+        .git(&hidden.dir, &["rev-parse", "HEAD^{tree}"]);
+    let report = with_run(&hidden, &[]).report(0);
+    assert_eq!(taken(&hidden), "emit.py\n");
+    assert_eq!(report["tree_sha"], committed.trim_end());
+    let added = |id: &str| json!({"id": id, "change": "added"});
+    assert_eq!(
+        report["governance_changes"],
+        json!([added("INV-001"), added("demo")])
+    );
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+    }
+    let stored = receipts(&hidden.dir.join(".keelume"));
+    assert_eq!(stored.len(), 1);
+    let credited = hidden.check(&AS_OF).report(0);
+    assert_eq!(credited["obligations"], report["obligations"]);
+    assert_eq!(taken(&hidden), "");
+}
+
 #[test]
 fn p10_a_work_tree_head_holds_the_index_edits_and_unignored_files() {
     let demo = Demo::new("p10", true, |_| {});
