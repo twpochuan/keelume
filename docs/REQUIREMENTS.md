@@ -107,8 +107,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `unreaped` (pipes open 5 s past exit), `command_failed` (nonzero exit, no failure), `tree_changed` (unignored `output`
   too), or `policy_changed`. Others on a clean `HEAD` (its tree, no entry hidden) write a `keelume-receipt` v1 (none
   over 4 MiB) with the host's `execution_env`. `--report-dir DIR` also writes `DIR/keelume-report.json` and `.md`.
-- EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side ones count too. Exit
-  3: an undeclared check or one named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
+- EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side receipts count too.
+  Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
 - EVID-02 (Slice 2) Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;

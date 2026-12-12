@@ -1736,6 +1736,30 @@ fn a_git_command_that_fails_leaves_no_git_object() {
     assert_eq!(files_under(&git_dir), before);
 }
 
+#[test]
+fn a_path_that_git_cannot_add_fails_under_any_setting_unless_the_root_holds_it() {
+    let demo = Demo::new("unaddable", true, |_| {});
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let before = demo.check(&AS_OF).report(0);
+    // `git add` cannot take a repository without a commit, on any host. Git is never asked
+    // to add one that the root holds.
+    git(&["init", "-q", ".keelume/vendor"]);
+    write(&demo.dir.join(".keelume/vendor/tool.py"), "x = 1\n");
+    assert_eq!(demo.check(&AS_OF).report(0), before);
+    git(&["init", "-q", "vendor"]);
+    write(&demo.dir.join("vendor/tool.py"), "x = 1\n");
+    for skip in ["false", "true"] {
+        // Under `add.ignoreErrors` Git would skip the path and exit 1, as it does for an
+        // exclusion that it ignores itself.
+        git(&["config", "add.ignoreErrors", skip]);
+        let git_dir = demo.dir.join(".git");
+        let files = files_under(&git_dir);
+        let reason = demo.check(&AS_OF).config_error();
+        assert_eq!(reason, "a Git command failed", "{skip}");
+        assert_eq!(files_under(&git_dir), files, "{skip}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_checkout_path_with_a_colon_a_space_and_a_quote_works() {

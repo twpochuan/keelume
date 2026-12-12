@@ -164,11 +164,17 @@ def show_runs(report, environment):
     import tomllib  # In Python from 3.11 on, which only this failure path needs.
     checks = tomllib.loads((FIXTURE / "keelume.toml").read_text(encoding="utf-8"))["checks"]
     for name in sorted({finding["subject"] for finding in report["findings"]} & set(checks)):
-        result = subprocess.run(checks[name]["command"], cwd=REPOSITORY, env=environment,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT)
+        command = checks[name]["command"]
+        try:
+            result = subprocess.run(command, cwd=REPOSITORY, env=environment,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT,
+                                    timeout=checks[name].get("timeout_seconds", 300))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"$ {' '.join(command)}\n{error}\n")
+            continue
         end = result.stdout.decode("utf-8", "replace")[-4000:]
-        print(f"$ {' '.join(checks[name]['command'])}\n{end}\nexit {result.returncode}\n")
+        print(f"$ {' '.join(command)}\n{end}\nexit {result.returncode}\n")
 
 
 def run_checks(executable):

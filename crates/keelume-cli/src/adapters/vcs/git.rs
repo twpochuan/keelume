@@ -160,12 +160,14 @@ fn write_tree(
             git(top, &update, env)?;
             // Told to leave out a path that Git ignores itself, `git add` exits 1 once it has
             // added every other file, as it does with 0. It adds no untracked file there
-            // either way.
-            let fixed = ["-c", UNSPARSE, "add", "--all"].into_iter().chain(PRODUCT);
+            // either way. A file that it cannot add ends it whatever `add.ignoreErrors` says,
+            // which would else skip that file and exit 1 too.
+            let fixed = ["-c", UNSPARSE, "add", "--all", "--no-ignore-errors"];
             let excluded = ignore
                 .iter()
                 .map(|path| format!(":(exclude,literal){path}"));
-            let add: Vec<String> = fixed.map(String::from).chain(excluded).collect();
+            let add = fixed.into_iter().chain(PRODUCT).map(String::from);
+            let add: Vec<String> = add.chain(excluded).collect();
             let added = command(top, &add, env).stdout(Stdio::null()).status();
             if !added.is_ok_and(|status| matches!(status.code(), Some(0 | 1))) {
                 return Err("a Git command failed".to_owned());
