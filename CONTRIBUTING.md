@@ -22,7 +22,7 @@ python3 tests/test_dogfood.py target/release/keelume
 
 On Windows, run the Python commands with `python` instead of `python3`, and give the privacy and dogfood scripts `target/release/keelume.exe`.
 
-CI runs on pull request code changes and pushes to `main`. Editing a pull request reruns only the English job, including its budget and dependency checks. The English job runs the English and budget checks and the Python unit tests once on Linux, and each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.1 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
+Full CI runs on pull request code or base branch changes and pushes to `main`. Editing only a pull request title or description runs the English job without interrupting any build. The English job runs the English and budget checks and the Python unit tests once on Linux, and each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.1 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
 
 ```sh
 cratelens check --strict-waivers --scenario dev --scenario release

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
   workflow_call:
     outputs:
@@ -15,9 +15,9 @@ on:
 permissions:
   contents: read
 
-# Supersede only PR code runs. Dispatches, default-branch builds and release calls are independent.
+# Title and body edits must never cancel a build. Changing the base changes the merge candidate.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'full' }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -29,10 +29,34 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/policy
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python tools/check-english.py
+      - run: python -B -m unittest discover -s tests -p test_english.py
+      # Branch protection requires this job by name, so it also hosts the budget guard.
+      - name: Check size budgets, dependencies, specification caps and core vocabulary
+        run: python tools/check-budgets.py
+      - run: python -B -m unittest discover -s tests -p test_budgets.py
+      - run: python -B -m unittest discover -s tests -p test_dogfood.py
+      - name: Check locked dependencies and product languages
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess
+          import tomllib
+          packages = tomllib.loads(Path("Cargo.lock").read_text(encoding="utf-8"))["package"]
+          forbidden = {"libc", "libsqlite3-sys"}
+          if any(package["name"] in forbidden for package in packages):
+              raise SystemExit("The workspace contains a forbidden locked dependency")
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          if any(Path(name).suffix.lower() in {".js", ".mjs", ".cjs", ".jsx"} for name in tracked):
+              raise SystemExit("JavaScript sources are outside the product stack")
 
+  # Skipped jobs must not report success under the names required by branch protection.
   native:
-    name: Build and check / ${{ matrix.host }}
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped / ' || '' }}Build and check / ${{ matrix.host }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -100,7 +124,7 @@ jobs:
           overwrite: true
 
   heldout:
-    name: Heldout gate and dogfood run
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped / ' || '' }}Heldout gate and dogfood run
     needs: native
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -165,7 +189,7 @@ jobs:
           overwrite: true
 
   distribution:
-    name: Assemble SHA256SUMS
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped / ' || '' }}Assemble SHA256SUMS
     needs: native
     runs-on: ubuntu-22.04
     outputs:
@@ -197,7 +221,7 @@ jobs:
           overwrite: true
 
   smoke:
-    name: Archive smoke / ${{ matrix.host }}
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Skipped / ' || '' }}Archive smoke / ${{ matrix.host }}
     needs: distribution
     runs-on: ${{ matrix.runner }}
     strategy:
