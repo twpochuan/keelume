@@ -189,11 +189,7 @@ pub fn runs<'a>(head: &'a Root, as_of: &str, outcomes: &Outcomes, run: bool) -> 
     active(head)
         .filter(|inv| waivers(head, inv, as_of).is_empty())
         .flat_map(|inv| inv.surface_checks.values().flatten())
-        .map(|entry| {
-            entry
-                .split_once(':')
-                .map_or(entry.as_str(), |(name, _)| name)
-        })
+        .filter_map(|entry| entry.split(':').next())
         .collect()
 }
 

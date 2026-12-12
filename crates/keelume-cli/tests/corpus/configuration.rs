@@ -9,6 +9,65 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs};
 
 #[test]
+fn records_need_named_fields_even_inside_tables_or_arrays() {
+    let check =
+        r#"{ command = ["python3", "emit.py"], format = "junit", output = "out/unit.xml" }"#;
+    let exception = concat!(
+        r#"{ id = "EXC-001", scope = "window", decision = "DEC-0001", "#,
+        r#"reason = "Planned maintenance", valid_from = "2027-01-02", expires_on = "2027-01-31" }"#
+    );
+    let rebind = r#"{ from = "old", to = "new" }"#;
+    let demo = Demo::new("tables", true, |files| {
+        let project = files.get_mut(PROJECT).unwrap();
+        project.truncate(project.find("[checks.unit]").unwrap());
+        project.push_str(&format!("[checks]\nunit = {check}\n"));
+        let inv = files.get_mut(INV).unwrap();
+        inv.truncate(inv.find("[[exceptions]]").unwrap());
+        let at = inv.find("[surface_checks]").unwrap();
+        inv.insert_str(at, &format!("exceptions = [{exception}]\n"));
+        files
+            .get_mut(DEC)
+            .unwrap()
+            .push_str(&format!("rebinds = [{rebind}]\n"));
+    });
+    assert_eq!(super::with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    for (path, field, malformed) in [
+        (
+            PROJECT,
+            check,
+            r#"[["python3","emit.py"],"junit","out/unit.xml",["ok"],10]"#,
+        ),
+        (
+            INV,
+            exception,
+            r#"["EXC-001","window","DEC-0001","Planned maintenance","2027-01-02","2027-01-31"]"#,
+        ),
+        (DEC, rebind, r#"["old","new"]"#),
+        (PROJECT, r#""junit""#, "{ junit = [] }"),
+        (INV, r#""active""#, "{ active = {} }"),
+        (DEC, r#""exception""#, "{ exception = {} }"),
+    ] {
+        let file = demo.dir.join(path);
+        let original = fs::read_to_string(&file).unwrap();
+        assert!(original.contains(field));
+        write(&file, &original.replace(field, malformed));
+        let reason = demo
+            .check(&["--run", "--as-of", "2027-02-01"])
+            .config_error();
+        assert_eq!(
+            reason,
+            format!(
+                "{}: invalid TOML record",
+                path.trim_start_matches(".keelume/")
+            )
+        );
+        assert_eq!(super::taken(&demo), "");
+        assert!(super::receipts(&demo.dir.join(".keelume")).is_empty());
+        write(&file, &original);
+    }
+}
+
+#[test]
 fn p03_init_writes_only_keelume_toml_and_an_unconfigured_check_needs_a_flag() {
     let demo = Demo::new("p03", false, |files| {
         files.retain(|path, _| !path.starts_with(".keelume/"));

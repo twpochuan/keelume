@@ -1,4 +1,4 @@
-//! P13: reading, validating and reusing supplied evidence and stored receipts.
+//! P13: reading, validating and comparing supplied evidence and stored receipts.
 
 use super::fixture::{Demo, INV, PROJECT, edit, junit, status, write};
 use super::{PASS_SHA256, STORED, WITH_PASS, gaps, head, owed, receipt};
@@ -203,6 +203,7 @@ fn p13_an_undeclared_unreadable_or_malformed_input_is_a_configuration_error() {
         |r| r["schema_version"] = json!(2),
         |r| r["extra"] = json!(1),
         |r| r["results"][0]["outcome"] = json!("passed"),
+        |r| r["results"][0]["outcome"] = json!({"pass": null}),
         |r| r["execution_env"]["host"] = json!("x"),
         |r| r["id"] = json!("EV-bad"),
         |r| r["check_digest"] = json!("0".repeat(63)),

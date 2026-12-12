@@ -73,6 +73,17 @@ pub(super) fn emit(body: &str) -> String {
 pub(super) const COPY: &str = "variant = sys.argv[1] if len(sys.argv) > 1 else \"pass\"\n\
     shutil.copy(f\"out/{variant}.xml\", \"out/unit.xml\")\n";
 
+/// `go test -json -count=1` output of the package `ex/demo` passing `TestOk`.
+pub(super) const GO_PASS: &str = r#"{"Action":"start","Package":"ex/demo"}
+{"Action":"run","Package":"ex/demo","Test":"TestOk"}
+{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"=== RUN   TestOk\n"}
+{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"--- PASS: TestOk (0.00s)\n"}
+{"Action":"pass","Package":"ex/demo","Test":"TestOk","Elapsed":0}
+{"Action":"output","Package":"ex/demo","Output":"PASS\n"}
+{"Action":"output","Package":"ex/demo","Output":"ok  \tex/demo\t0.002s\n"}
+{"Action":"pass","Package":"ex/demo","Elapsed":0.002}
+"#;
+
 /// A cargo-nextest JUnit report of the cases `demo::ok`, holding `ok`, and `demo::deny`.
 pub(super) fn junit(ok: &str) -> String {
     format!(

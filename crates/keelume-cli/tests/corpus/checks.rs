@@ -1,17 +1,113 @@
 //! Ordering checks, combining inputs and detecting changes during a run.
 
 use super::fixture::{
-    AS_OF, CHECK, COPY, Demo, INV, INV2, PROJECT, demo_files, edit, emit, junit, lens, second,
-    write,
+    AS_OF, CHECK, COPY, Demo, GO_PASS, INV, INV2, PROJECT, demo_files, edit, emit, junit, lens,
+    second, write,
 };
-use super::{codes, gaps, owed, receipts, reemit, taken, with_run};
-use serde_json::Value;
+use super::{
+    FAIL_SHA256, PASS_SHA256, WITH_PASS, codes, gaps, owed, receipts, reemit, taken, with_run,
+};
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, path::PathBuf, process::Stdio};
 
 /// The `emit.py` body of the run order fixture: each check, named by the last argument, copies
 /// an output of its format to `out/<name>.out`.
 const NAMED: &str = "name = sys.argv[-1]\n\
     shutil.copy(\"out/lens.json\" if name == \"lens\" else \"out/pass.xml\", f\"out/{name}.out\")\n";
+
+#[test]
+fn p13_a_check_name_starting_with_a_dash_accepts_explicit_evidence() {
+    let demo = Demo::new("p13-dash", false, |files| {
+        edit(PROJECT, "[checks.unit]", "[checks.-unit]")(files);
+        files.insert(INV, files[INV].replace("unit:", "-unit:"));
+    });
+    let explicit = demo.check(&["--evidence", "-unit=out/pass.xml"]).report(0);
+    assert_eq!(explicit["verdict"], "PASS");
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    let unknown = demo.check(&["--evidence", "-canary=x"]).config_error();
+    assert_eq!(unknown, "an evidence input names an undeclared check");
+}
+
+#[test]
+fn p14_ambiguous_inputs_neither_create_nor_erase_conflicts() {
+    let demo = Demo::new("p14-conflict", false, |files| {
+        files
+            .get_mut(PROJECT)
+            .unwrap()
+            .push_str("required_ids = [\"ok\"]\n");
+        files.get_mut(INV).unwrap().push_str("bare = [\"unit\"]\n");
+        let repeated = junit("<failure/>").replace(
+            "</testsuite>",
+            "<testcase name=\"ok\" classname=\"demo\"/></testsuite>",
+        );
+        files.insert("out/twice.xml", repeated);
+    });
+    let pass = WITH_PASS;
+    let fail = ["--evidence", "unit=out/fail.xml"];
+    let twice = ["--evidence", "unit=out/twice.xml"];
+    let report = demo.check(&[pass, twice].concat()).report(2);
+    for obligation in report["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["verdict"], "INCOMPLETE");
+        assert_eq!(obligation["witnesses"], json!([]));
+        assert_eq!(obligation["overlap"], json!([]));
+    }
+    let both = owed(
+        "CONFLICT",
+        &[
+            "contradictory_evidence unit:demo::ok",
+            "contradictory_evidence unit:ok",
+            "ambiguous_locator unit:demo::ok",
+            "ambiguous_locator unit:ok",
+        ],
+    );
+    let required = owed(
+        "CONFLICT",
+        &[
+            "contradictory_evidence unit:ok",
+            "ambiguous_locator unit:ok",
+        ],
+    );
+    for inputs in [
+        [pass, fail, twice],
+        [twice, fail, pass],
+        [fail, twice, pass],
+    ] {
+        let report = demo.check(&inputs.concat()).report(2);
+        assert_eq!(report["verdict"], "CONFLICT");
+        assert_eq!(
+            gaps(&report),
+            [both.clone(), both.clone(), required.clone()]
+        );
+        for obligation in report["obligations"].as_array().unwrap() {
+            assert_eq!(obligation["witnesses"], json!([PASS_SHA256, FAIL_SHA256]));
+            assert_eq!(obligation["overlap"], json!(["unit:demo::ok"]));
+            assert_eq!(obligation["evidence"].as_array().unwrap().len(), 3);
+        }
+    }
+}
+
+#[test]
+fn p15a_every_go_event_needs_an_action_even_after_a_complete_pass() {
+    let demo = Demo::new("p15a-action", false, |files| {
+        edit(PROJECT, "\"junit\"", "\"go-test\"")(files);
+        edit(INV, "demo::ok", "TestOk")(files);
+        edit(INV, "demo::deny", "TestOk")(files);
+    });
+    let input = demo.dir.join("out/pass.xml");
+    write(&input, GO_PASS);
+    assert_eq!(demo.check(&WITH_PASS).report(0)["verdict"], "PASS");
+    for event in [
+        r#"{"Package":"q","Test":"TestY"}"#,
+        r#"{"Action":"","Package":"q","Test":"TestY"}"#,
+    ] {
+        write(&input, &format!("{GO_PASS}{event}\n"));
+        let reason = demo.check(&WITH_PASS).config_error();
+        assert_eq!(reason, "an evidence input is malformed");
+        let report = with_run(&demo, &[]).report(2);
+        assert_eq!(codes(&report, "findings"), ["not_run unit"]);
+        assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+    }
+}
 
 #[test]
 fn checks_run_one_at_a_time_in_byte_order_for_unwaived_obligations_only() {

@@ -81,21 +81,18 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
     })
 }
 
-/// Check both index and HEAD, including staged deletions and case aliases on any host.
-pub(crate) fn tracked(top: &Path, path: &str, has_head: bool) -> Result<bool, String> {
-    let spec = format!(":(literal,icase){path}");
+/// Paths from the index and HEAD, including staged deletions.
+pub(crate) fn tracked(top: &Path, has_head: bool, spec: &str) -> Result<Vec<u8>, String> {
     let mut args = vec!["ls-files", "-z"];
     if has_head {
         args.push("--with-tree=HEAD");
     }
-    args.extend(["--", &spec]);
-    Ok(!git(top, &args, &[])?.is_empty())
+    args.extend(["--", spec]);
+    git(top, &args, &[])
 }
 
-/// Ignored does not imply untracked on a file system that ignores letter case.
-pub(crate) fn disposable(top: &Path, path: &str, has_head: bool) -> Result<bool, String> {
-    let args = ["check-ignore", "-q", "--", path];
-    Ok(!tracked(top, path, has_head)? && git(top, &args, &[]).is_ok())
+pub(crate) fn ignored(top: &Path, path: &str) -> bool {
+    git(top, &["check-ignore", "-q", "--", path], &[]).is_ok()
 }
 
 /// The commit that `reference` names in the repository of `dir` (CHECK-01).

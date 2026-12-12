@@ -1,4 +1,4 @@
-//! Resolve and validate the base and head sides of a governance root.
+//! Read the workspace and validate the base and head sides of a governance root.
 
 use super::{
     adapters::{
@@ -51,6 +51,22 @@ pub(super) fn init(in_repo: bool, governance_dir: Option<PathBuf>) -> Result<(St
         true => Ok(("Created keelume.toml".to_owned(), 0)),
         false => Ok(("Kept the existing keelume.toml".to_owned(), 0)),
     }
+}
+
+/// Local ignores, hidden index entries and dirty submodules accompany the product tree
+/// at every execution boundary. A commit-only judgment needs none of them.
+type Workspace = (Vec<String>, Vec<String>, Vec<String>);
+
+pub(super) fn workspace(top: &Path, has_head: bool) -> Result<Workspace, String> {
+    let local = format!(":(literal,icase){}", decode::LOCAL);
+    if !git::tracked(top, has_head, &local)?.is_empty() {
+        return Err("the local settings file must be untracked".to_owned());
+    }
+    Ok((
+        files::ignore(top)?,
+        git::hidden(top)?,
+        git::dirty_submodules(top)?,
+    ))
 }
 
 pub(super) fn load(

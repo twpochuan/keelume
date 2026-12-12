@@ -48,13 +48,16 @@ fn p12_a_run_without_usable_evidence_credits_nothing() {
     );
     assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
     assert_eq!(taken(&demo), "emit.py\n");
+    // The file is the evidence. Verbose logs do not count against its size limit.
+    reemit(&demo, &format!("{LOUD}{COPY}"));
+    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
     let empty = "open(\"out/unit.xml\", \"w\").close()\n";
     let garbled = "open(\"out/unit.xml\", \"w\").write(\"not xml\")\n";
     let cases = [
         ("command_failed", "sys.exit(1)\n".to_owned()),
         ("command_failed", format!("{COPY}sys.exit(1)\n")),
         ("command_failed", format!("{garbled}sys.exit(1)\n")),
-        ("output_truncated", format!("{LOUD}{COPY}")),
         (
             "tree_changed",
             format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"),
@@ -141,17 +144,21 @@ fn assert_run_under(demo: &Demo, seconds: u64) {
 #[test]
 fn p12_a_descendant_holding_stdout_leaves_the_run_unreaped() {
     let demo = p12("p12-unreaped");
-    reemit(&demo, &format!("{LINGER}{COPY}"));
+    reemit(&demo, &format!("{LINGER}{LOUD}{COPY}"));
     let start = Instant::now();
     incomplete(&demo, "unreaped");
     let elapsed = start.elapsed();
     assert!(elapsed >= Duration::from_secs(5), "{elapsed:?}");
     assert_run_under(&demo, 10);
-    // Past 4 MiB, stdout is truncated, whoever still holds it; so is an output file, though
-    // stdout stays open.
-    reemit(&demo, &format!("{LINGER}{LOUD}{COPY}"));
-    incomplete(&demo, "output_truncated");
-    assert_run_under(&demo, 5);
+    // Too much stdout evidence is known before EOF, even with a pipe still open.
+    let printed = Demo::new(
+        "p12-stdout",
+        false,
+        edit(PROJECT, "output = \"out/unit.xml\"\n", ""),
+    );
+    reemit(&printed, &format!("{LINGER}{LOUD}"));
+    incomplete(&printed, "output_truncated");
+    assert_run_under(&printed, 5);
     let large = "open(\"out/unit.xml\", \"w\").write(\"x\" * (5 << 20))\n";
     reemit(&demo, &format!("{LINGER}{large}"));
     let start = Instant::now();
@@ -173,8 +180,13 @@ fn p12_a_command_ended_by_a_signal_credits_nothing() {
     // Past 4 MiB the rest is drained, so no broken pipe ends a command that, unlike Python,
     // leaves `SIGPIPE` as it is.
     let piped = "import signal\nsignal.signal(signal.SIGPIPE, signal.SIG_DFL)\n";
-    reemit(&demo, &format!("{piped}{LOUD}{COPY}"));
-    incomplete(&demo, "output_truncated");
+    let printed = Demo::new(
+        "p12-sigpipe",
+        false,
+        edit(PROJECT, "output = \"out/unit.xml\"\n", ""),
+    );
+    reemit(&printed, &format!("{piped}{LOUD}"));
+    incomplete(&printed, "output_truncated");
 }
 
 #[test]

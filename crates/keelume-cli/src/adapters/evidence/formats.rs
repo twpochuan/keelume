@@ -82,7 +82,8 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         if event.test.is_empty() && action.starts_with("build-") {
             continue;
         }
-        if name.is_empty() {
+        // Missing fields default to empty strings. Only build events may omit the package.
+        if action.is_empty() || name.is_empty() {
             return None;
         }
         let state = packages.entry(name.clone()).or_default();

@@ -78,7 +78,7 @@ pub(crate) fn receipt(bytes: &[u8]) -> Result<Receipt, String> {
         || !value["counts"].is_object()
         || !value["results"]
             .as_array()
-            .is_some_and(|rows| rows.iter().all(|row| row.is_object()))
+            .is_some_and(|rows| rows.iter().all(|row| row["outcome"].is_string()))
         || !receipt.id.strip_prefix("EV-").is_some_and(|id| hex(id, 12))
         || !hex(&receipt.raw_sha256, 64)
         || !hex(&receipt.check_digest, 64)
@@ -174,10 +174,9 @@ pub(crate) fn receipt_of(
 
 /// The entry of a record read from `path`, with its digest.
 fn entry<T: Serialize>(path: &str, record: T) -> Entry<T> {
-    let (path, digest) = (path.to_owned(), digest(&record));
     Entry {
-        path,
-        digest,
+        path: path.to_owned(),
+        digest: digest(&record),
         record,
     }
 }
@@ -204,6 +203,20 @@ fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Res
     let mut table: toml::Table = text.parse().map_err(message)?;
     if versioned && table.remove("schema_version") != Some(toml::Value::Integer(1)) {
         return Err(fault("unsupported_schema_version"));
+    }
+    // Serde also accepts positional structs and tables in place of enum strings.
+    use toml::Value;
+    let check = |v: &Value| v.get("format").is_some_and(Value::is_str);
+    let valid = table
+        .iter()
+        .all(|(key, value)| match (key.as_str(), value) {
+            ("checks", Value::Table(items)) => items.values().all(check),
+            ("exceptions" | "rebinds", Value::Array(rows)) => rows.iter().all(Value::is_table),
+            ("status" | "action", _) => value.is_str(),
+            _ => true,
+        });
+    if !valid {
+        return Err(fault("invalid TOML record"));
     }
     table.try_into().map_err(message)
 }

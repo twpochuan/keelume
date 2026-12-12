@@ -1,6 +1,6 @@
 //! P14 and P15: matching case IDs and interpreting producer formats.
 
-use super::fixture::{Demo, INV, PROJECT, edit, fault, junit, lens, write};
+use super::fixture::{Demo, GO_PASS, INV, PROJECT, edit, fault, junit, lens, write};
 use super::{FAIL_SHA256, PASS_SHA256, WITH_PASS, gaps, owed};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -214,18 +214,7 @@ fn an_entry_names_cases_by_suffix_and_a_bare_check_judges_each_case_by_its_id() 
     );
 }
 
-/// `go test -json -count=1` output of the package `ex/demo` passing `TestOk`.
-const GO_PASS: &str = r#"{"Action":"start","Package":"ex/demo"}
-{"Action":"run","Package":"ex/demo","Test":"TestOk"}
-{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"=== RUN   TestOk\n"}
-{"Action":"output","Package":"ex/demo","Test":"TestOk","Output":"--- PASS: TestOk (0.00s)\n"}
-{"Action":"pass","Package":"ex/demo","Test":"TestOk","Elapsed":0}
-{"Action":"output","Package":"ex/demo","Output":"PASS\n"}
-{"Action":"output","Package":"ex/demo","Output":"ok  \tex/demo\t0.002s\n"}
-{"Action":"pass","Package":"ex/demo","Elapsed":0.002}
-"#;
-
-/// The same package failing to build, as Go 1.24 and later report it.
+/// The ex/demo package failing to build, as Go 1.24 and later report it.
 const GO_BROKEN: &str = r##"
 {"ImportPath":"ex/demo [ex/demo.test]","Action":"build-output","Output":"# ex/demo\n"}
 {"ImportPath":"ex/demo [ex/demo.test]","Action":"build-fail"}

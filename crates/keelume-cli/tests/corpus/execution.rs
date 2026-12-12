@@ -33,18 +33,37 @@ fn a_run_never_deletes_source_or_tracked_outputs_even_under_gitignore() {
     );
     protected(&source, "src/a.rs");
 
-    for tracked in ["out/unit.xml", "OUT/unit.xml"] {
-        let demo = Demo::new("staged-output", false, |_| {});
-        write(&demo.dir.join(tracked), "staged work");
+    for (tracked, output) in [
+        ("out/unit.xml", "out/unit.xml"),
+        ("OUT/unit.xml", "out/unit.xml"),
+        ("out/\u{c9}.xml", "out/\u{e9}.xml"),
+        ("out/\u{394}.xml", "out/\u{3b4}.xml"),
+    ] {
+        let demo = Demo::new(
+            "staged-output",
+            false,
+            edit(PROJECT, "out/unit.xml", output),
+        );
+        let file = demo.dir.join(tracked);
+        write(&file, "staged work");
+        let alias = demo.dir.join(output);
+        // ASCII spellings are protected on every host. Other spellings must alias on disk.
+        if !tracked.is_ascii() && fs::metadata(&alias).is_err() {
+            continue;
+        }
         let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
         git(&["add", "-f", tracked]);
-        // On a case-sensitive volume the ignored lowercase output is a separate file.
-        // Both hosts use the same conservative rule for removal.
-        protected(&demo, "out/unit.xml");
+        protected(&demo, output);
         git(&["commit", "-qm", "Track the ignored output"]);
-        protected(&demo, "out/unit.xml");
+        protected(&demo, output);
+        if !tracked.is_ascii() {
+            // Git still records the old spelling after a case-only rename on disk.
+            fs::rename(&file, demo.dir.join("out/temporary")).unwrap();
+            fs::rename(demo.dir.join("out/temporary"), &alias).unwrap();
+            protected(&demo, output);
+        }
         git(&["rm", "-q", "--cached", tracked]);
-        protected(&demo, "out/unit.xml");
+        protected(&demo, output);
     }
 }
 

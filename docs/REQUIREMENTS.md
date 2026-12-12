@@ -72,6 +72,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a duplicate ID, a dangling
   reference (bar decision targets), an INV or requirement without a surface, an empty `command`, program name,
   `default` seat list or check list, or a `min_keelume_version` above the binary's (SemVer order).
+  Each check, exception and rebind is a TOML table (inline or otherwise). Positional arrays exit 3.
 - STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
@@ -113,9 +114,11 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   block execution, evidence gaps and failed cases allow retry. Run each check of unwaived obligations once in byte
   order, as an argument vector without shell at the work tree top. Read its `output`, else stdout. Before execution
   remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
-  This protection includes ASCII case aliases on every host. Never use the top-level local settings file as output.
+  Protect ASCII case aliases on every host and other spellings that resolve to the same file on disk, even after
+  a case-only rename. Never use the top-level local settings file as output.
   Only a regular file with no symbolic link in its path after execution can supply file evidence.
-- RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s; only stdout is kept, to 4 MiB. A run is
+- RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s. Limit evidence to 4 MiB, whether a file
+  or stdout. Discard stderr and, with `output`, stdout regardless of log volume. A run is
   INCOMPLETE, crediting nothing, on `not_run` (no start or decodable output), `timeout`, `signal`, `output_truncated`,
   `unreaped` (pipes open 5 s past exit) or `command_failed` (nonzero exit, no failure). After each child, a change to
   the product tree (unignored output too), hidden entries, local ignores or dirty submodules gives `tree_changed`;
@@ -127,7 +130,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `--report-dir DIR` writes `DIR/keelume-report.json` and `.md`. Before execution and again before writing, exit 3 for
   a directory in either file's place, a non-directory parent, unresolved `..` or a destination in the governance root.
   Compare names as in STORE-02 even when the root is absent. An ignored or external DIR keeps the tree unchanged.
-- EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output, `receipt=PATH` a receipt; head-side receipts count too.
+- EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
+  for a receipt. Head-side receipts count too.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
@@ -145,13 +149,14 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
   (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
+  For each case report ambiguity separately and compare only inputs resolving it once. Keep any conflict among them.
 - EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
   case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
-  action. A test needs a nonempty package. A pass needs a final package action too. Unfinished tests, tests in a
-  package with a Go `(cached)` result summary and packages failing without a failed test (case `<Package>`) are
-  `not_executed`. An entry
-  `E` names each case whose ID is `E` or ends in `::E`. `cratelens-v2` output is one case (`:<case>` entries exit 3),
+  action. Every event needs a nonempty `Action`, every test a nonempty package and every pass a final package action.
+  Unfinished tests, tests in a package with a Go `(cached)` result summary and packages failing without a failed test
+  (case `<Package>`) are `not_executed`. An entry `E` names each case whose ID is `E` or ends in `::E`.
+  `cratelens-v2` output is one case (`:<case>` entries exit 3),
   passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
 - GUARD-01 (Slice 2) A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`

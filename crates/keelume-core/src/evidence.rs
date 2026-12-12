@@ -120,9 +120,12 @@ pub(crate) fn obligation(
         let missing_run = evidence.runs.contains(check) && fresh.is_none();
         let results = matching.flat_map(|(i, input)| input.results.iter().map(move |r| (i, r)));
         for &case in cases {
-            let entry = case.map_or(check.to_string(), |case| label(check, case));
+            let entry = || label(check, case.unwrap_or_default());
+            let mut missing = |code| {
+                gaps.insert((Reverse(Verdict::Incomplete), entry(), code));
+            };
             if absent || missing_run {
-                gaps.insert((Reverse(Verdict::Incomplete), entry.clone(), "no_evidence"));
+                missing("no_evidence");
                 if absent {
                     continue;
                 }
@@ -134,7 +137,7 @@ pub(crate) fn obligation(
                     ids.entry(&result.id).or_default().push((i, result));
                 }
                 if ids.is_empty() || fresh.is_some_and(|(_, input)| input.results.is_empty()) {
-                    gaps.insert((Reverse(Verdict::Incomplete), entry, "no_cases"));
+                    missing("no_cases");
                 }
                 for (id, found) in ids {
                     let judged = judge_case(check, inputs, &found, &mut witnesses, &mut overlap);
@@ -148,15 +151,13 @@ pub(crate) fn obligation(
                 .clone()
                 .filter(|(_, r)| r.id == case || r.id.ends_with(&suffix))
                 .collect();
-            if fresh.is_some_and(|(index, _)| !found.iter().any(|(i, _)| *i == index)) {
-                gaps.insert((
-                    Reverse(Verdict::Incomplete),
-                    entry.clone(),
-                    "missing_required_id",
-                ));
+            let absent_from_run =
+                fresh.is_some_and(|(index, _)| !found.iter().any(|(i, _)| *i == index));
+            if found.is_empty() || absent_from_run {
+                missing("missing_required_id");
             }
             let judged = judge_case(check, inputs, &found, &mut witnesses, &mut overlap);
-            gaps.extend(judged.map(|(verdict, code)| (verdict, entry, code)));
+            gaps.extend(judged.map(|(verdict, code)| (verdict, entry(), code)));
         }
     }
     let cited: Vec<&Input> = inputs
@@ -184,31 +185,31 @@ pub(crate) fn obligation(
     }
 }
 
-/// Matches arrive in input order, so two adjacent matches from one input are ambiguous.
-/// Disagreeing inputs join the witnesses and their case IDs join the overlap.
+/// Matches arrive in input order. An ambiguous group cannot witness a conflict or
+/// hide one between the remaining inputs.
 fn judge_case(
     check: &str,
     inputs: &[Input],
     found: &[(usize, &CaseResult)],
     witnesses: &mut BTreeSet<String>,
     overlap: &mut BTreeSet<String>,
-) -> Option<(Reverse<Verdict>, &'static str)> {
-    let incomplete = Reverse(Verdict::Incomplete);
-    let Some((_, first)) = found.first() else {
-        return Some((incomplete, "missing_required_id"));
-    };
-    if found.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-        return Some((incomplete, "ambiguous_locator"));
-    }
-    let owed = due(&first.outcome);
-    if found.iter().any(|(_, result)| due(&result.outcome) != owed) {
-        for &(i, result) in found {
+) -> impl Iterator<Item = (Reverse<Verdict>, &'static str)> {
+    let groups = found.chunk_by(|a, b| a.0 == b.0);
+    let ambiguous = groups.clone().any(|group| group.len() > 1);
+    let unique = groups.filter(|group| group.len() == 1).flatten();
+    let mut outcomes = unique.clone().map(|(_, result)| due(&result.outcome));
+    let first = outcomes.next().flatten();
+    let gap = if outcomes.any(|outcome| outcome != first) {
+        for &(i, result) in unique {
             witnesses.insert(inputs[i].raw_sha256.clone());
             overlap.insert(label(check, &result.id));
         }
-        return Some((Reverse(Verdict::Conflict), "contradictory_evidence"));
-    }
-    owed
+        Some((Reverse(Verdict::Conflict), "contradictory_evidence"))
+    } else {
+        first.filter(|_| !ambiguous)
+    };
+    let ambiguity = ambiguous.then_some((Reverse(Verdict::Incomplete), "ambiguous_locator"));
+    gap.into_iter().chain(ambiguity)
 }
 
 /// What a case's outcome owes: nothing for a pass, `failed_case` for a failure, else

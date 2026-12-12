@@ -52,15 +52,18 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   per STORE-04, kept as it is by a rerun, and `out/r/keelume-report.json`, `.md`; Waived, nothing runs. N:
   `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping `protected_path`, nothing run; `out` a link to `.git`
   -> 3, nothing deleted; the root's lock held 15 s elsewhere -> 3 after 10 s, no receipt.
-- P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run`. N, each -> 2, no EV: `emit.py` sleeping 60 s (`timeout`, in
-  10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`), printing 5 MiB (`output_truncated`), leaving
-  a child on stdout (`unreaped`); `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
+- P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run` even with 5 MiB of logs alongside a valid file. N, each
+  -> 2, no EV: sleeping 60 s (`timeout`, in 10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`),
+  5 MiB of file or stdout evidence (`output_truncated`), leaving a child on stdout (`unreaped`), or
+  `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
 - P13 (EVID-01) C: with `pass` -> 0 citing `raw_sha256`, no path, `pass` twice counting once; P11's receipt read at
   `H2`, another commit of `H`'s tree -> 0 `reused`. N: `--evidence nope=out/pass.xml`, a missing file or
   `receipt=out/pass.xml` -> 3; that receipt alone but with another `check_digest` or `os` -> 2 `no_evidence`.
+  C: rename `unit` to `-unit`, then `--evidence -unit=out/pass.xml` -> 0.
 - P14 (EVID-02) C: with `pass` -> 0, `counts.passed = 2`. N: `fail` -> 1 `failed_case`, `worker` still PASS; `skip` -> 2
   `not_executed`; required `demo::gone` -> 2 `missing_required_id`; `demo::ok` twice -> 2 `ambiguous_locator`; a bare
   `unit` on no cases -> 2 `no_cases`; `pass` plus `fail` -> 2 `contradictory_evidence`.
+  Add the duplicate case input to that conflict -> 2 with both findings, the same two witnesses and overlap.
 - P15 (EVID-03) C: `go test -json -count=1` output passing `TestOk` in `ex/demo` for `go-test` check `go`, cited as
   `go:ex/demo::TestOk`, `go:TestOk`, plus `cratelens-v2` check `arch` cited bare with `gating = true`,
   `verdict = "PASS"` -> 0. N: `(cached)` or `gating = false` -> 2 `not_executed`; `"VIOLATION"` -> 1; `arch:x` -> 3.
@@ -80,9 +83,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   even with an explicit pass. Timeout then plain check -> 2, no old pass. Explicit failure plus pass -> 2 CONFLICT.
 - P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
-- P15a (STORE-01, EVID-03) N: wrong XML root, Go test with no package, a bad receipt ID, hash or counts -> 3
-  as explicit input. A malformed stored receipt or TOML field -> 3 naming the file without echoing its values.
-- P11b (RUN-01, STORE-02) N: ignored output tracked as `OUT/unit.xml` in HEAD, index or both -> 3, edits intact.
+- P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or
+  counts -> 3. Bad EV or positional check, exception or rebind -> 3, file and fault only, no run. C: inline tables work.
+- P11b (RUN-01, STORE-02) N: ignored output tracked under a case alias in HEAD, index or both -> 3, edits intact.
+  Include ASCII on all hosts and U+00C9 vs U+00E9 where equivalent, also after renaming the file on disk.
   An existing link anywhere in the output path -> 3. A command linking its parent to old evidence -> 2, no EV.
   Reports under `new/../.keelume/evidence` or in an unconfigured checkout's absent `.keelume` -> 3, nothing written.
 - P12b (RUN-02, RUN-03) N: timeout, rename checkout with Git directory, plain check -> 2. Failed command with explicit

@@ -20,7 +20,7 @@ use keelume_core::{
 use keelume_model::records::{CaseResult, Check, ExecutionEnv, Outcome, Receipt};
 use keelume_model::report::{Notice, Report, Verdict};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -132,6 +132,28 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
     Ok((text, 0))
 }
 
+/// A fresh run replaces automatic history. Otherwise WORKTREE uses the local selection
+/// when present. An empty marker matches no ID. Explicit receipts bypass this filter.
+fn history<'a>(
+    head: &'a Root,
+    runs: &BTreeSet<&str>,
+    marker: Option<impl Fn(&str) -> PathBuf>,
+) -> Result<impl Iterator<Item = &'a Receipt>, String> {
+    let mut selected = BTreeMap::new();
+    for name in head.check_digests.keys() {
+        if let Some(path) = &marker
+            && !runs.contains(name.as_str())
+            && let Some(id) = files::selected(&path(name))?
+        {
+            selected.insert(name, id);
+        }
+    }
+    Ok(head.receipts.iter().map(|e| &e.record).filter(move |r| {
+        !runs.contains(r.check_id.as_str())
+            && selected.get(&r.check_id).is_none_or(|id| *id == r.id)
+    }))
+}
+
 /// Read the same facts for check and status. A run holds the work tree lock from validation
 /// through publication. Independent work trees take the root lock only to publish receipts.
 fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
@@ -158,18 +180,9 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
     let roots = roots::load(top, named.as_deref(), &base, commit.as_deref(), args)?;
     let head = roots.as_ref().map(|(_, head)| head);
     let (inputs, receipts) = evidence(&args.evidence, head)?;
-    let worktree = || {
-        if git::tracked(top, decode::LOCAL, checked_out.is_some())? {
-            return Err("the local settings file must be untracked".to_owned());
-        }
-        Ok((
-            files::ignore(top)?,
-            git::hidden(top)?,
-            git::dirty_submodules(top)?,
-        ))
-    };
+    let has_head = checked_out.is_some();
     let snapshot = if commit.is_none() || args.run {
-        worktree()?
+        roots::workspace(top, has_head)?
     } else {
         Default::default()
     };
@@ -200,7 +213,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         return Ok((report, None));
     };
 
-    let mut outcomes = check::preflight(old.as_ref(), &head, &changed, hidden, dirty);
+    let outcomes = check::preflight(old.as_ref(), &head, &changed, hidden, dirty);
     let runs = check::runs(&head, &report.as_of, &outcomes, args.run);
     let mut evidence = Evidence { inputs, runs };
     let env = ExecutionEnv {
@@ -213,22 +226,7 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
-    // Only checks without a fresh run can use stored inputs. Absence of a marker
-    // allows all matching receipts. An empty marker matches none of their IDs.
-    let mut selected = BTreeMap::new();
-    if commit.is_none() {
-        for name in head.check_digests.keys() {
-            if !evidence.runs.contains(name.as_str())
-                && let Some(id) = files::selected(&marker(name))?
-            {
-                selected.insert(name, id);
-            }
-        }
-    }
-    let stored = head.receipts.iter().map(|e| &e.record).filter(|r| {
-        !evidence.runs.contains(r.check_id.as_str())
-            && selected.get(&r.check_id).is_none_or(|id| *id == r.id)
-    });
+    let stored = history(&head, &evidence.runs, commit.is_none().then_some(marker))?;
     let current = commit.as_deref().or(checked_out.as_deref());
     evidence.inputs.extend(
         stored
@@ -238,20 +236,20 @@ fn judgment(args: &args::Check) -> Result<(Report, Option<Root>), String> {
 
     // Recheck each boundary before another check could undo a change.
     let stable = || {
-        let tree =
-            worktree().is_ok_and(|state| state == snapshot) && same_tree(None).unwrap_or(false);
+        let tree = roots::workspace(top, has_head).is_ok_and(|state| state == snapshot)
+            && same_tree(None).unwrap_or(false);
         let on_disk = commit.is_none() || named.is_some();
         let policy = !on_disk || roots::policy(top, named.as_deref()) == report.policy_digest;
         (tree, policy)
     };
-    execute(
+    let outcomes = execute(
         top,
         &head,
-        checked_out.is_some(),
+        has_head,
         marker,
         stable,
         &mut evidence,
-        &mut outcomes,
+        outcomes,
     )?;
     let normalize = decode::case_ids(&head);
     for input in &mut evidence.inputs {
@@ -350,25 +348,25 @@ fn execute(
     marker: impl Fn(&str) -> PathBuf,
     stable: impl Fn() -> (bool, bool),
     evidence: &mut Evidence,
-    outcomes: &mut check::Outcomes,
-) -> Result<(), String> {
+    mut outcomes: check::Outcomes,
+) -> Result<check::Outcomes, String> {
     let checks = &head.project.record.checks;
     let validate = |name: &str| {
         if let Some(path) = &checks[name].output
-            && files::existing_output(top, path)?
-            && !git::disposable(top, path, has_head)?
+            && let Some(actual) = files::existing_output(top, path)?
+            && (!git::ignored(top, &actual)
+                || files::tracked_output(top, &actual, &git::tracked(top, has_head, ".")?))
         {
             return Err("an existing output must be ignored and untracked".to_owned());
         }
         Ok(())
     };
-    for name in &evidence.runs {
+    // The first command is validated by the execution loop before it starts.
+    for name in evidence.runs.iter().skip(1) {
         validate(name)?;
     }
-    for (index, &name) in evidence.runs.iter().enumerate() {
-        if index > 0 {
-            validate(name)?;
-        }
+    for &name in &evidence.runs {
+        validate(name)?;
         files::write(&[(marker(name), String::new())])?;
         let mut incomplete = |code| {
             outcomes.insert((name.to_owned(), code, Some(Verdict::Incomplete)));
@@ -389,25 +387,22 @@ fn execute(
             break;
         }
     }
-    Ok(())
+    Ok(outcomes)
 }
 
 /// Runs a check at the work tree `top` (RUN-01): its input, else its RUN-02 code. A nonzero
 /// exit is `command_failed` unless the evidence holds a failed case, and an exit 0 without
 /// evidence in the check's format `not_run`.
 fn run_check(top: &Path, name: &str, check: &Check) -> Result<Input, &'static str> {
-    let output = check.output.as_ref().map(|path| top.join(path));
-    let timeout = check.timeout_seconds.map_or(300, u64::from);
-    let ran = child::run(top, &check.command, output.as_deref(), timeout)?;
+    let (success, evidence) = child::run(top, check)?;
     // Empty evidence is none, though a `go-test` output without a line decodes.
-    let evidence = &ran.evidence;
-    let results = formats::cases(&check.format, evidence).filter(|_| !evidence.is_empty());
+    let results = formats::cases(&check.format, &evidence).filter(|_| !evidence.is_empty());
     let failed = results.iter().flatten().any(|r| r.outcome == Outcome::Fail);
     match results {
-        _ if !ran.success && !failed => Err("command_failed"),
+        _ if !success && !failed => Err("command_failed"),
         Some(results) => Ok(Input {
             check: name.to_owned(),
-            raw_sha256: decode::sha256_hex(evidence),
+            raw_sha256: decode::sha256_hex(&evidence),
             results,
             source: Source::Run,
         }),

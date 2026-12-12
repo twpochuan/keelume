@@ -152,7 +152,7 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "--evidence", "unit-canary"],
         &["check", "--evidence", "=out/canary.xml"],
         &["check", "--evidence", "unit="],
-        &["check", "--evidence", "-canary=x"],
+        &["check", "--evidence", "-canary="],
         &["check", "--evidence", "unit=x", "--evidence"],
         &["check", "--base", "--evidence", "unit=x"],
         &["check", "--format", "--evidence", "unit=x", "json"],

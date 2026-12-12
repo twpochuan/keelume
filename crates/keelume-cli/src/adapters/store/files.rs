@@ -78,7 +78,7 @@ pub(crate) fn linked(top: &Path, path: &Path) -> bool {
 }
 
 /// Recheck the actual output before removal, even if a previous command changed its parents.
-pub(crate) fn existing_output(top: &Path, path: &str) -> Result<bool, String> {
+pub(crate) fn existing_output(top: &Path, path: &str) -> Result<Option<String>, String> {
     let file = top.join(path);
     if linked(top, &file) {
         return Err(OUTPUT_LINK.to_owned());
@@ -87,16 +87,34 @@ pub(crate) fn existing_output(top: &Path, path: &str) -> Result<bool, String> {
     if folded(path) == LOCAL || (exists && !file.is_file()) {
         return Err("keelume.toml: invalid output file".to_owned());
     }
-    Ok(exists)
+    exists
+        .then(|| real(top, path).ok_or_else(|| "cannot resolve an output".to_owned()))
+        .transpose()
 }
 
-/// The bytes of a file, but never more than one past the most a record or a run's output may
-/// hold, so that a larger file is refused without being read whole (STORE-01, RUN-02).
-fn read(path: &Path) -> io::Result<Vec<u8>> {
+/// Git's icase pathspec misses aliases on some volumes. Resolve both spellings because
+/// even the name on disk may differ from the one Git recorded.
+pub(crate) fn tracked_output(top: &Path, actual: &str, listing: &[u8]) -> bool {
+    // An unrelated ASCII directory rules out the whole subtree without a disk lookup.
+    let possible =
+        |(a, b): (&str, &str)| !a.is_ascii() || !b.is_ascii() || a.eq_ignore_ascii_case(b);
+    let names = String::from_utf8_lossy(listing);
+    names.split_terminator('\0').any(|name| {
+        let mut parts = name.split('/').zip(actual.split('/'));
+        name.eq_ignore_ascii_case(actual)
+            || (parts.all(possible) && real(top, name).as_deref() == Some(actual))
+    })
+}
+
+/// Read at most one byte beyond the record or evidence limit (STORE-01, RUN-02).
+pub(crate) fn bounded(source: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let limit = MAX_BYTES as u64 + 1;
-    fs::File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    source.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    bounded(fs::File::open(path)?)
 }
 
 /// The bytes that a run left at its `output` path, none unless a regular file is there: a pipe

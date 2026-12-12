@@ -74,7 +74,8 @@ fn judgment(args: &[&str], status: bool) -> Option<Command> {
         match flag {
             // Only evidence can repeat. Preserve its order.
             "--evidence" if !status => {
-                let (name, path) = value()?.split_once('=')?;
+                // A check name may start with a dash.
+                let (name, path) = args.next()?.split_once('=')?;
                 if name.is_empty() || path.is_empty() {
                     return None;
                 }
