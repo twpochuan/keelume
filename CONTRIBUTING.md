@@ -150,19 +150,28 @@ To reuse existing reports with `--evidence CHECK=PATH`, verify two things before
 
 1. Match each file's digest to a trusted producer job for the exact candidate and check definition.
    For a CI matrix, verify the required jobs, hosts and profiles individually before pooling reports.
-   Two shards of one check can supply complementary cases. This cannot establish a pass on every host.
    A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
    cannot establish that the files were assigned correctly.
 2. Check coverage from those reports alone. By default, even an empty report can combine with a
    committed receipt. Keep the check-to-file mapping with the job. JSON v1 and the text input totals
    cannot establish which cases needed history.
 
-With a build from this checkout, run the following once per required host and profile. Repeat
-`--evidence` for complementary shards of the same job.
+With a build from this checkout, use `--no-auto-receipts` to check imported reports on their own.
+Supply all required check IDs together. For example, if the policy requires both `dev` and `release`,
+passing either report alone leaves the other check incomplete.
 
 ```sh
-keelume check --base "$BASE" --head "$CANDIDATE" --no-auto-receipts --evidence "unit=$REPORT"
+keelume check --base "$BASE" --head "$CANDIDATE" --no-auto-receipts \
+  --evidence dev=dev.json --evidence release=release.json
 ```
+
+If the same check must pass on each host or profile, run a separate check for each matrix entry.
+Within one entry, repeat `--evidence` for complementary shards of the same check.
+
+Keelume checks for ambiguous names within each report. Two tests named `test_retry` in one report
+make `unit:test_retry` ambiguous. In separate shards, either test alone can satisfy that short name.
+List both `unit:test_web::test_retry` and `unit:test_task::test_retry` to catch a missing case.
+A bare `unit` check without `required_ids` cannot detect a missing shard.
 
 For a reports-only check, omit `--run` and `--evidence receipt=PATH`. Both still supply evidence if
 requested. Stored receipts still undergo validation and can support review closures. A waiver can
