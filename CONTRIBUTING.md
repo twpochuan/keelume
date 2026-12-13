@@ -110,7 +110,8 @@ use a shared feature branch or agree on the scope of each independently delivera
 
 Mark a WP done only when its work is complete. For a WP already in the base, raise its revision
 and obtain the owner's `amend` for the change. A new WP needs approval for its final version.
-Refresh the implementation review. The default selection drops a done WP's path, dependency and review checks.
+Refresh the implementation review. The default selection skips a done WP's own path and review checks.
+Its unfinished prerequisites can still produce notices. Select the WP explicitly to enforce its direct dependencies.
 
 **On the PR that completes a WP**, keep the default check and also check the same base and candidate
 with the Plan and WP together, for example `--plan PLAN-csv --wp WP-csv-cli`. Include any other WPs
