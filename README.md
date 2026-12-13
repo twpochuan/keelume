@@ -6,9 +6,9 @@ and in CI.
 
 ## Install
 
-Download the [v2.0.0 archive](https://github.com/twpochuan/keelume/releases/tag/v2.0.0) for macOS on
+Download the [v2.1.0 archive](https://github.com/twpochuan/keelume/releases/tag/v2.1.0) for macOS on
 Apple silicon, Windows x64 or Linux x64/ARM64 (glibc 2.35 or later). Compare the archive's SHA-256 with
-[SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v2.0.0/SHA256SUMS) before extracting.
+[SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v2.1.0/SHA256SUMS) before extracting.
 Put the executable on your PATH and run `keelume doctor` to check the installation and Git.
 
 ## Check a change
@@ -37,8 +37,9 @@ A PASS covers the selected obligations. An active waiver can satisfy an obligati
 Other tests can still fail. Keep the full suite in CI and review the findings, gaps and notices.
 
 In JSON v1, `direct` can include an imported report or a receipt from the same commit. It does not prove
-that tests ran this time. The development build adds `evidence_inputs` to text and Markdown,
-showing distinct input counts by source. The v2.0.0 release omits this line.
+that tests ran this time. Starting with v2.1.0, text and Markdown reports show `evidence_inputs`.
+It counts distinct inputs by source. If an imported report and a receipt both contribute, the totals
+cannot tell you which cases each one covered.
 
 Receipts are unsigned and names on decisions are declarations.
 See [independent CI verification](CONTRIBUTING.md#independent-ci-verification).
