@@ -29,8 +29,8 @@ ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-nor
 
 # The entry limits apply to each ID separately, including suffixed cases such as P13b.
 SPECIFICATIONS = {
-    "docs/REQUIREMENTS.md": (re.compile(r"- ([A-Z]+-[0-9]+)(?=\s|$)"), 15),
-    "docs/CORPUS.md": (re.compile(r"- (P[0-9]+[a-z]?)(?=\s|$)"), 10),
+    "docs/REQUIREMENTS.md": (re.compile(r"-[ \t]+([A-Z]+-[0-9]+):?(?=\s|$)"), 15),
+    "docs/CORPUS.md": (re.compile(r"-[ \t]+(P[0-9]+[a-z]?):?(?=\s|$)"), 10),
 }
 MAX_COLUMNS = 120
 
@@ -165,12 +165,21 @@ def check_specifications(root):
             problems.append(f"{name}: the specification is missing")
             continue
         lines = read_lines(path)
-        entries = {i: match[1] for i, line in enumerate(lines) if (match := marker.match(line))}
-        headings = {i: line[3:].strip() for i, line in enumerate(lines) if line.startswith("## ")}
+        corpus = name == "docs/CORPUS.md"
+        fixed = ("Fixture", "Heldout gate") if corpus else ()
+        entries, headings = {}, {}
+        section = ""
+        for i, line in enumerate(lines):
+            if line.startswith(("## ", "##\t")):
+                title = re.sub(r"\s+#+$", "", line[2:].strip())
+                section = re.sub(r"\s+\([^()]*\)$", "", title)
+                headings[i] = section
+            elif section not in fixed and (match := marker.match(line)):
+                # Case IDs inside fixed sections are references.
+                entries[i] = match[1]
         boundaries = sorted(entries.keys() | headings.keys()) + [len(lines)]
 
         # Commands and records span multiple headings before the first requirement.
-        corpus = name == "docs/CORPUS.md"
         if corpus:
             blocks = [(0, "opening", boundaries[0], 10)]
         else:
@@ -181,7 +190,7 @@ def check_specifications(root):
             if start in entries:
                 longest = max(longest, end - start)
                 blocks.append((start, entries[start], end - start, cap))
-            elif corpus and headings[start] in ("Fixture", "Heldout gate"):
+            elif headings[start] in fixed:
                 blocks.append((start, headings[start], end - start, 15))
 
         print(f"{name}: entries={len(entries)}, lines={len(lines)}, max entry {longest}/{cap}.")

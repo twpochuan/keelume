@@ -285,8 +285,12 @@ changes out.
   - In `docs/REQUIREMENTS.md`, allow 45 lines before the first requirement, including headings, and 15 lines
     per requirement such as `- RUN-03`.
   - In `docs/CORPUS.md`, allow 10 lines for the opening, 15 each for `## Fixture` and `## Heldout gate`
-    including their headings, and 10 per case. Count `- P13` and `- P13b` separately.
-  - Count physical lines from the entry marker through the line before the next entry, level-two heading
+    including their headings, and 10 per case. Each fixed section ends before the next level-two heading
+    or at file end. Case IDs inside it are references. Closing hashes and a trailing parenthetical note
+    on a heading do not change the section name.
+  - Start entries in column one with a dash, one or more spaces or tabs, and the ID. Follow the ID and
+    optional colon with whitespace or the end of the line. Count `- P13` and `- P13b` separately.
+    Count physical lines from the entry marker through the line before the next entry, level-two heading
     or end of file. Blank lines count.
 - **Dogfood.** Full CI runs [the fixture](tests/fixtures/dogfood/) through the [CLI test](tests/test_dogfood.py)
   on each host. Hand-written TOML files stay within 35 lines and never repeat check lists. Keep the pinned

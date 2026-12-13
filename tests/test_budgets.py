@@ -231,8 +231,23 @@ class BudgetGuardTest(GuardTree):
         self.assertIn("docs/REQUIREMENTS.md: entries=19, lines=272, max entry 15/15", output)
         self.assertIn("docs/CORPUS.md: entries=22, lines=203, max entry 10/10", output)
 
+    def test_top_level_entries_allow_spacing_and_an_optional_colon(self):
+        for gap, suffix in (("  ", ""), ("\t", ""), (" ", ":")):
+            for extra in (0, 1):
+                with self.subTest(gap=gap, suffix=suffix, extra=extra):
+                    self.write("docs/REQUIREMENTS.md", f"## Rules\n-{gap}REVIEW-04{suffix} Rule\n"
+                               + "  detail\n" * (14 + extra))
+                    self.write("docs/CORPUS.md", f"## Cases\n-{gap}P28{suffix} Case\n"
+                               + "  - P13 nested reference\n" + "  detail\n" * (8 + extra))
+                    output = self.scan(extra)
+                    self.assertIn("docs/REQUIREMENTS.md: entries=1,", output)
+                    self.assertIn("docs/CORPUS.md: entries=1,", output)
+                    if extra:
+                        self.assertIn("docs/REQUIREMENTS.md:2: REVIEW-04 has 16 lines, limit 15", output)
+                        self.assertIn("docs/CORPUS.md:2: P28 has 11 lines, limit 10", output)
+
     def test_rejects_long_entries_at_section_and_file_boundaries(self):
-        self.write("docs/REQUIREMENTS.md", "# Rules\n- TEST-01 Rule\n" + "  detail\n" * 15
+        self.write("docs/REQUIREMENTS.md", "# Rules\n- TEST-01 Rule\n" + "  detail\n" * 14 + "\n"
                    + "## Next\n- TEST-02 Short\n")
         self.write("docs/CORPUS.md", "- P13 Case\n- P13b Another\n" + "  detail\n" * 9 + "  last")
         output = self.scan(1)
@@ -254,6 +269,20 @@ class BudgetGuardTest(GuardTree):
                     self.assertIn("opening has 11 lines, limit 10", output)
                     self.assertIn("Fixture has 16 lines, limit 15", output)
                     self.assertIn("Heldout gate has 16 lines, limit 15", output)
+
+    def test_fixed_sections_count_case_references_until_the_next_heading_or_eof(self):
+        for extra in (0, 1):
+            with self.subTest(extra=extra):
+                self.write("docs/CORPUS.md", "## Fixture ##\n- P13 uses this variant\n"
+                           + "detail\n" * (13 + extra)
+                           + "## Fixture examples\n- P13 Case\n## Heldout gate (Slice 2)\n"
+                           + "detail\n" * (13 + extra) + "- P13 covers the original\n")
+                output = self.scan(extra)
+                self.assertIn("docs/CORPUS.md: entries=1,", output)
+                self.assertIn("max entry 1/10", output)
+                if extra:
+                    self.assertIn("docs/CORPUS.md:1: Fixture has 16 lines, limit 15", output)
+                    self.assertIn("docs/CORPUS.md:19: Heldout gate has 16 lines, limit 15", output)
 
     def test_specification_width_counts_characters_including_trailing_spaces(self):
         self.write("docs/REQUIREMENTS.md", "x" * 119 + "\u00e9\n")
