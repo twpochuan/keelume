@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-scope"
+target_revision = 2
+target_digest = "f913b1db4845db3001c44109462def6215f1f9073dc14338b449e27a05dcde26"
+seat = "maintainer"
+reviewer = "scope-review"
+scope = "implementation"
+notes = "Independent AI review of e5818b1f matched all eight product paths to revision 2. The relocated tests retain their assertions. Production code is unchanged from the ten Palette replays and seven graph checks."
+reviewed_tree_sha = "b6c4416c0120c9fa6191b66fdb5d8be2bd27b355"
+reviewed_scope_digest = "3de81ac1eaedfa63a1569e43f32ee9b5fe369b31f2c305db7e829ba23cbb680a"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-scope]
+requirement = "bd6a3a22de9c4b2a6ed472699a51684ca34d333102299d09091b6cb172ec3746"
+verification = "1636838de88bef20159b8acc458c4a7c85603a1b72d408b4bdd5a7717128be6f"

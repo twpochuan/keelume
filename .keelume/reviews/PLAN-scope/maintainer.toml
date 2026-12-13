@@ -1,0 +1,15 @@
+schema_version = 1
+target = "PLAN-scope"
+target_revision = 1
+target_digest = "26dc5dc64f87bfe43ab0ca6408cae3715624fb499e0ad3e6641530838b24c300"
+seat = "maintainer"
+reviewer = "scope-review"
+scope = "spec"
+notes = "Independent AI review of e5818b1f confirmed eight unique test locators across three surfaces, one owner and unchanged prior commitments."
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-scope]
+requirement = "bd6a3a22de9c4b2a6ed472699a51684ca34d333102299d09091b6cb172ec3746"
+verification = "1636838de88bef20159b8acc458c4a7c85603a1b72d408b4bdd5a7717128be6f"
