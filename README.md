@@ -369,8 +369,14 @@ Other tests can fail. Keep running the full suite and reviewing the assertions.
 
 Use `--run` for fresh evidence. If a check runs and misses a required test, Keelume flags the gap.
 By default, a matching receipt from an earlier run can fill a gap in an imported report.
-With a build from this checkout, use `keelume check --no-auto-receipts --evidence unit=report.xml`
-to see which required cases the report misses. This option is unavailable in v2.1.0.
+To check the saved pytest report on its own, run this immediately after step 2 of the
+[CSV example](#try-it-locally). The option requires a build from this checkout and is unavailable in v2.1.0.
+
+```sh
+keelume check --no-auto-receipts --evidence pytest=reports/tests.xml
+```
+
+Keelume reports `pytest:test_quoted_comma` as missing and exits 2 without rerunning pytest.
 [Verify the source of each report separately](CONTRIBUTING.md#independent-ci-verification).
 
 Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
