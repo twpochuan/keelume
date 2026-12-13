@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-no-auto-receipts"
+target_revision = 1
+target_digest = "670a5c1e6e00b08b14162dadfe6988b824ee549eedb9f8860591d74a2daa9dc2"
+seat = "maintainer"
+reviewer = "spec-size"
+scope = "implementation"
+notes = "Independent AI review of c152d8d matched all 14 product paths and reran the five option cases plus external governance. All six passed. Checked run precedence, default reuse, reporting, review guards and invalid arguments."
+reviewed_tree_sha = "058cddbb000ba1a207eba741fe9017ceb275ef31"
+reviewed_scope_digest = "51c99e94c34f2bfa5974ef444a07c939e7f28411b45d02fcd8f447c868d7810e"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-explicit-evidence]
+requirement = "a5594bc2aadcecd64c57cc4ecfb9939b0c890e9d7d521e950645679af11a4d04"
+verification = "0e4699413bca6caddb529b96147acb8209128e59ddcd23e83307c0e5d3830b3e"
