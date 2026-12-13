@@ -51,6 +51,8 @@ pub fn impact(a: String, b: String, flags: Check) -> Result<(String, u8), String
 
 fn save(root: &Path, path: &str, record: &impl serde::Serialize) -> Result<(), String> {
     let text = toml::to_string(record).map_err(|_| "cannot encode record")?;
+    // files::write adds the final LF, which counts toward the size limit.
+    let text = text.strip_suffix('\n').unwrap_or(&text);
     let path = files::destination(root, path)?;
     let content = format!("schema_version = 1\n{text}");
     if content.len() >= decode::MAX_BYTES {

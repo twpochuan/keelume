@@ -1,6 +1,6 @@
 //! P21 and P22: review validity and the evidence or decision that closes a blocking finding.
 
-use super::fixture::{Demo, Run, edit, junit, put};
+use super::fixture::{DEC, Demo, Run, edit, junit, put};
 use super::planned::*;
 use super::{WITH_PASS, printed};
 use serde_json::Value;
@@ -45,6 +45,23 @@ fn expect(report: &Value, code: &str) {
 
 fn judged(demo: &Demo, exit: i32, code: &str) {
     expect(&demo.check(&WITH_PASS).report(exit), code);
+}
+
+#[test]
+fn p21_decisions_and_reviews_end_with_one_lf() {
+    let demo = unreviewed("p21-record-endings", |_| {});
+    decide(&demo, "approve", "PLAN-001", &[]);
+    pass_review(&demo, "PLAN-001");
+    pass_review(&demo, "WP-001");
+    demo.check(&WITH_PASS).report(0);
+
+    for path in [DEC, PLAN_REVIEW, WP_REVIEW] {
+        let text = fs::read_to_string(demo.dir.join(path)).unwrap();
+        assert_eq!(&text[text.trim_end().len()..], "\n", "{path}");
+    }
+    demo.scratch
+        .git(&demo.dir, &["add", "-N", DEC, PLAN_REVIEW, WP_REVIEW]);
+    demo.scratch.git(&demo.dir, &["diff", "--check"]);
 }
 
 #[test]
