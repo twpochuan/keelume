@@ -249,6 +249,25 @@ If you rename a required test later, update its entry and record the change with
 as in step 5. Commit the updated list and the decision together.
 [See one of Keelume's own requirements](.keelume/invariants/INV-001.toml).
 
+## When a change spans several parts of the project
+
+The CSV example needs only an invariant. Suppose a rewrite must preserve quoted commas in both a CLI
+and a library. How would you notice if everyone finished the CLI work and nobody took the library change?
+
+A **Plan** lists requirements and the positive and negative checks for each place they apply. Each
+requirement needs one active or completed **work package** (WP) to own it. A WP names the paths it can
+change and its dependencies. Keelume checks path limits, required reviews and whether direct
+dependencies are marked done.
+
+Imagine a Plan called `PLAN-CSV` with separate CLI and library requirements. Only the CLI has an owner.
+
+- `keelume check --wp WP-CLI` can pass for the CLI work alone.
+- `keelume check --plan PLAN-CSV` also checks the library requirement. It reports `INCOMPLETE`
+  with `unowned_requirement`.
+
+Both commands keep active invariants. For a real example, see [Keelume's own Plan](.keelume/plans/PLAN-001.toml)
+and [the WP that owns both requirements](.keelume/work/WP-001.toml).
+
 ## Pick up where you left off
 
 Returning after a break? Run `keelume status --compact`. After the file rename in step 2,
@@ -279,8 +298,22 @@ You can give a fresh session the same starting point you would use yourself.
 > Compare this checkout with `csv-v1`. Tell me which required test is missing and whether the list
 > changed. Leave the code and requirements untouched.
 
-A teammate can use the same records. Plans, scoped work packages and reviews are optional.
-When you record implementation reviews, Keelume can flag later changes to the reviewed files.
+Give the agent room to choose an implementation. Agree separately on any change to the requirement
+or its required tests.
+
+### Working on parallel pull requests
+
+One agent can work on the CSV library while another works on the CLI. Give each a separate checkout
+and branch. Commit shared requirements and reviews so both agents and CI can read them from Git.
+An ordinary bug fix can use existing records. If CI runs Keelume, contributors can open a PR
+without installing it locally.
+
+Keep a feature's active WP on its branch. On a shared branch, even an unrelated fix has to fit
+the paths of the active WPs. When the work is complete, check the final WP explicitly before merging.
+
+Two passing PRs can still disagree on how to parse a quoted name. Check the combined version against
+the shared requirements before merging. On GitHub, keep the PR head and the proposed merge commit
+distinct when you [compare results](CONTRIBUTING.md#parallel-pull-requests).
 
 ## Optional CI
 
@@ -334,9 +367,10 @@ Other tests can fail. Keep running the full suite and reviewing the assertions.
 | 2 | `INCOMPLETE` or `CONFLICT`. Look for known violations in the findings too. |
 | 3 | Configuration, input or I/O error |
 
-Use `--run` for fresh evidence. Imported reports can combine with stored receipts even if a report
-contains zero cases. Neither `direct` in JSON nor the `evidence_inputs` totals identify which cases
-ran this time.
+Use `--run` for fresh evidence. If a check runs and misses a required test, Keelume flags the gap.
+When you import a report with `--evidence`, Keelume can use a matching receipt from an earlier run
+to fill that gap. To find out what the imported report proves on its own,
+[check the original inputs](CONTRIBUTING.md#independent-ci-verification).
 
 Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
 Receipts are unsigned, and names on decisions and reviews are declarations.

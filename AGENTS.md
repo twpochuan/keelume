@@ -2,29 +2,37 @@
 
 Keelume v2 is a small, single-binary Safe Rust gate for project commitments, change impact and verification evidence. It runs locally and in CI on four native targets. `docs/REQUIREMENTS.md` is the black-box contract, `docs/CORPUS.md` holds its acceptance pairs, and `CONTRIBUTING.md` explains every check named here.
 
+## Protect the commitment
+
+Choose the implementation and verification approach within the project's explicit constraints. If a requirement,
+required check, dependency or review would be weakened, deferred or removed, surface the change for the owner's
+decision. Permission to implement a change does not grant permission to redefine success.
+
+Before adding a workflow rule, identify a mistake it would still catch from a highly capable agent. Prefer
+the cheapest reliable check. Keep the evidence and the decision available to the next contributor.
+
 ## How work is delivered
 
 - Use English for file names, source, identifiers, comments, documentation, fixtures, diagnostics, commit messages, and pull request titles and descriptions. Run `python3 tools/check-english.py` before pushing.
 - Use this checkout's Keelume and tracked `.keelume/` records by default. Follow [the handoff guide](CONTRIBUTING.md#using-keelume-on-this-repository). GitHub pull requests, native CI and owner review remain authoritative. Keep Keelume advisory and leave hooks and required checks alone.
-- Start with `status --compact`. For routine edits, use `check --base` with the target commit. For [prose-only changes](CONTRIBUTING.md#checks), verify changed examples and policy checks. For other PRs, verify the advisory base, head, verdict and findings. Use local `--run` for diagnosis or when a closure needs a receipt. Keep native checks unchanged.
-- Reuse existing work. Update a PLAN and scoped WP for substantive changes and inspect `impact` when requirements or checks change. Preserve decisions, independent reviews, deferred issues and closure evidence.
-- Keep routine PRs short. Link existing results and explain any remaining risk. Add a governance step only when it addresses a concrete mistake that existing work would miss.
-- Deliver one pull request per milestone: Reset, then Slices 1 to 4. Each one ships working commands, tested end to end against the compiled binary. Never open a library-only pull request.
-- Stop after each pull request for owner review. For milestones, report production and test line counts, the production file count, green four-host CI and live command output. Wait for approval before the next milestone.
-- Keep `README.md` brief until the release stage. Never merge a release pull request, push a release tag or publish a release without explicit owner approval.
+- Start with `status --compact` and use `check --base` with the target commit. Use local `--run` for diagnosis or when a closure needs a receipt. Keep native checks unchanged.
+- Reuse existing work. Update the Plan and scoped WP when a change introduces or revises a commitment. Inspect `impact` when requirements or checks change. Preserve decisions, independent reviews, deferred issues and closure evidence.
+- Keep each pull request focused on one reviewable outcome. Use the short report only when every changed path is on the [prose allowlist](tools/ci_scope.py) and CI confirms that scope. Verify changed examples, link policy checks and explain remaining risk.
+- For all other PRs, including mixed or unknown changes, report production and test line counts, production file count, four-host CI results and live CLI output. Verify the advisory base, head, verdict and findings. See [checks](CONTRIBUTING.md#checks).
+- Independently authorized work can proceed in [parallel pull requests](CONTRIBUTING.md#parallel-pull-requests). Use separate branches and checkouts. Keep feature-specific active WPs off main. On a PR that completes a WP, check it explicitly with its Plan alongside the default check. Verify the combined candidate when changes meet.
+- Pause each PR for owner review. Get explicit owner approval before merging, expanding scope, pushing a release tag or publishing a release.
 
 ## Guardrails
 
-1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` enforces this: tests keep nothing alive, and neither does a derive or another trait implementation on an unused type. It does not check fields or enum variants, so review covers those. Do not keep code alive for a later slice.
-2. `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. Slice 4 allows 5,250 production lines in 55 files and warns at 4,725 lines. Only the owner may raise a cap or extend that list, and a cap is a tripwire, not a target.
+1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` enforces this: tests keep nothing alive, and neither does a derive or another trait implementation on an unused type. It does not check fields or enum variants, so review covers those. Leave unused code out.
+2. `tools/check-budgets.py` caps production Rust code lines and files, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. The limits are 5,250 lines and 55 files, with a warning at 4,725 lines. Only the owner may raise a cap or extend the list.
 3. `docs/REQUIREMENTS.md` stays within 260 lines and `docs/CORPUS.md` within 190, with no line wider than 120 columns. Both describe only what can be observed by running the binary: no domain stories and no Rust signatures.
-4. Every pull request is a vertical slice of the command line.
-5. From Slice 1 on, CI runs the compiled binary on a hand-written fixture whose TOML files stay within 35 lines each and never repeat a check list.
-6. Every milestone ends with an owner review.
+4. Product changes must reach a working command and have end-to-end tests against the compiled binary. Never open a library-only pull request.
+5. Full CI runs the compiled binary on a hand-written fixture whose TOML files stay within 35 lines each and never repeat a check list.
 
 ## Before writing code
 
-Ask "What concrete harm would a real user suffer without this defense?" Identify the observable requirement and a real-host case before adding it. Leave speculative defenses out. At 90 percent of the active production line cap, report the per-file counts to the owner. See the [roadmap](docs/ROADMAP.md) before planning the next slice.
+Ask "What concrete harm would a real user suffer without this defense?" Identify the observable requirement and a real-host case before adding it. Leave speculative defenses out. At 90 percent of the production line cap, report the per-file counts to the owner. See the [roadmap](docs/ROADMAP.md) when proposing product changes.
 
 ## Write it plainly
 
@@ -40,4 +48,4 @@ Ask "What concrete harm would a real user suffer without this defense?" Identify
 1. Can a person hand-write every TOML file involved in under two minutes, with no duplicated check lists?
 2. Is every production item used by a command, and do CrateLens and `tools/check-budgets.py` pass with headroom to spare?
 3. Is the change free of defensive bloat and of product-domain logic?
-4. Did you run the compiled `keelume` binary in a real checkout? Record commands, exit codes and output for milestones. For routine edits, summarize the result and link the checks.
+4. Did you run the compiled `keelume` binary in a real checkout? Include commands, exit codes and relevant output in the full report.

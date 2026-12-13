@@ -22,9 +22,22 @@ A fresh checkout usually lacks local evidence.
 
 - For small edits within existing commitments, including routine CI maintenance, skip new records.
 - For a bug fix, use the existing requirement and add a regression test where needed.
-- For substantive changes, read the relevant decisions and reviews, update or create a Plan and assign
-  each requirement to a scoped WP. Keep the paired checks in the Plan. PLAN-001 retains the PR 6
-  regressions and base and receipt checks. The completed WP-001 records adoption without limiting later edits.
+- For a new or revised commitment, read the relevant decisions and reviews, update or create a Plan
+  and assign each requirement to a scoped WP. Keep the paired checks in the Plan.
+
+Two active Plans retain regression checks after their WPs finished.
+[PLAN-001](.keelume/plans/PLAN-001.toml) covers findings, status, comparison bases and receipt reuse.
+[PLAN-002](.keelume/plans/PLAN-002.toml) covers comparison details and visible violations in reports.
+The completed [WP-001](.keelume/work/WP-001.toml) and [WP-002](.keelume/work/WP-002.toml) own those
+requirements. Their path limits apply only when the WPs are selected.
+
+At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
+behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
+decision to change them. Completing a WP alone leaves its Plan active.
+
+Choose how to implement and test within the agreed constraints. Describe the observable behavior that
+must survive the change and how the checks distinguish success from failure. If a promise or its proof
+needs to change, surface that decision separately. Keep explicit project checks in force.
 
 Use `decide` to record actual authority and reasons. New Plans and WPs need unscoped approval for the
 version that reaches the PR head. Use `review` after an independent reader checks the assertions and
@@ -48,8 +61,15 @@ the PR advisory collect evidence when it runs. Exit 2 can mean CONFLICT or INCOM
 verdict INCOMPLETE even with a VIOLATION such as `unauthorized_change`. Investigate failures and timeouts.
 
 When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
-A missing governance side makes impact unknown (exit 2). By default, `check` selects only active Plans
-and WPs. To include the completed adoption work, add `--plan PLAN-001 --wp WP-001`.
+One missing governance side makes impact unknown (exit 2). By default, `check` selects active Plans and WPs.
+Explicit selectors replace that selection. For example, run `"$k" check --base "$base" --plan PLAN-001 --wp WP-001`
+separately to revisit adoption. This leaves out PLAN-002 and applies WP-001's old scope and review.
+Active invariants and global guards still apply.
+
+A Plan selects all its requirements and its active WPs. A WP selects the requirements it owns. Check the
+whole Plan for unassigned work. Changed paths must fit the union of the selected WPs' `allowed_paths`
+when any WPs are selected. Dependencies form a directed acyclic graph. Keelume checks that each selected
+WP's immediate prerequisites are marked done. It does not recursively revalidate completed work.
 
 For diagnosis or a new closure receipt, use `"$k" check --base "$base" --run` with cargo-nextest 0.9.152
 and CrateLens v0.1.2 on PATH. Start from a clean candidate for receipts. A later `check --base "$base"`
@@ -62,17 +82,55 @@ the PR base. The job can succeed even when the verdict is VIOLATION. Read the su
 `advisory-reports` artifact for the Markdown and JSON from that run. A later lookup of the same commit
 can still see an older committed pass. Required CI separately tests the merge candidate.
 
-In the report opening, `evidence_inputs` counts deduplicated inputs. A report with a failing test counts
-toward `current_run` if the command produced usable results. A timeout contributes no such input.
+In the text and Markdown summaries, `evidence_inputs` counts distinct inputs across checks. A run with a
+failing test contributes to `current_run` if it produced usable results. A timeout contributes no such input.
 `imported_report` counts native reports. Receipts are grouped by whether their recorded commit matches
-the candidate (HEAD for WORKTREE). The totals describe the inputs across all checks. Read individual
-obligations for gaps. `No measured results` means the counts are null, which can also occur with a waiver.
+the candidate (HEAD for WORKTREE). The CLI prints `counts: null` when there are no measured results,
+including when all obligations are waived and no inputs count. The GitHub advisory summary displays
+`No measured results` in that case.
+
+Case totals count results across those inputs. A report with one passing test and a receipt with that
+test and one other pass contribute three results for two tests. In JSON v1, `direct` can include a
+same-commit receipt or a mix of imports and receipts. Read each obligation for gaps.
+
+### Parallel pull requests
+
+People and agents can work from the same committed policy in separate branches and checkouts. Give
+each PR its own base, head and verification results. Keep shared requirements, decisions and reviews in
+Git so a fresh checkout can recover the work. Local attempt markers and ignored receipts stay local.
+Choose descriptive IDs such as `INV-csv-quotes`, `PLAN-csv`, `WP-csv-cli` and `ISS-csv-export`.
+
+**Keep feature-specific active WPs off main.** If the only active WP allows `src/a`, an unrelated
+change to `src/b` triggers `out_of_scope` and stops `--run` before any test starts. For work spanning PRs,
+use a shared feature branch or agree on the scope of each independently deliverable change.
+
+Mark a WP done only when its work is complete. For a WP already in the base, raise its revision
+and obtain the owner's `amend` for the change. A new WP needs approval for its final version.
+Refresh the implementation review. The default selection drops a done WP's path, dependency and review checks.
+
+**On the PR that completes a WP**, keep the default check and also check the same base and candidate
+with the Plan and WP together, for example `--plan PLAN-csv --wp WP-csv-cli`. Include any other WPs
+needed to cover the PR. The Plan alone omits the done WP. The WP alone omits the Plan review.
+Both checks can use the same eligible evidence. Later unrelated PRs need no such extra check.
+
+This repository's advisory checks the default selection on the PR head. Native PR CI tests the
+proposed merge. If the target branch advances, compare the actual commits again.
+Keelume compares two endpoints directly. Pairing a newer base with an old head
+can make another PR's changes look like reversions. Update the branch or check a clean merge candidate
+against the intended base. Verify the combined result even when both heads passed separately.
+
+Independent branches can allocate the same decision ID or update the same review seat. Resolve the
+conflict against the accepted history. Keep the accepted decision, record the other authorized decision
+under a free ID with `decide` and update references such as an exception's `decision`.
+Reassess a conflicting review on the combined candidate.
+Confirm the resulting obligations, reviews and findings before asking the owner to merge.
 
 ### Independent CI verification
 
 For a project that needs independent verification, protect the workflow and pin a verified Keelume binary
 outside the candidate checkout. Set `BASE` and `CANDIDATE` from the PR event, check out a clean PR head
 and use the runner's trusted clock for the default UTC date. Review policy, commands and test changes independently.
+Use repository permissions and owner review to establish authority. Keelume cannot authenticate a name in Git.
 For an in-repo policy, clear any external root override. Checks inherit the environment. Run them
 in isolation without secrets or release permissions.
 
@@ -81,16 +139,41 @@ unset KEELUME_DIR
 keelume check --base "$BASE" --head "$CANDIDATE" --run --report-dir "$RUNNER_TEMP/keelume"
 ```
 
-Save the exit code and any reports with the job, even on failure. Use `--run` for independent verification.
+Save both commit IDs, the requested operation, the exit code and the reports even on failure. A preflight
+violation can prevent execution. JSON v1 alone cannot distinguish a blocked run from a check that never
+requested one. Read findings and obligation gaps even on exit 2. Keep the full suite's own exit status.
 
-To avoid a second run, substitute `--evidence CHECK=PATH` for `--run` only after verifying that trusted CI
-produced the reports for the same candidate, check definitions and environment. Native reports have no
-binding to the product tree. Check the case lists in the original reports to confirm that the reports
-alone cover every required case.
+To reuse existing reports with `--evidence CHECK=PATH`, verify two things before relying on them.
 
-A committed receipt can fill gaps even when an imported report contains zero cases. `PASS`, `direct` and
-the `evidence_inputs` totals cannot tell you which cases came from this CI run. Keep the full test suite
-and owner approval in the project's review process.
+1. Match each file's digest to a trusted producer job for the exact candidate and check definition.
+   For a CI matrix, verify the required jobs, hosts and profiles individually before pooling reports.
+   Two shards of one check can supply complementary cases. This cannot establish a pass on every host.
+   A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
+   cannot establish that the files were assigned correctly.
+2. Verify every required case against those reports alone. Even an empty report can combine with a
+   committed receipt. JSON v1 and the text input totals cannot establish which cases needed history.
+   Keep the check-to-file mapping with the job. If either check fails, investigate or collect fresh
+   evidence from a trusted run.
+
+A native import lasts one invocation. It creates no receipt. An explicit receipt needs a matching product
+tree, check ID, check definition and OS/architecture. A different commit alone is fine. A well-formed
+receipt that fails those checks can look like no input at all.
+
+### External governance
+
+An external policy has its own history. Keep the trusted governance base and candidate IDs alongside
+the product pair. From the product checkout, use a separate, clean governance checkout at the intended
+revision with only the expected records on disk, including ignored files.
+
+```sh
+keelume impact "$GOV_BASE" "$GOV_HEAD" --governance-dir "$GOV" --format json
+keelume check --base "$BASE" --head "$CANDIDATE" --governance-dir "$GOV"
+```
+
+The first command classifies changes between two governance commits. Inspect the actual changes and
+their authority separately. The second compares product commits, but reads governance from the external
+checkout's own HEAD and working files. It never inherits the first command's baseline. A policy reduction
+already committed there can escape that comparison.
 
 ### What travels with a handoff
 
@@ -100,15 +183,24 @@ If a blocking resolution needs an EV, inspect it for privacy and stage just its 
 `git add -f -- .keelume/evidence/EV-<id>.json` using the actual ID. Never edit a committed receipt.
 A new closure needs matching tree, check and host evidence. Only the worktree remembers its latest attempt.
 Repeat the check on the receiving host when fresh local proof is needed. A committed pass can predate a failure.
+Two receipts can have the same ID and differ only in `commit_sha`. In a Git conflict, compare all
+fields and keep the target branch's original receipt. Investigate any other difference before relying on it.
 
-For routine edits, summarize the change, verification and any remaining risk. Link the CI and advisory
-results instead of copying logs. At the 90% budget warning, link the CI step with per-file counts.
-For substantive handoffs, include the base, head, relevant records, outstanding IDs and next decision.
-Note concrete mistakes caught or avoidable work when observed.
+Use the [checks](#checks) below to choose the verification report. When handing off a commitment,
+include the base, head, relevant records, outstanding IDs and next decision. At the 90% budget warning,
+link the CI step with per-file counts. Note concrete mistakes caught or avoidable work when observed.
 
 ## Checks
 
-Run these with the pinned Rust toolchain before opening a pull request.
+Use the short report only for a PR confined to the [prose allowlist](tools/ci_scope.py) once CI confirms
+that scope. Summarize the change, verify examples, link policy checks and explain any remaining risk.
+
+For every other PR, including code, specifications, tests, tooling, mixed or uncertain changes, give the
+production and test line counts, production file count, four-host CI link and relevant CLI commands,
+exit codes and output. Check the advisory comparison and findings. The reporting rule is independent
+of whether the change needs a new governance record.
+
+For full verification, run these with the pinned Rust toolchain before opening a pull request.
 
 ```sh
 cargo fmt --all --check
@@ -124,8 +216,8 @@ python3 tests/test_dogfood.py target/release/keelume
 
 On Windows, run the Python commands with `python` instead of `python3`, and give the privacy and dogfood scripts `target/release/keelume.exe`.
 
-For changes confined to the [prose allowlist](tools/ci_scope.py), run the policy checks and verify
-any changed examples locally. The allowlist covers the README, contributor and agent guides, roadmap
+For prose-only changes, run the policy checks and verify any changed examples locally.
+The allowlist covers the README, contributor and agent guides, roadmap
 and existing Markdown templates. The PR still reports the required matrix names on Linux. Their summaries
 explain why no native build or smoke test ran. No archives or advisory evidence are produced.
 A documentation-only push to `main` skips both matrices.
@@ -145,29 +237,35 @@ cratelens check --strict-waivers --scenario dev --scenario release
 
 ## Guardrails
 
-These six rules keep the product small. CI checks the mechanical parts of the first three, and of the fifth from Slice 1 on; review enforces the rest.
+Keep each pull request focused on one outcome that the owner can review. Product changes must reach a
+working CLI command with end-to-end tests against the binary and focused unit tests. Leave library-only
+changes out.
 
-| Guardrail | What it requires |
-| --- | --- |
-| Reachable code only | Every production item in the three crates is reachable from the `keelume` binary, so do not land code for a later milestone. The CrateLens rule `cli-reachable-only` reports unreachable items as errors. It sets `include_tests = false`, so a test keeps nothing alive, and an implementation of a trait from another crate, derives included, counts only when its type is reachable. It does not check fields or enum variants, so review covers those. The rule relies on `publish = false` in every package. |
-| Budgets | `tools/check-budgets.py` caps production Rust code lines and files for the active milestone, limits direct dependencies to `ALLOWED_DEPENDENCIES` and rejects product-domain vocabulary in the core. The caps are in the table below. Only the owner may raise a cap or extend the list. |
-| Black-box specifications | `docs/REQUIREMENTS.md` stays within 260 lines and `docs/CORPUS.md` within 190, with no line wider than 120 columns. Every requirement can be tested by running the compiled binary. Leave out domain stories and Rust signatures. |
-| Vertical slices | A pull request delivers working commands with end-to-end tests against the compiled binary and focused unit tests. A library-only pull request is out of scope. |
-| Dogfood fixture | From Slice 1 on, CI runs the compiled binary on the synthetic hand-written fixture in `tests/fixtures/dogfood/` with `tests/test_dogfood.py`. Each TOML file there stays within 35 lines and no check list appears twice. The script checks both rules, runs `status` and `check` on a fresh checkout and pins the `policy_digest`, so every host must agree on it; a change to a fixture record updates that constant too. From Slice 2 on, one Linux job also runs it with `--run` using a temporary external Git root. In the product checkout, `check --run` runs Keelume's own tests through cargo-nextest and its architecture policy through CrateLens, every obligation passes on their outputs with no failed case, and the receipts credit a second `check`. Keelume shows nothing that a check prints, so when that run ends INCOMPLETE the script reruns a check with a finding only if it left no output file, then prints the end of its diagnostic output. This preserves the original JUnit report. |
-| Heldout gate | From Slice 2 on, the same Linux job composes three pinned public projects (hexyl, markupsafe and go-humanize) into one checkout, runs their own test tools and CrateLens on them unmodified, and makes exactly the three `keelume check --evidence` calls of `docs/CORPUS.md` on the raw outputs, with `tests/heldout.py`. It records the upstream commits, the producer commands and versions and each output's SHA-256 before the first call. |
-| Owner review | One pull request per milestone. Report the production and test code line counts, file count, green four-host CI run and live command output, then wait for approval. |
+- **Reachability.** In all three crates, the CrateLens `cli-reachable-only` rule treats unreachable
+  production items as errors. With `include_tests = false`, tests cannot keep an item alive.
+  Implementations of external traits, including derives, count only on reachable types. Review fields
+  and enum variants manually. Keep `publish = false` in every package.
+- **Specifications.** Document only observable CLI behavior. Keep `docs/REQUIREMENTS.md` within 260 lines
+  and `docs/CORPUS.md` within 190, both at most 120 columns wide. Leave out domain stories and Rust signatures.
+- **Dogfood.** Full CI runs [the fixture](tests/fixtures/dogfood/) through the [CLI test](tests/test_dogfood.py)
+  on each host. Hand-written TOML files stay within 35 lines and never repeat check lists. Keep the pinned
+  `policy_digest` in sync with fixture changes. The Linux integration job uses a temporary external root,
+  runs cargo-nextest and CrateLens through `check --run`, requires all obligations to pass with no failed
+  cases, then verifies receipt reuse. Diagnostic reruns preserve existing output files.
+- **Heldout projects.** The same job runs [three pinned projects](tests/heldout.py) with their test tools
+  and CrateLens. Record upstream commits, commands, versions and report hashes before the three
+  `check --evidence` calls in [the heldout gate](docs/CORPUS.md#heldout-gate). Keep the raw outputs intact.
+- **Owner review.** Each PR needs owner approval to merge. Independent PRs can proceed in parallel.
 
-| Milestone | Production code lines | Production files |
-| --- | --- | --- |
-| Reset | 450 | 12 |
-| Slice 1 | 1,500 | 18 |
-| Slice 2 | 2,600 | 30 |
-| Slice 3 | 4,300 | 42 |
-| Slice 4 | 5,250 | 55 |
+### Current budget
 
-A production code line is a line of a `.rs` file under `crates/` that is not blank and does not start with `//` once its indentation is removed, except in integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. Block comments count as code, so write comments with `//`. The guard counts test code lines by the same rule and reports them separately. The pull request that starts a milestone sets `ACTIVE` in the budget guard.
+`tools/check-budgets.py` limits production Rust to 5,250 lines across 55 files, enforces the direct
+dependency allowlist and rejects product-domain vocabulary in the core. Only the owner may raise limits
+or extend the allowlist.
 
-A cap is a tripwire and not a target, so never compress code or delete comments to get under it. At the 90 percent warning (4,725 lines for Slice 4), report per-file counts to the owner. Unless the owner has already authorized continuing within the cap, stop for a scope or budget decision.
+A production code line is a line of a `.rs` file under `crates/` that is not blank and does not start with `//` once its indentation is removed, except in integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. Block comments count as code, so write comments with `//`. The guard counts test code lines by the same rule and reports them separately.
+
+Keep room for maintenance. Never compress code or delete comments to get under a cap. At the 90 percent warning (4,725 lines), report per-file counts to the owner. Unless the owner has already authorized continuing within the cap, stop for a scope or budget decision.
 
 The guard reads files and lines, not Rust, so review covers what it cannot see: code pulled in with `#[path]` or `include!`, a path dependency that points outside `crates/`, and long lines kept by `#[rustfmt::skip]`. Keep a multi-line string fixture in a unit test module indented, or load it with `include_str!`, because a line that starts with `}` ends the test block for the guard and the rest of the block would count as production.
 
@@ -193,10 +291,13 @@ Before adding a defense, ask what concrete harm a real user would suffer without
 
 Output, diagnostics, reports and written records name product files by forward-slash workspace-relative path and governance records by logical ID. Never emit an absolute path, a governance location, a user name or an environment value. Never echo argument text, decoder input or raw tool output. Use public logical IDs in policy. Producers may embed private values in test names. Keep undeclared case components opaque even in receipts and diagnostics.
 
-## Reviewing a slice
+## Reviewing a product change
 
 Use the [roadmap](docs/ROADMAP.md) for the product boundary and findings from the handoff trial.
 Check correctness, regression, practicality, simplicity, proportionality and maintainability.
-Trace each judgment to one implementation in `keelume-core`. In an isolated copy, invert one shared rule,
-rebuild the CLI and compare each affected command, report and written record with the original. Include an
-unaffected control. Keep the mutation out of production. Record the commands, outcomes and any limits in the PR.
+Trace each judgment to one implementation in `keelume-core`.
+
+For changes to shared judgment, verify that the affected commands follow the same rule.
+In an isolated copy, invert one shared rule, rebuild the CLI and compare each affected command, report
+and written record with the original. Include an unaffected control. Keep the mutation out of production.
+Record the commands, outcomes and any limits in the PR.

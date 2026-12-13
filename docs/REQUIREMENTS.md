@@ -1,6 +1,7 @@
 # Keelume v2 requirements, observed by running the compiled `keelume`
-A requirement and the commands and flags it defines ship in its tagged milestone. Commands except `doctor` take
-`--governance-dir DIR`. `F` is `text|json|markdown`, DATE `YYYY-MM-DD` (`--as-of`: today, UTC). Root records hold
+## Commands and records
+Commands except `doctor` take `--governance-dir DIR`. `F` is `text|json|markdown`.
+DATE uses `YYYY-MM-DD` (`--as-of` defaults to today, UTC). Root records hold
 `schema_version = 1`; `?` marks optional fields, `(a|b)` values; check lists map surfaces to `<check>[:<case>]`.
 ```text
 keelume init [--in-repo | --governance-dir DIR]
@@ -33,77 +34,81 @@ issues/ISS-*.toml  id revision title status(open|resolved|deferred|withdrawn) or
 evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os arch) raw_sha256 commit_sha counts
   results([{id, outcome(pass|fail|skip|error)}])
 ```
-- GEN-01 (Reset) A sole `-h`/`--help` prints usage naming exactly the shipped commands, a sole `-V`/`--version`
+## Command line, privacy and governance roots
+- GEN-01 A sole `-h`/`--help` prints usage naming exactly the shipped commands, a sole `-V`/`--version`
   `keelume <workspace version>`, on stdout, exit 0. No argument, an unknown command or flag, a missing, extra, repeated,
   malformed or non-Unicode argument prints just `keelume: invalid arguments; see 'keelume --help'` on stderr, exit 3.
-- GEN-02 (Reset) Exits rank `CONFIG_ERROR` 3 > `INCOMPLETE` or `CONFLICT` 2 > `VIOLATION` 1 > `PASS` 0: a judgment exits
+- GEN-02 Exits rank `CONFIG_ERROR` 3 > `INCOMPLETE` or `CONFLICT` 2 > `VIOLATION` 1 > `PASS` 0: a judgment exits
   with its worst outcome, judging each obligation alone and reporting every finding; `OBSERVED` (0) arises only per
   CHECK-02. Exit 3 prints one stderr line, `keelume: <reason>`, echoing no argument or decoder input. Validate before
   running commands or publishing files. An I/O error cannot undo a command, an attempt marker or a published file.
-- GEN-03 (Reset) Targets: `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`,
+- GEN-03 Targets: `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`,
   `aarch64-unknown-linux-gnu` (glibc <= 2.35); offline, no telemetry. Output and written files show forward-slash
   workspace- or root-relative paths and IDs, never an absolute path, root location, user name or environment value.
   Policy authors supply public logical IDs. In reports and receipts each `::` part of a producer case ID absent from
   that check's declared locators is shown as `#` and its lowercase SHA-256. This keeps suffix matching and ambiguity.
-- DOCTOR-01 (Reset) `doctor` prints exactly `Version: <version>`, `Target: <GEN-03 triple>` and
+- DOCTOR-01 `doctor` prints exactly `Version: <version>`, `Target: <GEN-03 triple>` and
   `Git: <dotted numeric version>`, no verdict, exit 0; else it exits 3 with `keelume: this platform has no native
   Keelume release` or, failing only Git, `keelume: Git is unavailable`.
-- GEN-04 (Slice 1) Commands except `doctor` need a Git work tree; the root is `--governance-dir`, else
+- GEN-04 Commands except `doctor` need a Git work tree; the root is `--governance-dir`, else
   `KEELUME_DIR`, else top-level `.keelume/`; an external root's base side is its own `HEAD`, head side its files.
   External governance rejects inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_OBJECT_DIRECTORY` (exit 3).
   An unborn branch or a readable commit without a policy supplies no base. An unreadable external HEAD exits 3.
   Exit 3: no root (but `init`, CHECK-02), a missing named root (but `init`), one in the work tree or out of Git.
-- GEN-05 (Slice 1) `--format` (default `text`) alters no verdict or exit. The `check` JSON report is one
+- GEN-05 `--format` (default `text`) alters no verdict or exit. The `check` JSON report is one
   `keelume-report` v1 object, identical on all targets. It holds, in order, `schema_version`, `trust_tier`
   (`external-governance-dir` for an external root, else
   `advisory-in-repo`), `governance_changes` (`{id, change}`: `added`, `modified`, `deleted` since the base side),
   `policy_digest`, `counts` (measured `passed`, `failed`, `skipped`, or `null`), `tree_sha`, `as_of`, `verdict`,
   `obligations` (`<INV or REQ>/<surface>`, with `verdict`, `evidence_method`, `evidence`, `missing` `{code, id}` gaps,
   CONFLICT `witnesses`, `overlap`), `findings` (`{verdict, code, subject}`) and `notices` (`{code, subject}`).
-- STORE-01 (Slice 1) Readers exit 3, naming the file, on a file over 4 MiB, malformed TOML or JSON, `schema_version` not
+## Records, initialization and status
+- STORE-01 Readers exit 3, naming the file, on a file over 4 MiB, malformed TOML or JSON, `schema_version` not
   1 (`unsupported_schema_version`, before later faults), an unknown, missing, duplicate or mistyped field, an `id`
   unlike its path (`keelume.toml`: the project ID), a name outside 1 to 64 of `A-Za-z0-9_-`, a duplicate ID, a dangling
   reference (bar decision targets), an INV or requirement without a surface, an empty `command`, program name,
   `default` seat list or check list, or a `min_keelume_version` above the binary's (SemVer order).
   Each check, exception and rebind is a TOML table (inline or otherwise). Positional arrays exit 3.
-- STORE-02 (Slice 1) Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
+- STORE-02 Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
   No component of an `output` or WP `allowed_paths` entry may be a symbolic link in the head or on disk when running.
-- STORE-03 (Slice 1) Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
+- STORE-03 Record digests are lowercase hex SHA-256 of decoded content, blind to comments, key order, layout
   and line endings; `policy_digest` covers `keelume.toml` and INV, PLAN, WP and DEC records. A decision binds an INV's
   digest without `[[exceptions]]`.
-- STORE-04 (Slice 2) Record writers except `init` lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and
+- STORE-04 Record writers except `init` lock `<root>/.keelume.lock` (exit 3 after 10 s without it) and
   preserve concurrent records. `DEC-NNNN` takes the next free number from `0001`. A receipt ID is `EV-` and the
   first 12 hex digits of the digest of its `check_id` to `raw_sha256`. Neither is rewritten.
   Reports and receipts are staged together and replaced atomically per file.
   A second concurrent `--run` in one work tree exits 3. Separate work trees can run against the same external root.
-- STORE-05 (Slice 1) An INV's `revision` never falls from the root's base to head side and rises with any change but to
+- STORE-05 An INV's `revision` never falls from the root's base to head side and rises with any change but to
   check lists or `[[exceptions]]`, else VIOLATION `revision_not_raised`.
-- INIT-01 (Slice 1) `init` creates the root (`--in-repo`: `.keelume/`) with only `keelume.toml`: `id = "project"`, the
+- INIT-01 `init` creates the root (`--in-repo`: `.keelume/`) with only `keelume.toml`: `id = "project"`, the
   binary's version as `min_keelume_version`, `[review_seats] default = ["review"]`; exit 0, and reruns change no byte.
-- STATUS-01 (Slice 1) `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0.
+- STATUS-01 `status` lists record digests, exception states and pending items (not PASS in `check`), exit 0.
   An INV with exceptions also shows the `bound_digest` without them, for writing a decision.
   `--compact` prints `policy_digest`, `pending_count`, `blockers` (first 10 by ID), `truncated`, `next_permitted`
   (`check`, plus `review` for `--role verifier` or `decide` for `--role owner`) and `next`
   (`check`, or `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
-- CHECK-01 (Slice 1) `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
+## Product snapshots, commitments and waivers
+- CHECK-01 `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at
   both refs. A bad ref exits 3; assume-unchanged, skip-worktree or unmerged entries are INCOMPLETE `hidden_index_entry`.
   When judging or running in the work tree, tracked or staged `.keelume-local.toml` exits 3. Submodules with modified
   or untracked files are INCOMPLETE `dirty_submodule`; a gitlink records only a commit.
-- CHECK-02 (Slice 1) Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
+- CHECK-02 Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
   `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured`, inert with a root; `.keelume/` on the base side
   alone exits 3. Without an active INV: INCOMPLETE `no_active_commitments`. Each active INV surface is an obligation
   `<INV>/<surface>`, PASS without a `missing` gap, else as its worst (EVID-02; `no_evidence`: a check without input).
-- CHECK-03 (Slice 1) An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
+- CHECK-03 An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
   `scope`, dates, current `target_revision` and STORE-03 `target_digest` (else VIOLATION `unauthorized_exception`).
   The scope labels the INV-wide waiver. Decisions are live unless a `withdraw` targets them. At
   `as_of` it is `upcoming` or `expired` (notices) or `active` (`valid_from` to `expires_on` inclusive). An active,
   authorized one waives every surface of its INV (PASS, `evidence_method` `none`); two active on one INV and `scope`
   are CONFLICT `overlapping_exceptions` (decision chains as `witnesses`, shared dates as `overlap`).
-- RUN-01 (Slice 2) `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Only these violations
+## Check execution and output
+- RUN-01 `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Only these violations
   prevent execution: `protected_path`, `out_of_scope`, `unauthorized_change`, `unauthorized_exception`,
   `revision_not_raised`, `decision_changed`, `evidence_changed` and `issue_changed`. Evidence gaps and failures allow
   retry. `open_finding`, `open_issue` and `unmet_dependency` prevent PASS but allow checks to run and write receipts.
@@ -113,7 +118,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Protect ASCII case aliases on every host and other spellings that resolve to the same file on disk, even after
   a case-only rename. Never use the top-level local settings file as output.
   Only a regular file with no symbolic link in its path after execution can supply file evidence.
-- RUN-02 (Slice 2) A timeout kills the direct child, its run ending within 5 s. Limit evidence to 4 MiB, whether a file
+- RUN-02 A timeout kills the direct child, its run ending within 5 s. Limit evidence to 4 MiB, whether a file
   or stdout. Discard stderr and, with `output`, stdout regardless of log volume. A run is
   INCOMPLETE, crediting nothing, on `not_run` (no start or decodable output), `timeout`, `signal`, `output_truncated`,
   `unreaped` (pipes open 5 s past exit) or `command_failed` (nonzero exit, no failure). After each child, a change to
@@ -126,7 +131,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `--report-dir DIR` writes `DIR/keelume-report.json` and `.md`. Before execution and again before writing, exit 3 for
   a directory in either file's place, a non-directory parent, unresolved `..` or a destination in the governance root.
   Compare names as in STORE-02 even when the root is absent. An ignored or external DIR keeps the tree unchanged.
-- EVID-01 (Slice 2) `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
+## Evidence, receipts and case matching
+- EVID-01 `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
   for a receipt. Head-side receipts count too.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
@@ -135,7 +141,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   A direct input need not be a fresh run. A native report has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
-- RUN-03 (Slice 2) A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
+- RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
   supply cases missing from that run, even when it yields no usable input or is voided. On WORKTREE, `check` and
   `status` automatically credit only the latest local attempt's receipt per root, tree, check ID and digest, OS and
   architecture. Starting an attempt clears that selection until it leaves a receipt. An interrupted or timed-out run
@@ -143,14 +149,14 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Renaming a checkout with its Git directory keeps its in-repo selection. External roots are keyed by resolved path.
   A commit head or a checkout with no such attempt uses all matching receipts of its own head side. An explicit
   receipt is always judged under EVID-01.
-- EVID-02 (Slice 2) Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
+- EVID-02 Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
   (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
   Report ambiguity separately. Keep the conflict, failure or non-execution of the unambiguous inputs.
-  From Slice 3, PASS with failed cases in credited inputs adds one `unlisted_failed_case` notice per affected check.
+  PASS with failed cases in credited inputs adds one `unlisted_failed_case` notice per affected check.
   Show its check ID in all formats. Exit remains 0. A selected pass does not certify the entire test suite.
-- EVID-03 (Slice 2) `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
+- EVID-03 `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
   case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails,
   `<skipped>` (xfail too) and `<error>` never pass. `go-test` (`go test -json`) names tests `<Package>::<Test>` by final
   action. Every event needs a nonblank `Action`, every test a nonempty package and every pass a final package action.
@@ -158,45 +164,47 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   (case `<Package>`) are `not_executed`. An entry `E` names each case whose ID is `E` or ends in `::E`.
   `cratelens-v2` output is one case (`:<case>` entries exit 3),
   passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
-- GUARD-01 (Slice 2) A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
+## Authorization, scope and decisions
+- GUARD-01 A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
   bound to the base INV's revision and STORE-03 digest, else VIOLATION `unauthorized_change`. Altered DECs and EVs
   are VIOLATION `decision_changed` and `evidence_changed`.
-- WORK-01 (Slice 3) `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); take
+- WORK-01 `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); take
   their union by ID. Keep INVs. Active Plans avert `no_active_commitments`. Each selected requirement surface is
   an obligation `<REQ>/<surface>` over its positive and negative entries. INCOMPLETE: no active or done owner
   (`unowned_requirement`); no positive or negative entry, or a surface without one (`unpaired_requirement`).
-- WORK-02 (Slice 3) Exit 3: a requirement owned twice, no entries at all, a surface outside `surfaces`, an entry in
+- WORK-02 Exit 3: a requirement owned twice, no entries at all, a surface outside `surfaces`, an entry in
   both `in_scope` and `out_of_scope`, a `depends_on` cycle. An unfinished dependency gives VIOLATION `unmet_dependency`.
-- WORK-03 (Slice 3) With WPs selected, changed product paths (both rename sides) must lie by whole components in their
+- WORK-03 With WPs selected, changed product paths (both rename sides) must lie by whole components in their
   `allowed_paths`, else VIOLATION `out_of_scope`; a path in two is notice `collision`; `ignore` hides no file there.
   Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
   the same content there changes neither `tree_sha` nor review freshness. CHECK-01 still protects the real index.
-- GUARD-02 (Slice 3) STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped
+- GUARD-02 STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped
   `approve` for the current revision and digest. STORE-05 also covers issues. Issue changes follow ISSUE-01.
-- IMPACT-01 (Slice 3) `impact` reads the root at `BASE` and `HEAD` of its repository (bad ref: exit 3), printing per INV
+- IMPACT-01 `impact` reads the root at `BASE` and `HEAD` of its repository (bad ref: exit 3), printing per INV
   and requirement both sides' `requirement_digest` and `verification_digest` and a `class`: `unchanged`,
   `verification_only_changed`, `requirement_changed` (also if new), `removed` (absent or withdrawn) or `unknown` (a side
   not decoding: exit 2; else 0). The first digest covers `id`, `revision`, `statement` or `summary`, `beneficiaries`,
   surfaces and `[[exceptions]]`, the second check lists and the `[checks.<name>]` named, nothing else.
   JSON holds `entries` by ID with `base` and `head` digest pairs (null if absent), `class`, and lists `unknown_sides`.
-- DECIDE-01 (Slice 3) `decide` writes `decisions/DEC-NNNN.toml` from its flags and the target's current `revision` and
+- DECIDE-01 `decide` writes `decisions/DEC-NNNN.toml` from its flags and the target's current `revision` and
   digest, printing the ID, exit 0. Exit 3, writing nothing: an unknown target; `exception` or `release` without
   `--scope`; `exception` without `--valid-from` and a later `--expires`; `rebind` without `--rebind` or ISS target.
   Both readers and writers require STORE-01 names for `by` and `target`, nonblank `reason` and any supplied `scope`,
   and valid calendar dates. Only `rebind` accepts `rebinds` and requires at least one pair of names. Violations exit 3.
   A stored decision may name a target that no longer exists. `decide release` records a decision only.
-- REVIEW-01 (Slice 3) `review` replaces only `reviews/<target>/<seat>.toml`, recording the target's `revision` and
+## Reviews and issues
+- REVIEW-01 `review` replaces only `reviews/<target>/<seat>.toml`, recording the target's `revision` and
   digest and both digests of each requirement it owns or holds; it prints that path, exit 0. `--spec-only` (the `--plan`
   default) records `spec`, `--candidate REF` (the `--wp` default, `HEAD`) `implementation` and REF's product `tree_sha`.
   WP implementation reviews store `reviewed_scope_digest` over the recursive Git entries under `allowed_paths`.
   A symbolic link in any component of those paths in the candidate commit exits 3 before replacing the seat.
-- REVIEW-02 (Slice 3) A Plan needs the `default` seats, a WP those of its `risk_tags` (none: `default`); unknown seats
+- REVIEW-02 A Plan needs the `default` seats, a WP those of its `risk_tags` (none: `default`); unknown seats
   exit 3. A seat is met by a review passing both conclusions with all digests current, for a WP an `implementation`
   whose files under `allowed_paths` at `reviewed_tree_sha` equal the candidate's; else INCOMPLETE `missing_seat` or
   `stale_review`, but a current `fail` is VIOLATION `review_failed`. A target author, or an actor holding another of its
   seats, cannot review: `review` exits 1 writing nothing, `check` reports VIOLATION `self_review` or `reviewer_reused`.
-- REVIEW-03 (Slice 3) `--finding` takes one JSON object per finding. Malformed data, an `obligation` outside the target,
+- REVIEW-03 `--finding` takes one JSON object per finding. Malformed data, an `obligation` outside the target,
   an undeclared `check` or unsupported closure exits 3 without writing. Match by target and finding ID across seats.
   Keep the obligation `<REQ>/<surface>` and its optional entry `check` fixed. A blocking finding must name the entry
   if the positive and negative lists together use more than one check ID (exit 3 on read or write if omitted).
@@ -209,16 +217,17 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   blocking finding gives VIOLATION `open_finding`. A blocker open at base persists until backed even if its
   finding, review, obligation or WP disappears or the WP becomes done. A known finding may be invalidated
   after its obligation disappears.
-- ISSUE-01 (Slice 3) An `open` issue whose `current_binding` is a judged INV, Plan, requirement or WP is VIOLATION
+- ISSUE-01 An `open` issue whose `current_binding` is a judged INV, Plan, requirement or WP is VIOLATION
   `open_issue`; a `deferred` one needs `reason` and `revisit_conditions` (else exit 3) and `status` lists it. From the
   base side, a changed `origin_ref` or `user_origin`, a deleted issue, `current_binding` moved without a live `rebind`
   on it naming that `from` and `to`, or `withdrawn` without a live `withdraw` is VIOLATION `issue_changed`.
   Bind rebinds to the new version and withdrawals to the base version. Full status lists deferred IDs in `deferred`.
-- CHECK-04 (Slice 4) Text and Markdown `check` reports open with `comparison: BASE -> CANDIDATE` for the product.
+## Comparison and evidence summaries
+- CHECK-04 Text and Markdown `check` reports open with `comparison: BASE -> CANDIDATE` for the product.
   Show resolved full commit IDs, labeling the default or explicit HEAD base as `HEAD (<id>)`. A work tree candidate
   reads `WORKTREE`. Never echo other ref names. For an external root, add `governance: external HEAD -> WORKTREE`
   or `governance: no external base -> WORKTREE` when no base policy exists. Do not disclose the directory.
-- CHECK-05 (Slice 4) Next show `verdict`, then `violations` and its count. List each VIOLATION finding by code and
+- CHECK-05 Next show `verdict`, then `violations` and its count. List each VIOLATION finding by code and
   subject, then one `failed_case` per obligation with at least one failing gap, naming the obligation. Keep these
   visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
   counts obligations judged INCOMPLETE. The two counts can overlap. End the opening with
