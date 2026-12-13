@@ -59,6 +59,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P13 (EVID-01) C: with `pass` -> 0 citing `raw_sha256`, no path, `pass` twice counting once; P11's receipt read at
   `H2`, another commit of `H`'s tree -> 0 `reused`. N: `--evidence nope=out/pass.xml`, a missing file or
   `receipt=out/pass.xml` -> 3; that receipt alone but with another `check_digest` or `os` -> 2 `no_evidence`.
+  C: supply a valid report or receipt padded to exactly 4 MiB -> 0. N: one more byte -> 3 naming the limit.
   C: rename `unit` to `-unit`, then `--evidence -unit=out/pass.xml` -> 0.
 - P14 (EVID-02) C: with `pass` -> 0, `counts.passed = 2`. N: `fail` -> 1 `failed_case`, `worker` still PASS; `skip` -> 2
   `not_executed`; required `demo::gone` -> 2 `missing_required_id`; `demo::ok` twice -> 2 `ambiguous_locator`; a bare
