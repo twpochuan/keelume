@@ -2,47 +2,63 @@
 
 # Keelume
 
-**Keep building without forgetting what matters.**
+**Keep track of what your software is supposed to do.**
 
-Catch missing tests and see which requirements changed, right in your local Git repository.
+A local CLI for tracking software requirements, the tests that verify them, and the decisions that change them.
 
 [![CI](https://github.com/twpochuan/keelume/actions/workflows/ci.yml/badge.svg)](https://github.com/twpochuan/keelume/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/twpochuan/keelume?label=release&color=blue)](https://github.com/twpochuan/keelume/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[Try it locally](#try-it-locally) · [Pick up where you left off](#pick-up-where-you-left-off) · [Optional CI](#optional-ci) · [Limits](#what-a-pass-means) · [CLI reference](docs/REQUIREMENTS.md)
+[How it works](#one-requirement-through-a-rewrite) · [Try it locally](#try-it-locally) · [Pick up where you left off](#pick-up-where-you-left-off) · [Optional CI](#optional-ci) · [Limits](#what-a-pass-means) · [CLI reference](docs/REQUIREMENTS.md)
 
 </div>
 
 ---
 
-Six months after fixing a tricky bug, you rewrite your importer. Every test passes.
-**Did the regression test for that bug actually run?**
+Git shows you how your code changed. Your test runner tells you which tests passed.
 
-Keelume is an offline command-line tool. Pick a few tests you can't afford to lose and record
-them in Git. If one goes missing from a run, you get its name. If you removed it from the list,
-you can check whether you recorded why.
+**After six months of changes, are you still testing what you agreed to build?**
 
-**No GitHub account, remote, CI pipeline, or coding agent required.**
+Write a requirement and the names of its tests in a small TOML file. Commit it alongside your code.
+`keelume check --run` runs your existing test command and compares the results with that list.
+Choose an earlier commit or tag to see what changed and whether someone recorded why.
 
-## A missing test can't fail.
+You can do all of this offline in a local Git repository. No server, GitHub account, CI pipeline,
+or coding agent required.
 
-Your CSV importer once read `"Lee, Sam",42` as three fields. You fixed it, wrote
-`test_quoted_comma`, and saved the requirement in Git.
+## One requirement through a rewrite
 
-Later, you rename `test_names.py` to `names.py`. The test is still there, but pytest no longer
-discovers it. The only other test passes.
+### What did we agree to build?
+
+Your CSV importer should read `"Lee, Sam",42` as two fields. You already have tests for plain
+and quoted names. Here's the part of `.keelume/invariants/INV-CSV.toml` that connects them to the rule.
+
+```toml
+statement = "A comma inside a quoted field stays in that field."
+
+[surface_checks]
+parser = ["pytest:test_plain", "pytest:test_quoted_comma"]
+```
+
+The `statement` tells a reader what the importer should do. The `parser` list tells Keelume which
+cases to look for in the pytest report. Both pass, so you tag this version `csv-v1`.
+
+### Are we still testing it?
+
+During a rewrite, you rename `test_names.py` to `names.py`. The quoted comma test is still there,
+but pytest no longer discovers it.
 
 | What you run locally | What you learn |
 | --- | --- |
 | `python3 -m pytest -q` | One test passed. Exit 0. |
 | `keelume check --run` | `INCOMPLETE`. The report names `pytest:test_quoted_comma` as missing. Exit 2. |
 
-The report gives you a test name to look up. In this case, renaming the file back is enough.
+Renaming the file back lets pytest find the test again.
 
-## Plans change. What still holds?
+### What changed, and why?
 
-What if you also removed the test from the list and committed the change?
+What if someone instead removes the missing test from the list and commits the edit?
 
 ```diff
  [surface_checks]
@@ -50,7 +66,7 @@ What if you also removed the test from the list and committed the change?
 +parser = ["pytest:test_plain"]
 ```
 
-Compare today's work with `csv-v1`, a local tag you made when both cases passed.
+Compare the current version with the tag you saved.
 
 ```sh
 keelume impact csv-v1 HEAD
@@ -58,7 +74,7 @@ keelume check --base csv-v1 --run
 ```
 
 `impact` reports `verification_only_changed`. The rule about quoted commas stayed the same.
-The list of required tests changed. Here's the relevant part of the `check` report.
+The list of required tests changed. With no recorded decision for that edit, `check` reports a violation.
 
 ```text
 verdict: VIOLATION
@@ -66,8 +82,9 @@ violations: 1
   unauthorized_change: "INV-CSV"
 ```
 
-**Did I forget it, or did I decide to drop it?** Restore an accidental omission. For an intentional
-change, record the reason with `keelume decide`. You can find it next time without searching old chats.
+If the edit was accidental, restore the filename and the list. For a deliberate change, use
+`keelume decide` to record the reason and commit it with the revised requirement. The walkthrough
+below shows both paths.
 
 ## Try it locally
 
@@ -84,7 +101,8 @@ Put `keelume` on your PATH and run `keelume doctor` to check the binary and Git.
 <summary><strong>Run the CSV example from scratch, entirely on your machine</strong></summary>
 
 Use a fresh POSIX shell with Git configured for local commits, Python 3 and pytest.
-Run these blocks in order in the same shell. Everything goes into a temporary repository with no remote.
+Run these blocks in order in the same shell. Steps 2 and 3 return nonzero exit codes on purpose.
+Everything goes into a temporary repository with no remote.
 
 **1. Save a working version.** The two TOML files describe the test command and the behavior to preserve.
 
@@ -175,8 +193,8 @@ keelume impact csv-v1 HEAD
 keelume check --base csv-v1 --run --report-dir reports/changed
 ```
 
-The remaining case has a passing receipt. Keelume still flags the change to `INV-CSV` and exits 1
-before starting pytest.
+Keelume can reuse the passing result for the remaining test from step 2. It still flags the change
+to `INV-CSV` and exits 1 before starting pytest.
 
 **4. Fix the oversight.** Restore test discovery and the original list in the demo repository.
 
@@ -190,11 +208,33 @@ keelume status --compact
 ```
 
 Both tests pass again and `pending_count` returns to zero. You kept the original requirement,
-so no new decision was needed. The four folders under `reports/` contain Markdown and JSON from each check.
+so no new decision was needed.
+
+**5. Record an intentional change.** Suppose users also rely on plain, unquoted imports.
+Make that behavior an explicit part of the requirement. The existing `test_plain` already checks it.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+path = Path(".keelume/invariants/INV-CSV.toml")
+text = path.read_text().replace("revision = 1", "revision = 2")
+path.write_text(text.replace('statement = "', 'statement = "An unquoted comma separates fields. '))
+PY
+
+keelume decide amend --target INV-CSV --by maintainer \
+  --reason "Customers rely on imports with unquoted names as well as quoted names."
+git add .keelume/invariants/INV-CSV.toml .keelume/decisions/DEC-0001.toml
+git commit -qm "Require plain and quoted CSV fields"
+keelume impact csv-v1 HEAD
+keelume check --base csv-v1 --run --report-dir reports/amended
+```
+
+This time `impact` reports `requirement_changed`. The decision in `.keelume/decisions/DEC-0001.toml`
+records the reason for revision 2. Both required tests pass and `check` returns `PASS`.
 
 </details>
 
-### Start with one bug you don't want back
+### Start with one requirement in your project
 
 Keep your existing test runner. Keelume reads JUnit XML (pytest, cargo-nextest, Vitest),
 Go test JSON and CrateLens v2 reports.
@@ -205,7 +245,8 @@ Go test JSON and CrateLens v2 reports.
 3. Ignore generated output and routine receipts. Run `keelume check --run`, then commit both TOML files.
    Save the commit ID or tag it locally.
 
-Choose just the cases you would be surprised to lose. When you rename one, update its entry too.
+If you rename a required test later, update its entry and record the change with `keelume decide amend`
+as in step 5. Commit the updated list and the decision together.
 [See one of Keelume's own requirements](.keelume/invariants/INV-001.toml).
 
 ## Pick up where you left off
@@ -306,8 +347,9 @@ If you just need a reminder, a checklist may be enough. In our [handoff trial](d
 a one-page log and Keelume both led incoming agents to the right next step. Keelume reran 17 tests
 to collect two new results.
 
-Keelume is most useful when you want to repeat the comparison after each rewrite,
-including the times you no longer remember which tests to look for.
+Keelume is most useful when the same behavior needs to survive several rewrites or handoffs.
+You maintain the list as requirements evolve. On the next run, Keelume can name the missing test
+even if nobody remembers to look for it.
 
 ---
 
