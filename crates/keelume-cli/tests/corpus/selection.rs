@@ -1,9 +1,9 @@
-//! P18: local ignores still respect work package paths as indexed by Git.
+//! Plan and work package selection, including Git paths under local ignores.
 
 use super::fixture::{COPY, Demo, INV, edit, emit, put};
-use super::planned::{WP, second_wp, setup};
-use super::{codes, receipts};
-use serde_json::Value;
+use super::planned::{PLAN, PLAN_TEXT, SECOND_WP, WP, WP_TEXT, pass_review, second_wp, setup};
+use super::{codes, receipts, taken, with_run};
+use serde_json::{Value, json};
 use std::fs;
 
 fn query(demo: &Demo, args: &[&str], exit: i32) -> Value {
@@ -12,6 +12,62 @@ fn query(demo: &Demo, args: &[&str], exit: i32) -> Value {
     let result = demo.keelume(&[args, &["--format", "json"]].concat());
     assert_eq!(fs::read(index).unwrap(), before);
     result.report(exit)
+}
+
+#[test]
+fn an_empty_plan_reports_empty_selection_without_changing_review_outcomes() {
+    let demo = Demo::new("empty-plan", false, |files| {
+        files.remove(INV);
+        let header = PLAN_TEXT.split_once("[[requirements]]").unwrap().0;
+        files.insert(PLAN, format!("{header}requirements = []\n"));
+    });
+    let pending = demo.check(&[]).report(2);
+    assert_eq!(
+        codes(&pending, "findings"),
+        ["missing_seat PLAN-001/review"]
+    );
+    pass_review(&demo, "PLAN-001");
+    let reviewed = with_run(&demo, &["--plan", "PLAN-001"]).report(0);
+    assert_eq!(reviewed["verdict"], "PASS");
+    assert_eq!(reviewed["obligations"], json!([]));
+    assert_eq!(taken(&demo), "");
+    assert_eq!(
+        query(&demo, &["status", "--compact"], 0)["pending_count"],
+        0
+    );
+    assert_eq!(codes(&reviewed, "notices"), ["empty_selection demo"]);
+    assert_eq!(pending["notices"], reviewed["notices"]);
+}
+
+#[test]
+fn a_wp_owning_nothing_reports_empty_selection_only_when_checked_alone() {
+    let demo = setup("empty-wp", |files| {
+        files.remove(INV);
+        files.insert(SECOND_WP, WP_TEXT.replace("WP-001", "WP-002"));
+        edit(SECOND_WP, r#"["REQ-01"]"#, "[]")(files);
+    });
+    pass_review(&demo, "WP-002");
+    let whole = demo
+        .check(&["--plan", "PLAN-001", "--wp", "WP-002"])
+        .report(2);
+    assert_eq!(whole["obligations"][0]["id"], "REQ-01/api");
+    assert_eq!(whole["obligations"][0]["missing"][0]["code"], "no_evidence");
+    assert_eq!(whole["notices"], json!([]));
+    let alone = with_run(&demo, &["--wp", "WP-002"]).report(0);
+    assert_eq!(alone["verdict"], "PASS");
+    assert_eq!(alone["obligations"], json!([]));
+    assert_eq!(taken(&demo), "");
+    assert_eq!(codes(&alone, "notices"), ["empty_selection demo"]);
+}
+
+#[test]
+fn no_active_commitments_does_not_also_report_empty_selection() {
+    let demo = Demo::new("no-active", false, |files| {
+        files.remove(INV);
+    });
+    let report = demo.check(&[]).report(2);
+    assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
+    assert_eq!(report["notices"], json!([]));
 }
 
 #[test]

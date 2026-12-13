@@ -116,6 +116,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
   `REQ-01` with no surface or entry, or a `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1
   `unmet_dependency`.
+- P17a (WORK-01, WORK-02) C: A -> done B -> active C, select A -> 0, notice `unfinished_prerequisite` on `B -> C`.
+  Select B too -> 1 `unmet_dependency`. Complete C -> 0 without either. A reviewed empty active Plan without
+  INVs -> 0 `empty_selection`. N: a waived obligation or missing evidence for a selected case gives no such notice.
 - P18 (WORK-03, GUARD-02) Planned with `pass`, `--wp WP-001`. C: `H` editing `src/a.rs` -> 0; a second reviewed WP
   allowing `src`, also selected -> 0, notice `collision`. N: `H` adding `src-old/a.rs` -> 1 `out_of_scope`; `H` adding
   `WP-002` without a live `approve` -> 1; an untracked `src/gen.rs` under `ignore = ["src"]` alters `tree_sha`.
@@ -172,6 +175,8 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   Read the same receipt at H and then at H2 with an identical tree. It moves from same- to other-commit inputs.
   N: import `fail` beside the success at H -> 2 CONFLICT, both sources counted. A failing run gives one current input.
   Waived, blocked, timed out or voided runs contribute none. Saved Markdown equals stdout. JSON v1 stays unchanged.
+- P27 (CHECK-06) C: active Plan with a done WP, default shows only the Plan. Select both and repeat the WP
+  -> both IDs once in text and saved Markdown. N: WP alone omits the Plan. JSON v1 has no selection field.
 ## Heldout gate
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written

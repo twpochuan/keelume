@@ -64,9 +64,10 @@ These are proposals for owner review. The [current contract](REQUIREMENTS.md) de
 2. **Explain avoidable work.** Start with a supplied receipt that no longer matches the tree, check or host.
    Explain why a WP restricts a path. Measure repeated executions, review changes and extra records against
    mistakes caught. Keep whole-tree matching even for documentation that a test might read.
-3. **Test the limits of completion.** Suppose A depends on B, B is done and a prerequisite of B has
-   reopened. Determine which downstream claims still hold and when another review is justified.
-   Use existing requirements, checks and reviews before adding a record type or a scheduling rule.
+3. **Measure handoff quality.** In a parallel trial, all eleven tests passed after a fix. Only the
+   explicit check of the completed WP revealed a stale review. This checkout shows selected Plans and
+   WPs in text and Markdown and warns about empty selections and unfinished prerequisites. Test whether
+   a new contributor can identify the remaining work from both reports without another suite run.
 
 Keep local use offline and CI optional. Defer automatic hooks, task scheduling, a separate behavior model,
 path-based receipt reuse and signature infrastructure. Revisit them only with a demonstrated need.

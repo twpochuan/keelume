@@ -1,0 +1,26 @@
+schema_version = 1
+id = "PLAN-scope"
+revision = 1
+title = "Make the scope of a check clear at handoff"
+status = "active"
+authors = ["scope-agent"]
+
+[[requirements]]
+id = "REQ-scope"
+revision = 1
+summary = "Show selected work and warn about zero obligations and unfinished prerequisites without widening scope."
+surfaces = ["selection", "coverage", "dependencies"]
+[requirements.positive_checks]
+selection = [
+  "tests:selection_distinguishes_a_done_wp_from_its_plan",
+  "tests:selection_lists_implicit_and_repeated_packages_once_in_id_order",
+]
+coverage = ["tests:an_empty_plan_reports_empty_selection_without_changing_review_outcomes"]
+dependencies = ["tests:p17_unfinished_prerequisite_after_reopening_preserves_selection"]
+[requirements.negative_checks]
+selection = ["tests:selection_shows_an_empty_set_only_when_work_exists"]
+coverage = [
+  "tests:a_wp_owning_nothing_reports_empty_selection_only_when_checked_alone",
+  "tests:no_active_commitments_does_not_also_report_empty_selection",
+]
+dependencies = ["tests:p17_unfinished_prerequisite_follows_done_owners_and_stops_at_the_first_break"]
