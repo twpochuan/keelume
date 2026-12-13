@@ -23,17 +23,26 @@ concurrency:
 jobs:
   english:
     name: English-only
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: scope
+        env:
+          CANDIDATE_VERSION: ${{ vars.KEELUME_CANDIDATE_VERSION }}
+        run: python3 tools/ci_scope.py
       - uses: ./.github/actions/policy
 
   native:
     name: Build and check / ${{ matrix.host }}
-    runs-on: ${{ matrix.runner }}
+    needs: english
+    # PRs need each matrix name even for docs. An edit can fix a failed title check separately.
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.english.outputs.docs_only != 'true') }}
+    runs-on: &runner ${{ needs.english.outputs.docs_only == 'true' && 'ubuntu-22.04' || matrix.runner }}
     strategy:
       fail-fast: false
       matrix: &native-matrix
@@ -47,17 +56,28 @@ jobs:
           - runner: windows-2022
             host: x86_64-pc-windows-msvc
     steps:
+      - &docs
+        name: Documentation only
+        if: needs.english.outputs.docs_only == 'true'
+        run: echo "Native verification does not apply to this documentation change." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v6
+        if: &full needs.english.outputs.docs_only != 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
+        if: *full
         with:
           python-version: '3.12'
       - run: rustup component add rustfmt clippy
+        if: *full
       - run: cargo fmt --all --check
+        if: *full
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: *full
       - run: cargo test --workspace --locked
+        if: *full
       - name: Require executed model and core unit tests
+        if: *full
         shell: bash
         run: |
           set -eo pipefail
@@ -66,6 +86,7 @@ jobs:
               grep -E '^test result: ok\. [1-9][0-9]* passed;'
           done
       - name: Enforce architecture for dev and release
+        if: *full
         uses: twpochuan/cratelens@v0.1.2
         with:
           release: v0.1.2
@@ -75,8 +96,10 @@ jobs:
             dev
             release
       - name: Build and package the native release binary
+        if: *full
         run: python tools/distribution.py build ${{ matrix.host }} target/distribution
       - name: Check offline CLI diagnostics with private canaries
+        if: *full
         shell: bash
         env:
           NATIVE_TARGET: ${{ matrix.host }}
@@ -85,6 +108,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
           python tests/test_cli_privacy.py "target/$NATIVE_TARGET/release/$binary"
       - name: Run the release binary on the dogfood fixture
+        if: *full
         shell: bash
         env:
           NATIVE_TARGET: ${{ matrix.host }}
@@ -93,6 +117,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then binary=keelume.exe; fi
           python tests/test_dogfood.py "target/$NATIVE_TARGET/release/$binary"
       - uses: actions/upload-artifact@v7
+        if: *full
         with:
           name: candidate-${{ matrix.host }}
           path: target/distribution/
@@ -101,7 +126,8 @@ jobs:
 
   heldout:
     name: Heldout gate and dogfood run
-    needs: native
+    needs: [english, native]
+    if: &package ${{ !cancelled() && needs.native.result == 'success' && needs.english.outputs.docs_only != 'true' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -149,7 +175,8 @@ jobs:
 
   distribution:
     name: Assemble SHA256SUMS
-    needs: native
+    needs: [english, native]
+    if: *package
     runs-on: ubuntu-22.04
     outputs:
       bundle-id: ${{ steps.upload.outputs.artifact-id }}
@@ -181,17 +208,23 @@ jobs:
 
   smoke:
     name: Archive smoke / ${{ matrix.host }}
-    needs: distribution
-    runs-on: ${{ matrix.runner }}
+    needs: [english, distribution]
+    if: >-
+      ${{ !cancelled() && (needs.distribution.result == 'success' ||
+          (github.event_name == 'pull_request' && needs.english.outputs.docs_only == 'true')) }}
+    runs-on: *runner
     strategy:
       fail-fast: false
       matrix: *native-matrix
     steps:
+      - *docs
       - uses: actions/download-artifact@v8
+        if: *full
         with:
           artifact-ids: ${{ needs.distribution.outputs.bundle-id }}
           merge-multiple: true
       - name: Qualify the checksum, relocated binary and doctor outside the checkout
+        if: *full
         env:
           EXPECTED_VERSION: ${{ needs.distribution.outputs.version }}
           EXPECTED_HOST: ${{ matrix.host }}

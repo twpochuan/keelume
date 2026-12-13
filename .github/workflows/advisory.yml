@@ -24,9 +24,16 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # A PR head based on an older main may lack the helper. Run the full advisory then.
+      - id: scope
+        if: hashFiles('tools/ci_scope.py') != ''
+        run: python3 tools/ci_scope.py
       - uses: ./.github/actions/producers
+        if: &full steps.scope.outputs.docs_only != 'true'
       - run: cargo build --locked
+        if: *full
       - name: Compare the PR commits and collect fresh evidence
+        if: *full
         shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -72,7 +79,7 @@ jobs:
             echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."
           fi
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && steps.scope.outputs.docs_only != 'true'
         with:
           name: advisory-reports
           path: |
