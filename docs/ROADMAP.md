@@ -20,6 +20,9 @@ Use this scenario to evaluate proposed changes to collaboration or evidence hand
 3. After the fix, a fresh checkout can recover the commitments, verify the combined version and identify
    what still needs review. If two branches used the same decision ID, preserve both decisions and
    their references when resolving the conflict.
+4. An unrelated fix should remain possible while a feature is underway. A completed WP's final scope
+   and review must still be verifiable. Today this takes a
+   [branch convention and an explicit check](../CONTRIBUTING.md#parallel-pull-requests).
 
 Today Git reports file conflicts, CI runs the selected candidate and the owner controls integration.
 Keelume checks the supplied versions and evidence. It cannot make a pair of green PRs safe to combine.

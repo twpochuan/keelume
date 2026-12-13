@@ -98,16 +98,31 @@ same-commit receipt or a mix of imports and receipts. Read each obligation for g
 People and agents can work from the same committed policy in separate branches and checkouts. Give
 each PR its own base, head and verification results. Keep shared requirements, decisions and reviews in
 Git so a fresh checkout can recover the work. Local attempt markers and ignored receipts stay local.
+Choose descriptive IDs such as `INV-csv-quotes`, `PLAN-csv`, `WP-csv-cli` and `ISS-csv-export`.
 
-A scoped WP check helps during development. This repository's advisory checks the default selection
-on the PR head. Native PR CI tests the proposed merge. If the target branch advances, compare the
-actual commits again. Keelume compares two endpoints directly. Pairing a newer base with an old head
+**Keep feature-specific active WPs off main.** If the only active WP allows `src/a`, an unrelated
+change to `src/b` triggers `out_of_scope` and stops `--run` before any test starts. For work spanning PRs,
+use a shared feature branch or agree on the scope of each independently deliverable change.
+
+Mark a WP done only when its work is complete. For a WP already in the base, raise its revision
+and obtain the owner's `amend` for the change. A new WP needs approval for its final version.
+Refresh the implementation review. The default selection drops a done WP's path, dependency and review checks.
+
+**On the PR that completes a WP**, keep the default check and also check the same base and candidate
+with the Plan and WP together, for example `--plan PLAN-csv --wp WP-csv-cli`. Include any other WPs
+needed to cover the PR. The Plan alone omits the done WP. The WP alone omits the Plan review.
+Both checks can use the same eligible evidence. Later unrelated PRs need no such extra check.
+
+This repository's advisory checks the default selection on the PR head. Native PR CI tests the
+proposed merge. If the target branch advances, compare the actual commits again.
+Keelume compares two endpoints directly. Pairing a newer base with an old head
 can make another PR's changes look like reversions. Update the branch or check a clean merge candidate
 against the intended base. Verify the combined result even when both heads passed separately.
 
 Independent branches can allocate the same decision ID or update the same review seat. Resolve the
 conflict against the accepted history. Keep the accepted decision, record the other authorized decision
-under a free ID and update its references. Reassess a conflicting review on the combined candidate.
+under a free ID with `decide` and update references such as an exception's `decision`.
+Reassess a conflicting review on the combined candidate.
 Confirm the resulting obligations, reviews and findings before asking the owner to merge.
 
 ### Independent CI verification
@@ -115,6 +130,7 @@ Confirm the resulting obligations, reviews and findings before asking the owner 
 For a project that needs independent verification, protect the workflow and pin a verified Keelume binary
 outside the candidate checkout. Set `BASE` and `CANDIDATE` from the PR event, check out a clean PR head
 and use the runner's trusted clock for the default UTC date. Review policy, commands and test changes independently.
+Use repository permissions and owner review to establish authority. Keelume cannot authenticate a name in Git.
 For an in-repo policy, clear any external root override. Checks inherit the environment. Run them
 in isolation without secrets or release permissions.
 
@@ -130,7 +146,8 @@ requested one. Read findings and obligation gaps even on exit 2. Keep the full s
 To reuse existing reports with `--evidence CHECK=PATH`, verify two things before relying on them.
 
 1. Match each file's digest to a trusted producer job for the exact candidate and check definition.
-   For separate dev and release checks, verify the expected compiler host and profile for each job.
+   For a CI matrix, verify the required jobs, hosts and profiles individually before pooling reports.
+   Two shards of one check can supply complementary cases. This cannot establish a pass on every host.
    A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
    cannot establish that the files were assigned correctly.
 2. Verify every required case against those reports alone. Even an empty report can combine with a
@@ -166,6 +183,8 @@ If a blocking resolution needs an EV, inspect it for privacy and stage just its 
 `git add -f -- .keelume/evidence/EV-<id>.json` using the actual ID. Never edit a committed receipt.
 A new closure needs matching tree, check and host evidence. Only the worktree remembers its latest attempt.
 Repeat the check on the receiving host when fresh local proof is needed. A committed pass can predate a failure.
+Two receipts can have the same ID and differ only in `commit_sha`. In a Git conflict, compare all
+fields and keep the target branch's original receipt. Investigate any other difference before relying on it.
 
 Use the [checks](#checks) below to choose the verification report. When handing off a commitment,
 include the base, head, relevant records, outstanding IDs and next decision. At the 90% budget warning,

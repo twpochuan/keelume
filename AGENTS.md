@@ -19,7 +19,7 @@ the cheapest reliable check. Keep the evidence and the decision available to the
 - Reuse existing work. Update the Plan and scoped WP when a change introduces or revises a commitment. Inspect `impact` when requirements or checks change. Preserve decisions, independent reviews, deferred issues and closure evidence.
 - Keep each pull request focused on one reviewable outcome. Use the short report only when every changed path is on the [prose allowlist](tools/ci_scope.py) and CI confirms that scope. Verify changed examples, link policy checks and explain remaining risk.
 - For all other PRs, including mixed or unknown changes, report production and test line counts, production file count, four-host CI results and live CLI output. Verify the advisory base, head, verdict and findings. See [checks](CONTRIBUTING.md#checks).
-- Independently authorized work can proceed in [parallel pull requests](CONTRIBUTING.md#parallel-pull-requests). Use separate branches and checkouts. Verify the combined candidate when changes meet.
+- Independently authorized work can proceed in [parallel pull requests](CONTRIBUTING.md#parallel-pull-requests). Use separate branches and checkouts. Keep feature-specific active WPs off main. On a PR that completes a WP, check it explicitly with its Plan alongside the default check. Verify the combined candidate when changes meet.
 - Pause each PR for owner review. Get explicit owner approval before merging, expanding scope, pushing a release tag or publishing a release.
 
 ## Guardrails

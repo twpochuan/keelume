@@ -304,7 +304,12 @@ or its required tests.
 ### Working on parallel pull requests
 
 One agent can work on the CSV library while another works on the CLI. Give each a separate checkout
-and branch. Commit the shared requirements and reviews so both agents and CI can read them from Git.
+and branch. Commit shared requirements and reviews so both agents and CI can read them from Git.
+An ordinary bug fix can use existing records. If CI runs Keelume, contributors can open a PR
+without installing it locally.
+
+Keep a feature's active WP on its branch. On a shared branch, even an unrelated fix has to fit
+the paths of the active WPs. When the work is complete, check the final WP explicitly before merging.
 
 Two passing PRs can still disagree on how to parse a quoted name. Check the combined version against
 the shared requirements before merging. On GitHub, keep the PR head and the proposed merge commit
