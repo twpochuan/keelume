@@ -38,15 +38,35 @@ jobs:
           impact=0
           check=0
           target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$reports/impact.json" || impact=$?
-          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" --run --format json > "$reports/check.json" || check=$?
-          cat "$reports/impact.json" "$reports/check.json"
+          cat "$reports/impact.json"
+          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" --run \
+            --report-dir "$reports" --format json || check=$?
           {
             echo "### Advisory only"
-            echo "Comparing $BASE to $CANDIDATE"
             echo "- impact exited $impact"
             echo "- check exited $check"
-            jq -r '"- \(.verdict) with \(.counts.passed // 0) passed, \(.counts.failed // 0) failed, \(.counts.skipped // 0) skipped and \(.notices | length) notices"' "$reports/check.json"
-            jq -r '.findings[] | "- Finding: " + .code + " (" + .verdict + ")"' "$reports/check.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          json="$reports/keelume-report.json"
+          markdown="$reports/keelume-report.md"
+          if (( check >= 3 )) || [[ ! -s "$markdown" || ! -s "$json" ]] ||
+             ! jq -e '.schema_version == 1 and .verdict and .as_of and .obligations and .findings and .notices' "$json" >/dev/null; then
+            echo "- Report unavailable for $BASE -> $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Keelume report unavailable. Check exited $check."
+            exit 0
+          fi
+          mv "$json" "$reports/check.json"
+          {
+            # Keep the CLI's comparison, violations and evidence summary from this run.
+            sed '/^$/q' "$markdown"
+            jq -r '
+              "- As of \(.as_of)",
+              (if .counts == null then "- No measured results" else
+                .counts | "- \(.passed) passed, \(.failed) failed, \(.skipped) skipped" end),
+              ([.findings[] | select(.verdict != "VIOLATION") | .code] | unique[] | "- Finding: \(.)"),
+              ([.obligations[].missing[].code] | unique[] | select(. != "failed_case") | "- Gap: \(.)"),
+              ([.notices[].code] | unique[] | "- Notice: \(.)")
+            ' "$reports/check.json"
           } >> "$GITHUB_STEP_SUMMARY"
           if (( impact || check )) || jq -e '.notices | length > 0' "$reports/check.json" >/dev/null; then
             echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."
@@ -55,5 +75,8 @@ jobs:
         if: always()
         with:
           name: advisory-reports
-          path: ${{ runner.temp }}/advisory/*.json
+          path: |
+            ${{ runner.temp }}/advisory/impact.json
+            ${{ runner.temp }}/advisory/check.json
+            ${{ runner.temp }}/advisory/keelume-report.md
           if-no-files-found: ignore

@@ -53,11 +53,44 @@ and WPs. To include the completed adoption work, add `--plan PLAN-001 --wp WP-00
 
 For diagnosis or a new closure receipt, use `"$k" check --base "$base" --run` with cargo-nextest 0.9.152
 and CrateLens v0.1.2 on PATH. Start from a clean candidate for receipts. A later `check --base "$base"`
-reads them locally. A committed `--head` reads committed evidence unless supplied more proof.
+reads them locally. With an in-repo policy and `--head "$CANDIDATE"`, Keelume combines imported reports
+with eligible receipts in the candidate commit. For each check it executes, `--run` excludes automatic
+receipt history. A required case missing from that run remains a gap.
 
-The **Keelume advisory** workflow runs impact and fresh checks on the exact PR base and head on code or base
-changes. Read the SHAs, exit codes, verdict, counts and notices in its summary and JSON reports. Workflow
-success alone says nothing about the verdict. Required CI still tests the merge candidate.
+The **Keelume advisory** workflow builds the CLI from the PR head and checks that candidate against
+the PR base. The job can succeed even when the verdict is VIOLATION. Read the summary and use the
+`advisory-reports` artifact for the Markdown and JSON from that run. A later lookup of the same commit
+can still see an older committed pass. Required CI separately tests the merge candidate.
+
+In the report opening, `evidence_inputs` counts deduplicated inputs. A report with a failing test counts
+toward `current_run` if the command produced usable results. A timeout contributes no such input.
+`imported_report` counts native reports. Receipts are grouped by whether their recorded commit matches
+the candidate (HEAD for WORKTREE). The totals describe the inputs across all checks. Read individual
+obligations for gaps. `No measured results` means the counts are null, which can also occur with a waiver.
+
+### Independent CI verification
+
+For a project that needs independent verification, protect the workflow and pin a verified Keelume binary
+outside the candidate checkout. Set `BASE` and `CANDIDATE` from the PR event, check out a clean PR head
+and use the runner's trusted clock for the default UTC date. Review policy, commands and test changes independently.
+For an in-repo policy, clear any external root override. Checks inherit the environment. Run them
+in isolation without secrets or release permissions.
+
+```sh
+unset KEELUME_DIR
+keelume check --base "$BASE" --head "$CANDIDATE" --run --report-dir "$RUNNER_TEMP/keelume"
+```
+
+Save the exit code and any reports with the job, even on failure. Use `--run` for independent verification.
+
+To avoid a second run, substitute `--evidence CHECK=PATH` for `--run` only after verifying that trusted CI
+produced the reports for the same candidate, check definitions and environment. Native reports have no
+binding to the product tree. Check the case lists in the original reports to confirm that the reports
+alone cover every required case.
+
+A committed receipt can fill gaps even when an imported report contains zero cases. `PASS`, `direct` and
+the `evidence_inputs` totals cannot tell you which cases came from this CI run. Keep the full test suite
+and owner approval in the project's review process.
 
 ### What travels with a handoff
 

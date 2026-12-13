@@ -1,7 +1,7 @@
 //! P12: child process input, output, timeouts and failure modes.
 
 use super::fixture::{AS_OF, CHECK, COPY, Demo, PROJECT, edit, emit, write};
-use super::{codes, gaps, owed, receipts, reemit, taken, with_run};
+use super::{codes, gaps, owed, receipts, reemit, reported, taken, with_run};
 use serde_json::json;
 use std::{collections::BTreeMap, fs, process::Stdio, time::Duration, time::Instant};
 
@@ -16,7 +16,9 @@ fn p12(test: &str) -> Demo {
 fn incomplete(demo: &Demo, code: &str) {
     let root = demo.dir.join(".keelume");
     let before = receipts(&root);
-    let report = with_run(demo, &[]).report(2);
+    let report = with_run(demo, &["--report-dir", "out/r"]).report(2);
+    let saved = reported(&demo.dir.join("out/r"), "keelume-report.md");
+    assert!(saved.contains("evidence_inputs: current_run=0"), "{code}");
     assert_eq!(codes(&report, "findings"), [format!("{code} unit")]);
     assert_eq!(report["findings"][0]["verdict"], "INCOMPLETE", "{code}");
     let owed_both = [

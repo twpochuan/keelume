@@ -211,6 +211,7 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         base,
         from_head: args.base == "HEAD",
         candidate: commit,
+        inputs: Default::default(),
         external_base: named.as_ref().map(|_| matches!(roots, Some((Some(_), _)))),
     };
     let Some((old, head)) = &roots else {
@@ -218,8 +219,10 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         return Ok((report, None));
     };
 
-    let outcomes = check::preflight(old.as_ref(), head, &changed, hidden, dirty, &selected);
-    let runs = check::runs(head, &report.data.as_of, &outcomes, args.run, &selected);
+    let old = old.as_ref();
+    let data = &mut report.data;
+    let outcomes = check::preflight(old, head, &changed, hidden, dirty, &selected);
+    let runs = check::runs(head, &data.as_of, &outcomes, args.run, &selected);
     let mut evidence = Evidence { inputs, runs };
     let env = environment();
     // The worktree's private Git directory moves with it. Only external roots need a path key.
@@ -250,16 +253,16 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         let stored = matches!(input.source, Source::Receipt | Source::Reused);
         normalize(&input.check, &mut input.results, stored);
     }
-    check::judge(
-        old.as_ref(),
-        head,
-        &mut report.data,
-        &mut evidence,
-        outcomes,
-        &selected,
-        &env,
-    );
+    check::judge(old, head, data, &mut evidence, outcomes, &selected, &env);
 
+    for input in &evidence.inputs {
+        match input.source {
+            Source::Run => report.inputs.run += 1,
+            Source::Native => report.inputs.native += 1,
+            Source::Receipt => report.inputs.receipt += 1,
+            Source::Reused => report.inputs.reused += 1,
+        }
+    }
     let mut ran = evidence
         .inputs
         .into_iter()

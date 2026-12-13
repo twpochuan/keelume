@@ -316,7 +316,7 @@ fn an_evidence_input_or_a_receipt_holds_at_most_4_mib() {
         );
         write(&demo.dir.join(file), &padded(text, LIMIT + 1));
         let reason = demo.check(&["--evidence", spec]).config_error();
-        assert_eq!(reason, "an evidence input cannot be read", "{file}");
+        assert_eq!(reason, "an evidence input exceeds 4 MiB", "{file}");
     }
     let stored = demo.dir.join(STORED);
     write(&stored, &padded(receipt.clone(), LIMIT));

@@ -1,4 +1,4 @@
-//! P11 and P24-P25: report publication, comparison endpoints and visible violations.
+//! Report publication, evidence sources, comparison endpoints and visible violations.
 
 use super::fixture::{
     AS_OF, CHECK, Demo, INV, SECRET_CANARY, USER_CANARY, demo_files, edit, init_text, put, status,
@@ -39,7 +39,13 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     // R2.13: the `--format json` and `--format markdown` texts, in a directory created.
     let dir = demo.dir.join("out/r");
     assert_eq!(reported(&dir, "keelume-report.json"), run.stdout);
-    assert_eq!(reported(&dir, "keelume-report.md"), markdown);
+    let imported = "current_run=0 imported_report=1";
+    let executed = "current_run=1 imported_report=0";
+    assert!(markdown.contains(imported));
+    assert_eq!(
+        reported(&dir, "keelume-report.md"),
+        markdown.replace(imported, executed)
+    );
     // From now on the head side holds the run's receipt, of those bytes.
     assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
     let supplied = demo.check(&[&AS_OF[..], &WITH_PASS].concat());
@@ -87,11 +93,57 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
 
     // R1.7: Waived, nothing runs.
     let waived = Demo::new("p11-waived", true, |_| {});
-    let report = with_run(&waived, &[]).report(0);
+    let report = with_run(&waived, &["--report-dir", "out/r"]).report(0);
+    let saved = reported(&waived.dir.join("out/r"), "keelume-report.md");
+    assert!(saved.contains("evidence_inputs: current_run=0 imported_report=0"));
     for obligation in report["obligations"].as_array().unwrap() {
         assert_eq!(obligation["evidence_method"], "none");
     }
     assert_eq!(taken(&waived), "");
+}
+
+#[test]
+fn p26_report_counts_distinct_inputs_by_source_even_when_the_method_is_direct() {
+    let demo = Demo::new("input-sources", false, |_| {});
+    let check = |more: &[&str], exit, [run, native, same, other]: [usize; 4]| {
+        let args = [&CHECK[..3], &AS_OF, more].concat();
+        let result = demo.keelume(&args);
+        assert_eq!(result.code, exit, "{result:?}");
+        let line = format!(
+            "evidence_inputs: current_run={run} imported_report={native} \
+             same_commit_receipt={same} other_commit_receipt={other}"
+        );
+        assert!(result.stdout.lines().any(|l| l == line), "{result:?}");
+        result.stdout
+    };
+    check(&[], 2, [0, 0, 0, 0]);
+    check(&[WITH_PASS, WITH_PASS].concat(), 0, [0, 1, 0, 0]);
+    let save = ["--format", "markdown", "--report-dir", "out/r"];
+    let args = [&["--run"][..], &WITH_PASS, &save].concat();
+    let markdown = demo.keelume(&[&CHECK[..3], &AS_OF, &args].concat());
+    assert_eq!(markdown.code, 0);
+    assert!(
+        markdown
+            .stdout
+            .contains("- evidence_inputs: current_run=1 imported_report=0")
+    );
+    assert_eq!(
+        reported(&demo.dir.join("out/r"), "keelume-report.md"),
+        markdown.stdout
+    );
+    check(&[], 0, [0, 0, 1, 0]);
+    check(&WITH_PASS, 0, [0, 1, 0, 0]);
+    let conflict = check(&["--evidence", "unit=out/fail.xml"], 2, [0, 1, 1, 0]);
+    assert!(conflict.contains("contradictory_evidence"));
+
+    let name = &receipts(&demo.dir.join(".keelume"))[0];
+    let spec = format!("receipt=.keelume/evidence/{name}");
+    demo.scratch
+        .git(&demo.dir, &["commit", "-qm", "H2", "--allow-empty"]);
+    check(&["--head", "HEAD", "--evidence", &spec], 0, [0, 0, 0, 1]);
+    fs::copy(demo.dir.join("out/fail.xml"), demo.dir.join("out/pass.xml")).unwrap();
+    check(&["--run"], 1, [1, 0, 0, 0]);
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
 }
 
 #[test]
@@ -287,6 +339,10 @@ fn p25_missing_evidence_does_not_hide_unauthorized_changes() {
     commit(&demo);
     let mixed = demo.keelume(&CHECK[..3]);
     assert_eq!(mixed.code, 2);
+    let blocked = demo.keelume(&[&CHECK[..3], &["--run"]].concat());
+    assert_eq!(blocked.stdout, mixed.stdout);
+    assert!(blocked.stdout.contains("evidence_inputs: current_run=0"));
+    assert_eq!(taken(&demo), "");
     assert!(mixed.stdout.lines().skip(1).take(4).eq([
         "verdict: INCOMPLETE",
         "violations: 1",

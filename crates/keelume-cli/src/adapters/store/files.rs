@@ -142,8 +142,11 @@ pub(crate) fn output(top: &Path, path: &Path) -> Vec<u8> {
 
 /// The bytes of an evidence input, which may hold no more than a record (EVID-01).
 pub(crate) fn evidence(path: &Path) -> Result<Vec<u8>, String> {
-    let bytes = read(path).ok().filter(|bytes| bytes.len() <= MAX_BYTES);
-    bytes.ok_or_else(|| "an evidence input cannot be read".to_owned())
+    let bytes = read(path).map_err(|_| "an evidence input cannot be read")?;
+    if bytes.len() > MAX_BYTES {
+        return Err("an evidence input exceeds 4 MiB".to_owned());
+    }
+    Ok(bytes)
 }
 
 /// The `ignore` paths of `.keelume-local.toml` at the work tree top, none without that file,
