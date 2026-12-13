@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0008"
+action = "approve"
+target = "PLAN-scope"
+target_revision = 1
+target_digest = "26dc5dc64f87bfe43ab0ca6408cae3715624fb499e0ad3e6641530838b24c300"
+by = "scope-agent"
+reason = "Record the requested visibility of selected work and both advisory notices. Owner acceptance is pending."

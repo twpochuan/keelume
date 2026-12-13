@@ -190,6 +190,7 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         from_head: args.base == "HEAD",
         candidate: commit,
         inputs: Default::default(),
+        selection: None,
         external_base: named.as_ref().map(|_| matches!(roots, Some((Some(_), _)))),
     };
     let Some((old, head)) = &roots else {
@@ -233,6 +234,15 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
     }
     check::judge(old, head, data, &mut evidence, outcomes, &selected, &env);
 
+    if !head.plans.is_empty() || !head.packages.is_empty() {
+        let mode = if args.plan.is_some() || !args.wps.is_empty() {
+            "explicit"
+        } else {
+            "default"
+        };
+        let ids = selected.targets.into_iter().map(str::to_owned).collect();
+        report.selection = Some((mode, ids));
+    }
     for input in &evidence.inputs {
         match input.source {
             Source::Run => report.inputs.run += 1,

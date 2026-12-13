@@ -33,6 +33,7 @@ only when selected.
 | [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
+| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 
 At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
 behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
@@ -109,12 +110,23 @@ use a shared feature branch or agree on the scope of each independently delivera
 
 Mark a WP done only when its work is complete. For a WP already in the base, raise its revision
 and obtain the owner's `amend` for the change. A new WP needs approval for its final version.
-Refresh the implementation review. The default selection drops a done WP's path, dependency and review checks.
+Refresh the implementation review. The default selection skips a done WP's own path and review checks.
+Its unfinished prerequisites can still produce notices. Select the WP explicitly to enforce its direct dependencies.
 
 **On the PR that completes a WP**, keep the default check and also check the same base and candidate
 with the Plan and WP together, for example `--plan PLAN-csv --wp WP-csv-cli`. Include any other WPs
 needed to cover the PR. The Plan alone omits the done WP. The WP alone omits the Plan review.
 Both checks can use the same eligible evidence. Later unrelated PRs need no such extra check.
+
+Keep both exits and the Markdown reports. With a build from this checkout, read the `selection` line to
+verify which Plans and WPs were included. Active invariants still apply. A completed WP can own a checked
+requirement while its own implementation review is outside the selection. JSON v1 omits the selection.
+A zero pending count in `status --compact` describes the default judgment only.
+
+Read `empty_selection` as zero obligations, even if the verdict is PASS. For `unfinished_prerequisite`
+on `WP-B -> WP-C`, inspect the status of C before claiming the chain is complete. Select B separately to
+check its direct dependencies. Explicit selection replaces the default. When WPs are selected,
+their allowed paths form a union.
 
 This repository's advisory checks the default selection on the PR head. Native PR CI tests the
 proposed merge. If the target branch advances, compare the actual commits again.

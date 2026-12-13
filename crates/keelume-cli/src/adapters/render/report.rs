@@ -18,6 +18,8 @@ pub(crate) struct CheckReport {
     /// For an external root, whether its HEAD supplied a policy.
     pub external_base: Option<bool>,
     pub inputs: InputCounts,
+    /// Selection mode and judged IDs, including an empty list when all work is done.
+    pub selection: Option<(&'static str, Vec<String>)>,
 }
 
 /// Distinct inputs behind the case totals, including failures.
@@ -76,6 +78,12 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
          same_commit_receipt={} other_commit_receipt={}",
         inputs.run, inputs.native, inputs.receipt, inputs.reused
     ));
+    if let Some((mode, ids)) = &view.selection {
+        lines.push(format!(
+            "{bullet}selection: {mode} {}",
+            literal(ids, markdown)
+        ));
+    }
     lines.push(String::new());
     lines.extend([
         field("schema_version", &report.schema_version),

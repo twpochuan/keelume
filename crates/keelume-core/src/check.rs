@@ -81,6 +81,35 @@ fn active(head: &Root) -> impl Iterator<Item = &Invariant> {
         .filter(|i| i.status == Status::Active)
 }
 
+/// Only selected packages can violate WORK-02. Follow completed work without selecting it.
+fn judge_dependencies(head: &Root, selected: &Selection, outcomes: &mut Outcomes) {
+    let requirements: BTreeSet<_> = selected.requirements.iter().map(|r| &r.id).collect();
+    let mut pending = selected.packages.clone();
+    let mut packages = BTreeMap::new();
+    for w in head.packages.iter().map(|e| &e.record) {
+        packages.insert(&w.id, w);
+        if w.status == "done" && w.owns.iter().any(|id| requirements.contains(id)) {
+            pending.push(w);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(w) = pending.pop() {
+        if !seen.insert(&w.id) {
+            continue;
+        }
+        for id in &w.depends_on {
+            let dependency = packages[id];
+            if dependency.status == "done" {
+                pending.push(dependency);
+            } else if selected.targets.contains(w.id.as_str()) {
+                outcomes.insert((w.id.clone(), "unmet_dependency", Some(Verdict::Violation)));
+            } else {
+                outcomes.insert((format!("{} -> {id}", w.id), "unfinished_prerequisite", None));
+            }
+        }
+    }
+}
+
 /// Judge the obligations once all requested evidence is available.
 pub fn judge(
     base: Option<&Root>,
@@ -97,17 +126,10 @@ pub fn judge(
     for invariant in active(head) {
         judge_invariant(head, invariant, evidence, report, &mut outcomes);
     }
+    judge_dependencies(head, selected, &mut outcomes);
     let mut add = |id: &str, code, verdict| {
         outcomes.insert((id.to_owned(), code, Some(verdict)));
     };
-    for w in &selected.packages {
-        if w.depends_on
-            .iter()
-            .any(|d| head.package(d).unwrap().status != "done")
-        {
-            add(&w.id, "unmet_dependency", Verdict::Violation)
-        }
-    }
     for r in &selected.requirements {
         if !head
             .packages
@@ -145,9 +167,13 @@ pub fn judge(
             add(&i.id, "open_issue", Verdict::Violation)
         }
     }
-    if report.obligations.is_empty() && !head.plans.iter().any(|e| e.record.status == "active") {
+    if report.obligations.is_empty() {
         let subject = head.project.record.id.clone();
-        outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
+        if head.plans.iter().any(|e| e.record.status == "active") {
+            outcomes.insert((subject, "empty_selection", None));
+        } else {
+            outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
+        }
     }
     for (subject, code, verdict) in outcomes {
         match verdict {

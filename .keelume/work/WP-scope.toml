@@ -1,0 +1,22 @@
+schema_version = 1
+id = "WP-scope"
+revision = 2
+plan = "PLAN-scope"
+title = "Expose the selected Plans and work packages and two nonblocking notices"
+status = "done"
+authors = ["scope-agent"]
+depends_on = []
+owns = ["REQ-scope"]
+in_scope = ["Check summaries", "Selection and dependency notices", "Acceptance tests and guidance"]
+out_of_scope = ["Verdict or scope changes", "New JSON fields", "Receipt provenance", "CI configuration"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "docs/REQUIREMENTS.md",
+  "docs/CORPUS.md",
+  "docs/ROADMAP.md",
+  "crates/keelume-cli/src/lib.rs",
+  "crates/keelume-cli/src/adapters/render/report.rs",
+  "crates/keelume-core/src/check.rs",
+  "crates/keelume-cli/tests/corpus/selection.rs",
+]
+risk_tags = []

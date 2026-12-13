@@ -176,8 +176,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   their union by ID. Keep INVs. Active Plans avert `no_active_commitments`. Each selected requirement surface is
   an obligation `<REQ>/<surface>` over its positive and negative entries. INCOMPLETE: no active or done owner
   (`unowned_requirement`); no positive or negative entry, or a surface without one (`unpaired_requirement`).
+  With an active Plan but zero selected obligations, add notice `empty_selection` on the project ID.
+  An obligation without evidence or covered by a waiver still counts.
 - WORK-02 Exit 3: a requirement owned twice, no entries at all, a surface outside `surfaces`, an entry in
-  both `in_scope` and `out_of_scope`, a `depends_on` cycle. An unfinished dependency gives VIOLATION `unmet_dependency`.
+  both `in_scope` and `out_of_scope`, a `depends_on` cycle. A selected WP with a direct dependency whose status
+  is not done gives VIOLATION `unmet_dependency`. From selected WPs and done owners of selected requirements,
+  follow dependencies marked done. For each unselected done WP B reached this way with a direct dependency C
+  whose status is not done, add one `unfinished_prerequisite` notice on `B -> C`. Keep the original selection.
 - WORK-03 With WPs selected, changed product paths (both rename sides) must lie by whole components in their
   `allowed_paths`, else VIOLATION `out_of_scope`; a path in two is notice `collision`; `ignore` hides no file there.
   Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
@@ -233,7 +238,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - CHECK-05 Next show `verdict`, then `violations` and its count. List each VIOLATION finding by code and
   subject, then one `failed_case` per obligation with at least one failing gap, naming the obligation. Keep these
   visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
-  counts obligations judged INCOMPLETE. The two counts can overlap. End the opening with
+  counts obligations judged INCOMPLETE. The two counts can overlap. Show
   `evidence_inputs: current_run=N imported_report=N same_commit_receipt=N other_commit_receipt=N`.
   Count distinct inputs behind `counts`, including failures, using zeros without inputs. Match receipts to the candidate
   commit (HEAD for WORKTREE), including explicitly supplied receipts. For duplicates prefer this run, then native
@@ -241,3 +246,6 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. In Markdown,
   render quoted subjects, obligation IDs and detail records as inline code to preserve literal paths.
   Saved Markdown matches Markdown stdout. The opening adds no fields to JSON v1.
+- CHECK-06 When the root has Plans or WPs, append `selection: default [IDs]` to the text and Markdown opening
+  after `evidence_inputs`. Use `explicit` for any `--plan` or `--wp`. Show the actual selected Plan and WP IDs
+  once each in byte order as a compact JSON array, in a code span in Markdown. An empty set reads `[]`.
