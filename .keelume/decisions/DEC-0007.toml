@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0007"
+action = "approve"
+target = "WP-no-auto-receipts"
+target_revision = 1
+target_digest = "670a5c1e6e00b08b14162dadfe6988b824ee549eedb9f8860591d74a2daa9dc2"
+by = "evidence-agent"
+reason = "Scope the authorized change to check input selection and CLI module organization. Owner review is pending."

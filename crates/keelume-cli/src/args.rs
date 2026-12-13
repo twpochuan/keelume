@@ -19,7 +19,8 @@ Commands:
                  [--base REF] [--head REF|WORKTREE] [--run] [--allow-unconfigured]
                  [--as-of DATE] [--evidence CHECK=PATH|receipt=PATH]... [--report-dir DIR]
                  [--format text|json|markdown] [--governance-dir DIR]
-                 [--plan ID] [--wp ID]...
+                 [--plan ID] [--wp ID]... [--no-auto-receipts]
+                 Use --no-auto-receipts to count only this run and explicit evidence.
                  Use an ignored or external report directory to keep the tree unchanged.
   impact         Compare requirement and verification digests at BASE HEAD [--format text|json|markdown]
   decide         amend|withdraw|exception|approve|rebind|release --target ID --by ACTOR --reason TEXT
@@ -69,6 +70,7 @@ pub(crate) struct Check {
     pub(crate) evidence: Vec<(String, PathBuf)>,
     /// Whether `--run` runs the checks that the judgment names (RUN-01).
     pub(crate) run: bool,
+    pub(crate) no_auto_receipts: bool,
     /// The `--report-dir`, which receives the report too (RUN-02).
     pub(crate) report_dir: Option<PathBuf>,
 }
@@ -157,6 +159,7 @@ fn judgment(args: &[&str], kind: &str) -> Option<Command> {
             }
             "--allow-unconfigured" if kind == "check" => check.allow_unconfigured = true,
             "--run" if kind == "check" => check.run = true,
+            "--no-auto-receipts" if kind == "check" => check.no_auto_receipts = true,
             "--report-dir" if kind == "check" => check.report_dir = Some(value()?.into()),
             _ => return None,
         }

@@ -368,9 +368,10 @@ Other tests can fail. Keep running the full suite and reviewing the assertions.
 | 3 | Configuration, input or I/O error |
 
 Use `--run` for fresh evidence. If a check runs and misses a required test, Keelume flags the gap.
-When you import a report with `--evidence`, Keelume can use a matching receipt from an earlier run
-to fill that gap. To find out what the imported report proves on its own,
-[check the original inputs](CONTRIBUTING.md#independent-ci-verification).
+By default, a matching receipt from an earlier run can fill a gap in an imported report.
+With a build from this checkout, use `keelume check --no-auto-receipts --evidence unit=report.xml`
+to see which required cases the report misses. This option is unavailable in v2.1.0.
+[Verify the source of each report separately](CONTRIBUTING.md#independent-ci-verification).
 
 Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
 Receipts are unsigned, and names on decisions and reviews are declarations.

@@ -378,6 +378,8 @@ fn runs_at_once_in_two_work_trees_keep_every_receipt_of_their_external_root() {
     assert_eq!(receipts(&root).len(), 1);
     assert_eq!(fs::metadata(root.join(".keelume.lock")).unwrap().len(), 0);
     assert!(fs::metadata(demo.dir.join(".keelume")).is_err());
+    let isolated = keelume(&demo.dir, &["--no-auto-receipts"]).report(2);
+    assert_eq!(isolated["counts"], Value::Null);
     let report = keelume(&demo.dir, &[]).report(0);
     assert_eq!(report["obligations"][0]["evidence_method"], "direct");
     assert_eq!(taken(&demo), "emit.py\n");

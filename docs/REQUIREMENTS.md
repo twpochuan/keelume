@@ -8,7 +8,7 @@ keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
 keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--evidence SPEC]...
-  [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
+  [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
 keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
@@ -133,7 +133,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Compare names as in STORE-02 even when the root is absent. An ignored or external DIR keeps the tree unchanged.
 ## Evidence, receipts and case matching
 - EVID-01 `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
-  for a receipt. Head-side receipts count too.
+  for a receipt. Head-side receipts count automatically under RUN-03 unless `check --no-auto-receipts` is set.
+  With that flag, only explicit inputs and current runs supply obligation evidence. Still validate and guard
+  stored receipts, honor them for REVIEW-03 and record new attempts and receipts as usual.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
@@ -142,7 +144,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
 - RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
-  supply cases missing from that run, even when it yields no usable input or is voided. On WORKTREE, `check` and
+  supply cases missing from that run, even when it yields no usable input or is voided.
+  The following automatic selection applies only without `--no-auto-receipts`. On WORKTREE, `check` and
   `status` automatically credit only the latest local attempt's receipt per root, tree, check ID and digest, OS and
   architecture. Starting an attempt clears that selection until it leaves a receipt. An interrupted or timed-out run
   cannot revive an earlier pass.
