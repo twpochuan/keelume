@@ -17,6 +17,16 @@ pub(crate) struct CheckReport {
     pub candidate: Option<String>,
     /// For an external root, whether its HEAD supplied a policy.
     pub external_base: Option<bool>,
+    pub inputs: InputCounts,
+}
+
+/// Distinct inputs behind the case totals, including failures.
+#[derive(Default)]
+pub(crate) struct InputCounts {
+    pub run: usize,
+    pub native: usize,
+    pub receipt: usize,
+    pub reused: usize,
 }
 
 pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
@@ -60,6 +70,12 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
         lines.push(format!("  {bullet}{code}: {}", literal(subject, markdown)));
     }
     lines.push(format!("{bullet}incomplete_obligations: {incomplete}"));
+    let inputs = &view.inputs;
+    lines.push(format!(
+        "{bullet}evidence_inputs: current_run={} imported_report={} \
+         same_commit_receipt={} other_commit_receipt={}",
+        inputs.run, inputs.native, inputs.receipt, inputs.reused
+    ));
     lines.push(String::new());
     lines.extend([
         field("schema_version", &report.schema_version),

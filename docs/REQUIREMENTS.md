@@ -131,6 +131,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
+  A direct input need not be a fresh run. A native report has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
 - RUN-03 (Slice 2) A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
@@ -219,7 +220,11 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - CHECK-05 (Slice 4) Next show `verdict`, then `violations` and its count. List each VIOLATION finding by code and
   subject, then one `failed_case` per obligation with at least one failing gap, naming the obligation. Keep these
   visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
-  counts obligations judged INCOMPLETE. The two counts can overlap. Use bullets for this opening in Markdown.
+  counts obligations judged INCOMPLETE. The two counts can overlap. End the opening with
+  `evidence_inputs: current_run=N imported_report=N same_commit_receipt=N other_commit_receipt=N`.
+  Count distinct inputs behind `counts`, including failures, using zeros without inputs. Match receipts to the candidate
+  commit (HEAD for WORKTREE), including explicitly supplied receipts. For duplicates prefer this run, then native
+  reports, same-commit receipts and finally other receipts. Use bullets for this opening in Markdown.
   Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. In Markdown,
   render quoted subjects, obligation IDs and detail records as inline code to preserve literal paths.
   Saved Markdown matches Markdown stdout. The opening adds no fields to JSON v1.

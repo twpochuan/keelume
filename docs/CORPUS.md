@@ -161,6 +161,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   remains visible even though the missing case makes it INCOMPLETE. Two failures on one obligation count once.
   In Markdown, `scripts/__init__.py` and `scripts/init.py` stay distinct in both the summary and findings.
   Link syntax and embedded backticks in paths remain literal in the saved report and on stdout.
+- P26 (CHECK-05, EVID-01) C: supply `pass` twice for one imported report. Add `--run` for one current input instead.
+  Read the same receipt at H and then at H2 with an identical tree. It moves from same- to other-commit inputs.
+  N: import `fail` beside the success at H -> 2 CONFLICT, both sources counted. A failing run gives one current input.
+  Waived, blocked, timed out or voided runs contribute none. Saved Markdown equals stdout. JSON v1 stays unchanged.
 ## Heldout gate (Slice 2)
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
