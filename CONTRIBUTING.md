@@ -44,7 +44,7 @@ base=$(git rev-parse origin/main)
 
 Keep the [native checks](#checks). Read the verdict, findings, notices and gaps. If the only issue is
 `no_evidence` because checks have not run for this tree, leave the local result as INCOMPLETE and let
-the PR advisory collect evidence. Exit 2 can mean CONFLICT or INCOMPLETE. Missing evidence can leave the
+the PR advisory collect evidence when it runs. Exit 2 can mean CONFLICT or INCOMPLETE. Missing evidence can leave the
 verdict INCOMPLETE even with a VIOLATION such as `unauthorized_change`. Investigate failures and timeouts.
 
 When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
@@ -57,7 +57,7 @@ reads them locally. With an in-repo policy and `--head "$CANDIDATE"`, Keelume co
 with eligible receipts in the candidate commit. For each check it executes, `--run` excludes automatic
 receipt history. A required case missing from that run remains a gap.
 
-The **Keelume advisory** workflow builds the CLI from the PR head and checks that candidate against
+For [full CI](#checks), the **Keelume advisory** workflow builds the CLI from the PR head and checks it against
 the PR base. The job can succeed even when the verdict is VIOLATION. Read the summary and use the
 `advisory-reports` artifact for the Markdown and JSON from that run. A later lookup of the same commit
 can still see an older committed pass. Required CI separately tests the merge candidate.
@@ -124,9 +124,20 @@ python3 tests/test_dogfood.py target/release/keelume
 
 On Windows, run the Python commands with `python` instead of `python3`, and give the privacy and dogfood scripts `target/release/keelume.exe`.
 
-Full CI runs on pull request code changes and pushes to `main`. A separate workflow checks title and description edits with the English job alone. Changing the base branch calls full CI on the new merge candidate. After a base change, verify that the `Recheck base` jobs for that edit passed before approving. GitHub prefixes the names of those jobs, and a later text edit can refresh the English result independently.
+For changes confined to the [prose allowlist](tools/ci_scope.py), run the policy checks and verify
+any changed examples locally. The allowlist covers the README, contributor and agent guides, roadmap
+and existing Markdown templates. The PR still reports the required matrix names on Linux. Their summaries
+explain why no native build or smoke test ran. No archives or advisory evidence are produced.
+A documentation-only push to `main` skips both matrices.
 
-The English job runs the English and budget checks and the Python unit tests once on Linux. Each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.2 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
+CI compares the whole PR from its merge base or the complete push from its previous tip.
+Specs, acceptance cases, mixed or unknown paths and unavailable comparisons get full CI.
+Base changes, manual runs, release tags and pushes to `main` with `KEELUME_CANDIDATE_VERSION` set also get full CI.
+A title or description edit runs the English job alone. After a base change, verify that the
+`Recheck base` jobs passed. GitHub prefixes those job names and a later text edit can refresh the
+English result independently.
+
+The English job runs the English and budget checks and the Python unit tests once on Linux. In full CI, each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.2 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
 
 ```sh
 cratelens check --strict-waivers --scenario dev --scenario release

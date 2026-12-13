@@ -10,6 +10,8 @@ runs:
       run: python tools/check-english.py
     - shell: bash
       run: python -B -m unittest discover -s tests -p test_english.py
+    - shell: bash
+      run: python -B -m unittest discover -s tests -p test_ci_scope.py
     # Branch protection requires this job by name, so it also hosts the budget guard.
     - name: Check size budgets, dependencies, specification caps and core vocabulary
       shell: bash
