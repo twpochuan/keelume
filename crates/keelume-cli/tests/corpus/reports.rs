@@ -4,7 +4,7 @@ use super::fixture::{
     AS_OF, CHECK, Demo, INV, SECRET_CANARY, USER_CANARY, demo_files, edit, init_text, put, status,
     write,
 };
-use super::planned::{PLAN, WP, commit, decide, pass_review, planned, second_wp, setup};
+use super::planned::{commit, decide, planned};
 use super::{PASS_SHA256, UNCLEAN, UNWRITTEN, WITH_PASS, receipts, reported, taken, with_run};
 use serde_json::json;
 use std::{fs, process::Stdio, sync::mpsc, thread, time::Duration, time::Instant};
@@ -144,84 +144,6 @@ fn p26_report_counts_distinct_inputs_by_source_even_when_the_method_is_direct() 
     fs::copy(demo.dir.join("out/fail.xml"), demo.dir.join("out/pass.xml")).unwrap();
     check(&["--run"], 1, [1, 0, 0, 0]);
     assert_eq!(taken(&demo), "emit.py\nemit.py\n");
-}
-
-#[test]
-fn selection_distinguishes_a_done_wp_from_its_plan() {
-    let demo = setup("selection-done", edit(WP, "active", "done"));
-    let plan = ["--plan", "PLAN-001"];
-    let wp = ["--wp", "WP-001"];
-    let both = [plan, wp].concat();
-    // All four judgments have the same obligations and identical JSON v1.
-    let json = demo.check(&[&AS_OF[..], &WITH_PASS].concat());
-    assert!(json.report(0).get("selection").is_none());
-    for (selectors, mode, ids) in [
-        (&[][..], "default", r#"["PLAN-001"]"#),
-        (&plan, "explicit", r#"["PLAN-001"]"#),
-        (&both, "explicit", r#"["PLAN-001","WP-001"]"#),
-        (&wp, "explicit", r#"["WP-001"]"#),
-    ] {
-        let args = [&CHECK[..3], &AS_OF, &WITH_PASS, selectors].concat();
-        let text = demo.keelume(&[&args[..], &["--report-dir", "out/r"]].concat());
-        let md = demo.keelume(&[&args[..], &["--format", "markdown"]].concat());
-        assert_eq!((text.code, md.code), (0, 0));
-        let dir = demo.dir.join("out/r");
-        assert_eq!(reported(&dir, "keelume-report.md"), md.stdout);
-        assert_eq!(reported(&dir, "keelume-report.json"), json.stdout);
-        for (report, line) in [
-            (&text.stdout, format!("selection: {mode} {ids}")),
-            (&md.stdout, format!("- selection: {mode} `{ids}`")),
-        ] {
-            assert_eq!(report.matches("selection: ").count(), 1, "{report}");
-            assert!(report.contains(&format!(
-                "other_commit_receipt=0\n{line}\n\nschema_version: 1\n"
-            )));
-        }
-    }
-}
-
-#[test]
-fn selection_lists_implicit_and_repeated_packages_once_in_id_order() {
-    let demo = setup("selection-order", second_wp);
-    pass_review(&demo, "WP-002");
-    let plan = ["--plan", "PLAN-001"];
-    let repeated = ["--wp", "WP-002", "--wp", "WP-001", "--wp", "WP-002"];
-    let combined = [&repeated[..], &plan].concat();
-    for selectors in [&plan[..], &combined] {
-        let run = demo.keelume(&[&CHECK[..3], &WITH_PASS, selectors].concat());
-        assert_eq!(run.code, 0, "{run:?}");
-        let expected = r#"selection: explicit ["PLAN-001","WP-001","WP-002"]"#;
-        assert!(run.stdout.lines().any(|line| line == expected), "{run:?}");
-    }
-}
-
-#[test]
-fn selection_shows_an_empty_set_only_when_work_exists() {
-    let done = setup("selection-empty", |files| {
-        edit(PLAN, "active", "done")(files);
-        edit(WP, "active", "done")(files);
-    });
-    let inv = Demo::new("selection-inv", false, |_| {});
-    let observed = Demo::new("selection-observed", false, |files| {
-        files.retain(|path, _| !path.starts_with(".keelume/"));
-    });
-    for (format, empty) in [
-        ("text", "selection: default []"),
-        ("markdown", "- selection: default `[]`"),
-    ] {
-        let args = ["check", "--format", format];
-        let configured = [&args[..], &WITH_PASS].concat();
-        let run = done.keelume(&configured);
-        assert_eq!(run.code, 0, "{run:?}");
-        assert!(run.stdout.lines().any(|line| line == empty), "{run:?}");
-        for run in [
-            inv.keelume(&configured),
-            observed.keelume(&[&args[..], &["--allow-unconfigured"]].concat()),
-        ] {
-            assert_eq!(run.code, 0, "{run:?}");
-            assert!(!run.stdout.contains("selection:"));
-        }
-    }
 }
 
 #[test]

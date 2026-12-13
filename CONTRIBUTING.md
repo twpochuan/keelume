@@ -124,7 +124,8 @@ A zero pending count in `status --compact` describes the default judgment only.
 
 Read `empty_selection` as zero obligations, even if the verdict is PASS. For `unfinished_prerequisite`
 on `WP-B -> WP-C`, inspect the status of C before claiming the chain is complete. Select B separately to
-check its direct dependencies. Adding WPs to the original check also widens its allowed paths.
+check its direct dependencies. Explicit selection replaces the default. When WPs are selected,
+their allowed paths form a union.
 
 This repository's advisory checks the default selection on the PR head. Native PR CI tests the
 proposed merge. If the target branch advances, compare the actual commits again.
