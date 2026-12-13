@@ -1,8 +1,8 @@
 # Keelume v2 acceptance corpus
-Black-box pairs for [REQUIREMENTS.md](REQUIREMENTS.md) run the compiled `keelume` in fresh Git checkouts: a control `C`,
-then negatives `N`, each alone. `-> n` is the exit code; a code after it must be reported. A pair runs from the latest
-milestone it cites onward, and again with a canary checkout path, root path, user name and environment value that no
-output or written file may show. The fixture's Waived and Planned parts are opt-in.
+These pairs test [REQUIREMENTS.md](REQUIREMENTS.md) using the compiled `keelume` in fresh Git checkouts.
+Run the control `C` and each negative `N` separately. `-> n` is the exit code. Report any code that follows it.
+Repeat with a canary checkout path, root path, user name and environment value. No output or written file may
+show them. The Waived and Planned fixture variants are opt-in.
 ## Fixture
 `demo` ignores `out/`; `B` holds `emit.py`, `src/a.rs` and `.keelume/`; `H`, checked out, edits `src/a.rs` on it.
 Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is `keelume check --base B --format json`.
@@ -15,21 +15,21 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   copies one (default `pass`) to `out/unit.xml`; "with `pass`" adds `--evidence unit=out/pass.xml`.
 - Planned: `PLAN-001` and `WP-001` by `alice`; `REQ-01` on `api` (positive `unit:demo::ok`, negative `unit:demo::deny`),
   owned by WP-001 with `allowed_paths = ["src"]`; `bob` passes both `review` seats last in `B` and at each `H`.
-## Reset
+## Command line and host checks
 - P01 (GEN-01, GEN-02) C: `--help`, `-h` -> 0, usage naming `doctor`, no unshipped command; `-V`, `--version` -> 0,
   `keelume <version>`. N: no argument, `nosuch`, an unshipped command, `--version --help`, `doctor x`, a non-Unicode or
   canary argument -> 3, stdout empty, stderr only GEN-01's line.
 - P02 (GEN-03, DOCTOR-01) C: on each target, offline outside Git, `doctor` -> 0 with exactly its three lines. N: no
   `git` on `PATH` -> 3, stderr `keelume: Git is unavailable`.
-## Slice 1
+## Setup, records, waivers and status
 - P03 (INIT-01, GEN-04, CHECK-02) In `demo` lacking `.keelume/`, `check` -> 3, with `--allow-unconfigured` 0 `OBSERVED`.
   C: `init --in-repo` -> 0 writing only `.keelume/keelume.toml`, rerun bytes kept; `check` -> 2 `no_active_commitments`,
   flag or not. N: outside Git, `--governance-dir src/gov`, a missing `KEELUME_DIR`, or `.keelume/` only in `B` -> 3.
 - P04 (GEN-05, CHECK-02) C: Waived -> 0 with GEN-05 key order, `advisory-in-repo`, `counts` `null`, PASS via `none`,
   JSON alike on all targets, verdicts in all formats; default `as_of` today (UTC). N: no Waived -> 2 `no_evidence`.
 - P05 (CHECK-03, GEN-02) C: Waived at 2027-01-02 and 2027-01-31 -> 0. N: 2027-01-01 -> 2 `upcoming`; 2027-02-01 -> 2
-  `expired`; `DEC-0001` with another `expires_on`, or withdrawn, -> 2 keeping `unauthorized_exception` (with `pass`,
-  Slice 2 on: 1); no `DEC-0001` -> 3; a second backed, active `window` exception -> 2 `overlapping_exceptions`.
+  `expired`. A withdrawn `DEC-0001` or a different `expires_on` -> 2 with `unauthorized_exception` (1 with `pass`).
+  No `DEC-0001` -> 3. A second backed, active `window` exception -> 2 `overlapping_exceptions`.
 - P06 (STORE-05, STORE-03, GEN-05) C: Waived; `H` raising INV-001 to `revision = 2` with a new `statement` and a live
   `amend` `DEC-0002` plus a new matching waiver decision -> 0; CRLF, comments and key order change no digest.
   N: `revision = 1`, matching decisions -> 1 `revision_not_raised`. Keeping the old waiver at revision 2 with `pass`
@@ -42,12 +42,12 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
 - P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its six
   keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`, `truncated = true`;
-  no root -> 3. Slice 3 on: `DEC-0001` withdrawn gives `next = "decide"`; Planned with P11's receipt and
+  no root -> 3. `DEC-0001` withdrawn gives `next = "decide"`; Planned with P11's receipt and
   `risk_tags = ["authority"]` gives `"review"`, without it `"check"`.
 - P10 (CHECK-01) C: Waived with `src/a.rs` edited unstaged -> 0, `tree_sha` not `H`'s, `.git/index` unchanged; untracked
   `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
-  unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3; Slice 2 on, any host: a `.Keelume/` root -> 3.
-## Slice 2
+  unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3; a `.Keelume/` root -> 3 on any host.
+## Execution, evidence and authorization
 - P11 (RUN-01, RUN-02, STORE-04) C: `check --run --report-dir out/r` -> 0, `emit.py` run once, writing one receipt named
   per STORE-04, kept as it is by a rerun, and `out/r/keelume-report.json`, `.md`; Waived, nothing runs. N:
   `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping `protected_path`, nothing run; `out` a link to `.git`
@@ -97,7 +97,6 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   test pass before the package ends -> 2. Receipt arrays replacing environment, counts or individual results -> 3.
 - P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
   after reactivation at a later revision -> 1 `unauthorized_change`.
-## Slice 3
 - P11c (RUN-01) Planned, clean checkout. C: `--run` with an `open_finding`, `open_issue` or `unmet_dependency` -> 1,
   child runs once, one EV, same violation on reread. N: an out-of-scope edit or an unapproved new WP prevents
   execution, no EV. With no other evidence -> 2 retaining the violation.
@@ -107,6 +106,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   format. N: require the whole check -> 1 `failed_case`, no such notice.
 - P15c (EVID-03, RUN-03) N: whitespace-only Go Action -> 3 on import, 2 `not_run` on successful child exit, no EV
   and no older pass on reuse. C: unknown nonblank actions remain valid.
+## Plans, work packages and scope
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
   `REQ-01` with no surface or entry, or a `depends_on` cycle -> 3; WP-001 depending on active `WP-002` -> 1
@@ -118,6 +118,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `lib` to `Lib`. C: adding a needed module there gives the same new tree with or without local ignore of `src`,
   staged or not -> 2 `stale_review`, real index bytes intact. N: restore the broken tree -> 1, no passing EV to reuse.
   On a case-sensitive volume an ignored sibling `src/Lib` remains outside the WP, as does `src/lib-old` everywhere.
+## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:
   a new `statement` -> `requirement_changed`; INV-001 withdrawn -> `removed`; bad TOML at `H` -> 2 `unknown`.
@@ -146,7 +147,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P23 (ISSUE-01) Planned with `pass`, `--wp WP-001`. C: `ISS-001` `deferred` with `reason` and `revisit_conditions`,
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.
-## Slice 4
+## Comparison and evidence summaries
 - P24 (CHECK-04, GEN-03) C: default text shows `HEAD (<H commit ID>) -> WORKTREE`. Pin B and H by canary tags
   in Markdown and save both reports. The opening gives both resolved IDs. Saved Markdown matches stdout and JSON
   matches the same check with ordinary refs. N: no tag or directory leaks. External governance shows its own
@@ -166,7 +167,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   Read the same receipt at H and then at H2 with an identical tree. It moves from same- to other-commit inputs.
   N: import `fail` beside the success at H -> 2 CONFLICT, both sources counted. A failing run gives one current input.
   Waived, blocked, timed out or voided runs contribute none. Saved Markdown equals stdout. JSON v1 stays unchanged.
-## Heldout gate (Slice 2)
+## Heldout gate
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
 root declares a check per producer and an INV per ecosystem citing real test and rule IDs. Raw outputs reach
