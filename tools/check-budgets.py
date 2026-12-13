@@ -27,8 +27,11 @@ ACTIVE = "slice-4"
 # Only the owner may extend this list, and every entry must be in use.
 ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-normalization")
 
-# Specification: maximum lines. No line may be wider than MAX_COLUMNS.
-SPECIFICATIONS = {"docs/REQUIREMENTS.md": 260, "docs/CORPUS.md": 190}
+# The entry limits apply to each ID separately, including suffixed cases such as P13b.
+SPECIFICATIONS = {
+    "docs/REQUIREMENTS.md": (re.compile(r"- ([A-Z]+-[0-9]+)(?=\s|$)"), 15),
+    "docs/CORPUS.md": (re.compile(r"- (P[0-9]+[a-z]?)(?=\s|$)"), 10),
+}
 MAX_COLUMNS = 120
 
 # Product-domain vocabulary that must never enter the core. An identifier matches only
@@ -156,15 +159,35 @@ def check_dependencies(root, allowed=ALLOWED_DEPENDENCIES):
 
 def check_specifications(root):
     problems = []
-    for name, cap in SPECIFICATIONS.items():
+    for name, (marker, cap) in SPECIFICATIONS.items():
         path = root / name
         if not path.is_file():
             problems.append(f"{name}: the specification is missing")
             continue
         lines = read_lines(path)
-        print(f"{name}: {len(lines)} of {cap} lines.")
-        if len(lines) > cap:
-            problems.append(f"{name}: {len(lines)} lines; the cap is {cap}")
+        entries = {i: match[1] for i, line in enumerate(lines) if (match := marker.match(line))}
+        headings = {i: line[3:].strip() for i, line in enumerate(lines) if line.startswith("## ")}
+        boundaries = sorted(entries.keys() | headings.keys()) + [len(lines)]
+
+        # Commands and records span multiple headings before the first requirement.
+        corpus = name == "docs/CORPUS.md"
+        if corpus:
+            blocks = [(0, "opening", boundaries[0], 10)]
+        else:
+            blocks = [(0, "opening", min(entries, default=len(lines)), 45)]
+
+        longest = 0
+        for start, end in zip(boundaries, boundaries[1:]):
+            if start in entries:
+                longest = max(longest, end - start)
+                blocks.append((start, entries[start], end - start, cap))
+            elif corpus and headings[start] in ("Fixture", "Heldout gate"):
+                blocks.append((start, headings[start], end - start, 15))
+
+        print(f"{name}: entries={len(entries)}, lines={len(lines)}, max entry {longest}/{cap}.")
+        for start, label, size, limit in blocks:
+            if size > limit:
+                problems.append(f"{name}:{start + 1}: {label} has {size} lines, limit {limit}")
         wide = [number for number, line in enumerate(lines, 1) if len(line) > MAX_COLUMNS]
         if wide:
             problems.append(f"{name}: {len(wide)} lines wider than {MAX_COLUMNS} columns, "
