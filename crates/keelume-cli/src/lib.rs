@@ -3,6 +3,7 @@
 mod adapters;
 mod args;
 mod commands;
+mod inputs;
 mod roots;
 
 use adapters::{
@@ -21,7 +22,6 @@ use keelume_core::{
 use keelume_model::records::{CaseResult, Check, ExecutionEnv, Outcome, Receipt};
 use keelume_model::report::{Notice, Report, Verdict};
 use std::{
-    collections::{BTreeMap, BTreeSet},
     env,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -122,28 +122,6 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
     Ok((text, 0))
 }
 
-/// A fresh run replaces automatic history. Otherwise WORKTREE uses the local selection
-/// when present. An empty marker matches no ID. Explicit receipts bypass this filter.
-fn history<'a>(
-    head: &'a Root,
-    runs: &BTreeSet<&str>,
-    marker: Option<impl Fn(&str) -> PathBuf>,
-) -> Result<impl Iterator<Item = &'a Receipt>, String> {
-    let mut selected = BTreeMap::new();
-    for name in head.check_digests.keys() {
-        if let Some(path) = &marker
-            && !runs.contains(name.as_str())
-            && let Some(id) = files::selected(&path(name))?
-        {
-            selected.insert(name, id);
-        }
-    }
-    Ok(head.receipts.iter().map(|e| &e.record).filter(move |r| {
-        !runs.contains(r.check_id.as_str())
-            && selected.get(&r.check_id).is_none_or(|id| *id == r.id)
-    }))
-}
-
 /// Read the same facts for check and status. A run holds the work tree lock from validation
 /// through publication. Independent work trees take the root lock only to publish receipts.
 fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
@@ -174,7 +152,7 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         .map(|h| h.select(args.plan.as_deref(), &args.wps))
         .transpose()?
         .unwrap_or_default();
-    let (inputs, receipts) = evidence(&args.evidence, head)?;
+    let (inputs, receipts) = inputs::explicit(&args.evidence, head)?;
     let has_head = checked_out.is_some();
     let snapshot = if worktree || args.run {
         roots::workspace(top, has_head)?
@@ -231,13 +209,13 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
-    let stored = history(head, &evidence.runs, worktree.then_some(marker))?;
     let current = report.candidate.as_deref().or(checked_out.as_deref());
-    evidence.inputs.extend(
-        stored
-            .chain(&receipts)
-            .filter_map(|r| credited(r, head, &tree_sha, &env, current)),
-    );
+    let credit = |r: &Receipt| credited(r, head, &tree_sha, &env, current);
+    if !args.no_auto_receipts {
+        let stored = inputs::history(head, &evidence.runs, worktree.then_some(marker))?;
+        evidence.inputs.extend(stored.filter_map(credit));
+    }
+    evidence.inputs.extend(receipts.iter().filter_map(credit));
 
     // Recheck each boundary before another check could undo a change.
     let stable = || {
@@ -413,34 +391,6 @@ fn run_check(top: &Path, name: &str, check: &Check) -> Result<Input, &'static st
         }),
         None => Err("not_run"),
     }
-}
-
-/// The `--evidence` inputs in order (EVID-01): the output of a declared check, decoded in its
-/// format, or a receipt. Neither a path nor a name is ever echoed.
-fn evidence(
-    given: &[(String, PathBuf)],
-    head: Option<&Root>,
-) -> Result<(Vec<Input>, Vec<Receipt>), String> {
-    let (mut inputs, mut receipts) = (Vec::new(), Vec::new());
-    for (name, path) in given {
-        let check = head.and_then(|root| root.project.record.checks.get(name));
-        if check.is_none() && name != "receipt" {
-            return Err("an evidence input names an undeclared check".to_owned());
-        }
-        let bytes = files::evidence(path)?;
-        let malformed = || "an evidence input is malformed".to_owned();
-        let Some(check) = check else {
-            receipts.push(decode::receipt(&bytes).map_err(|_| malformed())?);
-            continue;
-        };
-        inputs.push(Input {
-            check: name.clone(),
-            results: formats::cases(&check.format, &bytes).ok_or_else(malformed)?,
-            raw_sha256: decode::sha256_hex(&bytes),
-            source: Source::Native,
-        });
-    }
-    Ok((inputs, receipts))
 }
 
 /// Today in UTC, the default `--as-of`.

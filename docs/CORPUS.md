@@ -82,6 +82,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P13a (RUN-03, EVID-01) C: same tree and check, run pass, fail, pass -> 0, 1, 0; plain check after each agrees,
   two immutable receipts, two cases counted each time. N: rerun without `demo::deny` -> 2 `missing_required_id`
   even with an explicit pass. Timeout then plain check -> 2, no old pass. Explicit failure plus pass -> 2 CONFLICT.
+- P13b (EVID-01, RUN-03, CHECK-05, REVIEW-03) Import only `demo::ok` with P11's stored pass. C: default -> 0.
+  N: add `--no-auto-receipts` -> 2 `missing_required_id` for `unit:demo::deny`, one import, no receipt credited.
+  C: explicitly supply that EV too -> 0, `direct`, one import and one receipt. Waived without inputs -> 0, `none`,
+  null counts. Keep P22's EV valid for closure, with current evidence still due. A later default check reuses the EV.
+  N: a blocked `--run` with the flag cannot use history. Repeating the flag or passing it to `status` -> 3.
 - P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or

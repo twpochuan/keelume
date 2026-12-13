@@ -209,6 +209,97 @@ fn p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2() {
 }
 
 #[test]
+fn no_auto_receipts_keeps_import_gaps_visible() {
+    let demo = Demo::new("partial-import", false, |_| {});
+    with_run(&demo, &[]).report(0);
+    write(
+        &demo.dir.join("out/partial.xml"),
+        r#"<testsuite><testcase classname="demo" name="ok"/></testsuite>"#,
+    );
+    let partial = ["--evidence", "unit=out/partial.xml"];
+    let only = ["--no-auto-receipts", "--evidence", "unit=out/partial.xml"];
+    let mixed = demo.check(&partial).report(0);
+    assert_eq!(mixed["counts"]["passed"], 3);
+    for item in mixed["obligations"].as_array().unwrap() {
+        assert_eq!(item["evidence_method"], "direct");
+    }
+    let report = demo.check(&only).report(2);
+    assert_eq!(report["verdict"], "INCOMPLETE");
+    assert_eq!(
+        report["counts"],
+        json!({"passed": 1, "failed": 0, "skipped": 0})
+    );
+    assert_eq!(
+        gaps(&report),
+        [
+            owed("PASS", &[]),
+            owed("INCOMPLETE", &["missing_required_id unit:demo::deny"]),
+        ]
+    );
+    for item in report["obligations"].as_array().unwrap() {
+        assert_eq!(item["evidence_method"], "direct");
+        assert_eq!(item["evidence"].as_array().unwrap().len(), 1);
+    }
+    let text = demo.keelume(&[&["check"][..], &only].concat());
+    assert_eq!(text.code, 2);
+    assert!(text.stdout.contains(
+        "evidence_inputs: current_run=0 imported_report=1 same_commit_receipt=0 other_commit_receipt=0"
+    ));
+
+    // The candidate now carries the same receipt in Git instead of only on disk.
+    demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
+    demo.scratch
+        .git(&demo.dir, &["commit", "-qm", "Keep receipt"]);
+    let head = ["--head", "HEAD"];
+    let supplied = demo.check(&[&head[..], &only].concat()).report(2);
+    assert_eq!(supplied, report);
+    let default = demo.check(&[&head[..], &partial].concat()).report(0);
+    assert_eq!(default, mixed);
+    let name = &receipts(&demo.dir.join(".keelume"))[0];
+    let spec = format!("receipt=.keelume/evidence/{name}");
+    let explicit = [
+        &head[..],
+        &only,
+        &["--evidence", &spec, "--report-dir", "out/r"],
+    ]
+    .concat();
+    assert_eq!(demo.check(&explicit).report(0), mixed);
+    let md = super::reported(&demo.dir.join("out/r"), "keelume-report.md");
+    assert!(md.contains(
+        "evidence_inputs: current_run=0 imported_report=1 same_commit_receipt=0 other_commit_receipt=1"
+    ));
+    assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[test]
+fn no_auto_receipts_accepts_explicit_evidence_and_waivers() {
+    let demo = Demo::new("explicit-evidence", false, |_| {});
+    let only = ["--no-auto-receipts"];
+    let full = demo
+        .check(&[&only[..], &super::WITH_PASS].concat())
+        .report(0);
+    assert_eq!(full["counts"]["passed"], 2);
+    with_run(&demo, &[]).report(0);
+    let empty = demo.check(&only).report(2);
+    let waived = Demo::new("waived-no-input", true, |_| {});
+    waived.check(&["--run", "--as-of", "2027-02-01"]).report(0);
+    let args = [&only[..], &AS_OF, &["--report-dir", "out/r"]].concat();
+    let waiver = waived.check(&args).report(0);
+    let md = super::reported(&waived.dir.join("out/r"), "keelume-report.md");
+    assert!(md.contains(
+        "evidence_inputs: current_run=0 imported_report=0 same_commit_receipt=0 other_commit_receipt=0"
+    ));
+    assert!(md.contains("counts: null"));
+    for report in [empty, waiver] {
+        assert!(report["counts"].is_null());
+        for item in report["obligations"].as_array().unwrap() {
+            assert_eq!(item["evidence_method"], "none");
+            assert_eq!(item["evidence"], json!([]));
+        }
+    }
+}
+
+#[test]
 fn a_run_leaves_a_receipt_only_without_a_code_on_a_clean_checkout() {
     let demo = Demo::new("receipt-clean", false, |_| {});
     let root = demo.dir.join(".keelume");

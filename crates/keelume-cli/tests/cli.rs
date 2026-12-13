@@ -69,8 +69,8 @@ fn help_lists_the_implemented_commands() {
     ] {
         assert!(stdout.contains(&format!("\n  {command} ")), "{command}");
     }
-    // Only `check` takes `--run` and `--report-dir`.
-    for flag in [" [--run] ", " [--report-dir DIR]\n"] {
+    // Only `check` takes these flags.
+    for flag in [" [--run] ", " [--report-dir DIR]\n", "[--no-auto-receipts]"] {
         assert_eq!(stdout.matches(flag).count(), 1, "{flag}");
     }
     let unshipped = ["diff", "spike", "hotfix", "release-check", "hook"];
@@ -119,7 +119,7 @@ fn doctor_fails_as_a_configuration_error_without_git() {
 
 #[test]
 fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
-    let invocations: [&[&str]; 46] = [
+    let invocations: &[&[&str]] = &[
         &[],
         &["launch-canary"],
         &["doctor", "extra-canary"],
@@ -135,6 +135,10 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "extra-canary"],
         &["check", "--run", "--run"],
         &["check", "--run=yes"],
+        &["check", "--no-auto-receipts", "--no-auto-receipts"],
+        &["check", "--no-auto-receipts=yes"],
+        &["status", "--no-auto-receipts"],
+        &["impact", "HEAD", "HEAD", "--no-auto-receipts"],
         &["check", "--report-dir"],
         &["check", "--report-dir", ""],
         &["check", "--report-dir", "-canary"],

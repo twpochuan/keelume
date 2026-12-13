@@ -25,11 +25,14 @@ A fresh checkout usually lacks local evidence.
 - For a new or revised commitment, read the relevant decisions and reviews, update or create a Plan
   and assign each requirement to a scoped WP. Keep the paired checks in the Plan.
 
-Two active Plans retain regression checks after their WPs finished.
-[PLAN-001](.keelume/plans/PLAN-001.toml) covers findings, status, comparison bases and receipt reuse.
-[PLAN-002](.keelume/plans/PLAN-002.toml) covers comparison details and visible violations in reports.
-The completed [WP-001](.keelume/work/WP-001.toml) and [WP-002](.keelume/work/WP-002.toml) own those
-requirements. Their path limits apply only when the WPs are selected.
+These active Plans retain regression checks after their WPs finished. The completed WPs limit paths
+only when selected.
+
+| Plan | Completed WP | Coverage |
+| --- | --- | --- |
+| [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
+| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
+| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 
 At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
 behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
@@ -63,7 +66,7 @@ verdict INCOMPLETE even with a VIOLATION such as `unauthorized_change`. Investig
 When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
 One missing governance side makes impact unknown (exit 2). By default, `check` selects active Plans and WPs.
 Explicit selectors replace that selection. For example, run `"$k" check --base "$base" --plan PLAN-001 --wp WP-001`
-separately to revisit adoption. This leaves out PLAN-002 and applies WP-001's old scope and review.
+separately to revisit adoption. This leaves out the other Plans and applies WP-001's old scope and review.
 Active invariants and global guards still apply.
 
 A Plan selects all its requirements and its active WPs. A WP selects the requirements it owns. Check the
@@ -150,10 +153,20 @@ To reuse existing reports with `--evidence CHECK=PATH`, verify two things before
    Two shards of one check can supply complementary cases. This cannot establish a pass on every host.
    A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
    cannot establish that the files were assigned correctly.
-2. Verify every required case against those reports alone. Even an empty report can combine with a
-   committed receipt. JSON v1 and the text input totals cannot establish which cases needed history.
-   Keep the check-to-file mapping with the job. If either check fails, investigate or collect fresh
-   evidence from a trusted run.
+2. Check coverage from those reports alone. By default, even an empty report can combine with a
+   committed receipt. Keep the check-to-file mapping with the job. JSON v1 and the text input totals
+   cannot establish which cases needed history.
+
+With a build from this checkout, run the following once per required host and profile. Repeat
+`--evidence` for complementary shards of the same job.
+
+```sh
+keelume check --base "$BASE" --head "$CANDIDATE" --no-auto-receipts --evidence "unit=$REPORT"
+```
+
+For a reports-only check, omit `--run` and `--evidence receipt=PATH`. Both still supply evidence if
+requested. Stored receipts still undergo validation and can support review closures. A waiver can
+satisfy an invariant without execution. Check the expected case list and native suite status separately.
 
 A native import lasts one invocation. It creates no receipt. An explicit receipt needs a matching product
 tree, check ID, check definition and OS/architecture. A different commit alone is fine. A well-formed

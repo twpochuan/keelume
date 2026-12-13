@@ -49,22 +49,22 @@ share the Plan's checks and declare scope and dependencies. Preserve these guara
 Prefer a rule that can independently catch a concrete mistake even from a highly capable agent.
 Look for the least work that preserves that guarantee. Leave general coaching and test strategy to contributors.
 
+Two adoption trials found that receipts can fill gaps in imported reports. In this checkout,
+[`check --no-auto-receipts`](../CONTRIBUTING.md#independent-ci-verification) lets a contributor check
+those reports on their own without rerunning tests. Default local reuse and JSON v1 stay unchanged.
+
 ## Next decisions
 
-These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes shipped behavior.
+These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.
 
-1. **Check a set of imported reports on its own.** Two adoption trials found that receipts can fill
-   gaps in imports. Evaluate an option to exclude automatic receipt reuse when judging test coverage.
-   A missing required case should then produce the usual gap and exit code without a second test run
-   or a custom report parser. Preserve default local reuse, review evidence and JSON v1.
-2. **Make the comparison reproducible.** Separately evaluate a compact machine report for the resolved
+1. **Make the comparison reproducible.** Evaluate a compact machine report for the resolved
    product and governance baselines, selected work and whether execution was requested or blocked.
    Keep check IDs paired with report digests. Swapping two build profiles can leave JSON v1 unchanged.
    A trusted producer must still establish the candidate, host, profile and artifact origin.
-3. **Explain avoidable work.** Start with a supplied receipt that no longer matches the tree, check or host.
+2. **Explain avoidable work.** Start with a supplied receipt that no longer matches the tree, check or host.
    Explain why a WP restricts a path. Measure repeated executions, review changes and extra records against
    mistakes caught. Keep whole-tree matching even for documentation that a test might read.
-4. **Test the limits of completion.** Suppose A depends on B, B is done and a prerequisite of B has
+3. **Test the limits of completion.** Suppose A depends on B, B is done and a prerequisite of B has
    reopened. Determine which downstream claims still hold and when another review is justified.
    Use existing requirements, checks and reviews before adding a record type or a scheduling rule.
 

@@ -52,6 +52,50 @@ fn p13a_reruns_replace_local_credit_without_destroying_history() {
 }
 
 #[test]
+fn no_auto_receipts_preserves_run_selection_and_explicit_conflicts() {
+    let demo = Demo::new("no-auto-runs", false, |_| {});
+    let flag = "--no-auto-receipts";
+    let output = demo.dir.join("out/pass.xml");
+    with_run(&demo, &[]).report(0);
+    write(&output, &junit("<failure/>"));
+    with_run(&demo, &[flag]).report(1);
+    assert_eq!(demo.check(&[]).report(1)["counts"]["failed"], 1);
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 2);
+
+    write(&output, &junit(""));
+    assert_eq!(demo.check(&WITH_PASS).report(2)["verdict"], "CONFLICT");
+    let pass = [flag, "--evidence", "unit=out/pass.xml"];
+    demo.check(&pass).report(0);
+    let both = [&pass[..], &["--evidence", "unit=out/fail.xml"]].concat();
+    assert_eq!(demo.check(&both).report(2)["verdict"], "CONFLICT");
+
+    // A passed import cannot supply an entry missing from this run.
+    write(&demo.dir.join("out/complete.xml"), &junit(""));
+    write(
+        &output,
+        r#"<testsuite><testcase name="demo::ok"/></testsuite>"#,
+    );
+    let partial = with_run(&demo, &[flag, "--evidence", "unit=out/complete.xml"]).report(2);
+    assert_eq!(
+        gaps(&partial)[1],
+        owed("INCOMPLETE", &["missing_required_id unit:demo::deny"])
+    );
+}
+
+#[test]
+fn no_auto_receipts_cannot_fall_back_to_history_when_execution_is_blocked() {
+    let demo = Demo::new("no-auto-blocked", false, |_| {});
+    with_run(&demo, &[]).report(0);
+    let inv = demo_files(false)[INV].replace("unit:demo::ok", "unit:ok");
+    write(&demo.dir.join(INV), &inv);
+    let blocked = with_run(&demo, &["--no-auto-receipts"]).report(2);
+    assert_eq!(codes(&blocked, "findings"), ["unauthorized_change INV-001"]);
+    assert_eq!(blocked["counts"], Value::Null);
+    assert_eq!(with_run(&demo, &[]).report(1)["counts"]["passed"], 2);
+    assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[test]
 fn a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree() {
     let mut demo = Demo::new("retry-timeout", false, |files| {
         files

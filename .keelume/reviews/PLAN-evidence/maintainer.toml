@@ -1,0 +1,15 @@
+schema_version = 1
+target = "PLAN-evidence"
+target_revision = 1
+target_digest = "62d54129062558f34874f84cb778a7ad84c122a8bdbe4dd88ddf03fa037fcbc2"
+seat = "maintainer"
+reviewer = "spec-size"
+scope = "spec"
+notes = "Independent AI review of c152d8d confirmed the five unique test locators, requirement ownership and decision bindings. The flag controls automatic coverage while preserving explicit evidence and closure proof."
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-explicit-evidence]
+requirement = "a5594bc2aadcecd64c57cc4ecfb9939b0c890e9d7d521e950645679af11a4d04"
+verification = "0e4699413bca6caddb529b96147acb8209128e59ddcd23e83307c0e5d3830b3e"

@@ -5,6 +5,36 @@ use super::*;
 const EV: &str = "EV-0123456789ab";
 
 #[test]
+fn p22_no_auto_receipts_keeps_closure_proof_and_record_guards() {
+    let demo = opened("p22-no-auto", &blocking());
+    let flag = "--no-auto-receipts";
+    expect(&demo.check(&[flag, "--run"]).report(1), "open_finding");
+    let names = receipts(&demo.dir.join(".keelume"));
+    let id = names[0].strip_suffix(".json").unwrap();
+    rebase_demo(&demo); // The base has the receipt and an open blocker.
+    let resolved = close(blocking(), "resolved", id);
+    assert_eq!(file_finding(&demo, &resolved).code, 0);
+    demo.check(&[]).report(0);
+
+    let missing = demo.check(&[flag]).report(2);
+    assert_eq!(missing["findings"], json!([]));
+    assert!(missing["counts"].is_null());
+    for obligation in missing["obligations"].as_array().unwrap() {
+        assert_eq!(obligation["missing"][0]["code"], "no_evidence");
+    }
+    let explicit = [flag, "--evidence", "unit=out/pass.xml"];
+    demo.check(&explicit).report(0);
+
+    let path = demo.dir.join(".keelume/evidence").join(&names[0]);
+    fs::write(&path, "{").unwrap();
+    assert!(demo.check(&explicit).config_error().contains(id));
+    fs::remove_file(path).unwrap();
+    let deleted = demo.check(&explicit).report(1);
+    expect(&deleted, "evidence_changed");
+    expect(&deleted, "open_finding");
+}
+
+#[test]
 fn p22_a_committed_resolution_survives_another_wps_edit_but_does_not_prove_it() {
     let demo = setup("p22-history", second_wp);
     pass_review(&demo, "WP-002");
