@@ -1,4 +1,4 @@
-//! P09 and P17-18 use the same selection for judgments, evidence and work tree snapshots.
+//! P09 and P17-18 cover selection, path visibility and work package judgments.
 
 use super::fixture::{COPY, Demo, INV, edit, emit, junit, put, status};
 use super::planned::*;

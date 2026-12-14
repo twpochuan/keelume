@@ -116,6 +116,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `--run` or `receipt=PATH` -> 3, no echo, reports or EV. Same for bad JSON, version, hash or type, empty `inputs`,
   duplicate, missing or unknown fields, arrays replacing either object or a map over 4 MiB (valid at the limit).
   With P13b's EV committed at H, map only the partial import -> 2 INCOMPLETE `missing_required_id`.
+- P13d (GEN-01, GEN-04, EVID-01, RUN-03) Repeat `--head HEAD` with identical in-repo and external policies.
+  C: run -> 0 for each. Leave the EV uncommitted. Lookup -> 2 in-repo, 0 external with `automatic_receipt`.
+  N: add `--no-auto-receipts` -> 2 for both, the external EV still in `governance_changes`. Supply the EV explicitly
+  too -> 0 for both. Raise INV-001's revision on disk without an amend. Only the external lookup sees the edit
+  and reports `unauthorized_change`. Commit just the in-repo EV -> 0 on in-repo lookup. Check the help text.
 - P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or
@@ -155,6 +160,16 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `lib` to `Lib`. C: adding a needed module there gives the same new tree with or without local ignore of `src`,
   staged or not -> 2 `stale_review`, real index bytes intact. N: restore the broken tree -> 1, no passing EV to reuse.
   On a case-sensitive volume an ignored sibling `src/Lib` remains outside the WP, as does `src/lib-old` everywhere.
+- P18b (WORK-03, RUN-01, RUN-02, RUN-03) Planned with a second active WP allowing `docs`. A check needs
+  `docs/lib/input`. C: without it, run -> 1 and save the failed receipt. Add the file under local `ignore = ["docs"]`.
+  N: `--wp WP-001 --run` -> 2 `out_of_scope`, blocked, or 1 with `pass`. Add `--head HEAD` -> 3. No child, new EV or
+  attempt change. Remove the file -> 1 on automatic lookup and fresh run. If the child adds a file there -> 2
+  `tree_changed`, no EV. A done WP alone overrides local ignore only when named with `--wp`.
+- P18c (WORK-03, RUN-01, REVIEW-02) Planned, `vendor lib` pins a clean submodule with `ignore = all` in
+  `.gitmodules` or local Git config. C: unchanged -> 0. Allow that path, change its pinned commit ->
+  2 `stale_review`, refresh the review -> 0. N: outside WP scope, the update with `pass` -> 1 `out_of_scope`,
+  unstaged, staged or committed, including a clone without the submodule checkout. Without proof -> 2 with
+  the same finding. A blocked run starts no child and leaves the real index and receipts unchanged.
 ## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:

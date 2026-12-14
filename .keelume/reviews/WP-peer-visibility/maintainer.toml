@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-peer-visibility"
+target_revision = 1
+target_digest = "ea9e7c304ca25413f7d8a0395f633d9959174b1f878f64b7e287b31f8be86a45"
+seat = "maintainer"
+reviewer = "keelume-review"
+scope = "implementation"
+notes = "Independent AI review of d437df1. Verified peer visibility, private-index gitlink updates, pinned receipt sources, execution stability and restored-checkout behavior on Git 2.39.5 and 2.56.1. Required case references passed. Historical receipts and hidden dependency inputs retain documented trust limits."
+reviewed_tree_sha = "641af3368623dfcdf26fb78b534a3d13d7f768ab"
+reviewed_scope_digest = "f607baaaec9957f75b1aab9492c3c5de9c6e45acaa4d82627344bf0b8eff05a1"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-peer-visibility]
+requirement = "f9ca0bd1cde8c0cb4968a30c7647f4d5ef8acef17a6eedf2af57adf9a1b9383b"
+verification = "f9beedb161d9425386f206956dc4ad10a3fd875e952bb97c3401fe2fda408918"

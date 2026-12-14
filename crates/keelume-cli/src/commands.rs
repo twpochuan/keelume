@@ -89,8 +89,8 @@ pub fn write(
                 Some(c) => git::commit(&repo.top, &c)?,
                 None => head,
             };
-            let package = side.package(&r.target);
             let implementation = r.scope == "implementation";
+            let package = side.package(&r.target).filter(|_| implementation);
             if implementation {
                 roots::check_paths(
                     &repo.top,
@@ -101,7 +101,7 @@ pub fn write(
                 )?;
             }
             let (tree, _, mut scopes) =
-                repo.tree(Some(&commit), &[], None, package.as_slice(), implementation)?;
+                repo.tree(Some(&commit), &[], &[], None, package.as_slice())?;
             if implementation {
                 r.reviewed_tree_sha = Some(tree.clone());
                 r.reviewed_scope_digest = scopes.remove(&r.target);

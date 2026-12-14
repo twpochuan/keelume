@@ -1,0 +1,28 @@
+schema_version = 1
+id = "WP-peer-visibility"
+revision = 1
+plan = "PLAN-scope"
+title = "Keep product changes visible when checking a work package"
+status = "done"
+authors = ["peer-agent"]
+depends_on = []
+owns = ["REQ-peer-visibility"]
+in_scope = ["Snapshot visibility", "Gitlink changes", "Receipt locations and evidence reporting guidance"]
+out_of_scope = ["Wider path authority", "Changes to receipt eligibility", "CI routing", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "README.md",
+  "crates/keelume-cli/src/adapters/vcs/git.rs",
+  "crates/keelume-cli/src/args/usage.rs",
+  "crates/keelume-cli/src/commands.rs",
+  "crates/keelume-cli/src/lib.rs",
+  "crates/keelume-cli/tests/corpus/checks.rs",
+  "crates/keelume-cli/tests/corpus/coverage.rs",
+  "crates/keelume-cli/tests/corpus/git_cases.rs",
+  "crates/keelume-cli/tests/corpus/help.rs",
+  "crates/keelume-cli/tests/corpus/work.rs",
+  "crates/keelume-core/src/work.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []

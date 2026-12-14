@@ -239,10 +239,19 @@ clone has its own exclude file. Keep private scratch outside the checkout. For s
 narrow `.gitignore` change with the project. The rule itself can be outside a WP's scope.
 
 For this checkout alone, `ignore = ["scratch"]` in a top-level, untracked `.keelume-local.toml` filters
-literal paths in Keelume's WORKTREE snapshot. This rule has no effect on Git. Untracked files visible to Git under
-selected WP paths still count, as do staged and tracked files. A Git rule can hide untracked files even
-inside those paths. Add `/.keelume-local.toml` to the root `.gitignore` before staging. `init` leaves it to
-you. A staged or tracked settings file gives exit 3 when judging or running in the worktree.
+literal paths in Keelume's WORKTREE snapshot. Tracked and staged files still count. So do Git-visible
+files under any active WP or a WP named with `--wp`, including a done WP. When checking one WP,
+a file in another active WP outside the selected scope can block the run with `out_of_scope`.
+Git can still hide untracked files even inside those paths. Add `/.keelume-local.toml` to the root
+`.gitignore` before staging. `init` leaves it to you. A staged or tracked settings file gives exit 3
+when judging or running in the worktree.
+
+A check can read a hidden input, including a file under an unnamed done WP. Older builds could also
+miss inputs under unselected active WPs. If this may have happened, old receipts cannot tell you
+which files a check read. Correct the exclusions and use a clean checkout with controlled inputs.
+Run `keelume check --base "$BASE" --run --no-auto-receipts` against the agreed base. Verify
+`execution.checks` and `current_run` inputs for the expected checks before relying on the result.
+This rerun cannot validate a previously committed receipt or establish what ran on another host.
 
 | When a file appears | Effect on verification |
 | --- | --- |
@@ -397,6 +406,15 @@ their authority separately. The second compares product commits, but reads gover
 checkout's own HEAD and working files. Match `comparison.external_base_sha` to the intended governance
 HEAD and inspect any working changes. The check never inherits the first command's baseline. A policy
 reduction already committed there can escape that comparison.
+
+With `--head HEAD`, an in-repo check reads policy and automatic receipts from the product commit.
+An external root supplies both from disk, including uncommitted policy edits and receipts. For example,
+after a successful run with a new local receipt, a lookup at that commit can still lack evidence
+in-repo and pass with the same receipt in an external root.
+
+Use `--no-auto-receipts` to exclude automatic credit in either mode. Stored receipts still appear in
+`governance_changes` when they differ from the governance base. An eligible receipt supplied with
+`--evidence "receipt=$EV"` can still count. Check `inputs[].source` to see which evidence counted.
 
 ### What travels with a handoff
 

@@ -206,15 +206,15 @@ pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
 
 impl Worktree {
     /// The product tree for a commit, or the work tree with tracked edits and unignored files.
-    /// Rechecks still need the selected paths for local ignores, but only the initial
-    /// judgment and implementation reviews need scope digests.
+    /// Rechecks keep the same visible paths. Only the initial judgment and implementation
+    /// reviews need scope digests for the selected WPs.
     pub fn tree(
         &self,
         commit: Option<&str>,
         ignore: &[String],
+        visible: &[&Package],
         base: Option<&str>,
-        packages: &[&Package],
-        with_scopes: bool,
+        scoped: &[&Package],
     ) -> Result<Snapshot, String> {
         let index = &self.index;
         let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
@@ -230,15 +230,15 @@ impl Worktree {
         fs::create_dir_all(&temporary)
             .map_err(|_| "a temporary Git directory cannot be created")?;
         let tree =
-            write_tree(&self.top, commit, ignore, index, &copy, &env, packages).and_then(|tree| {
+            write_tree(&self.top, commit, ignore, index, &copy, &env, visible).and_then(|tree| {
                 let paths = match base {
                     Some(base) => changed(&self.top, base, &tree, &env)?,
                     None => Vec::new(),
                 };
                 let mut scopes = BTreeMap::new();
-                if with_scopes && !packages.is_empty() {
+                if !scoped.is_empty() {
                     let listing = git(&self.top, &["ls-tree", "-rz", &tree], &env)?;
-                    for wp in packages {
+                    for wp in scoped {
                         scopes.insert(wp.id.clone(), scope(&listing, wp));
                     }
                 }
@@ -271,7 +271,7 @@ fn write_tree(
     index: &Path,
     copy: &Path,
     env: &Env,
-    packages: &[&Package],
+    visible: &[&Package],
 ) -> Result<String, String> {
     match commit {
         Some(commit) => drop(git(top, &["read-tree", commit], env)?),
@@ -310,9 +310,10 @@ fn write_tree(
             if !added.is_ok_and(|status| matches!(status.code(), Some(0 | 1))) {
                 return Err("a Git command failed".to_owned());
             }
-            if !ignore.is_empty() && !packages.is_empty() {
-                add_selected(top, env, packages)?;
+            if !ignore.is_empty() && !visible.is_empty() {
+                add_visible(top, env, visible)?;
             }
+            update_gitlinks(top, env)?;
         }
     };
     // Only the private index is changed. --sparse also removes skip-worktree entries.
@@ -330,9 +331,43 @@ fn write_tree(
     line(git(top, &["write-tree"], env)?)
 }
 
+/// Since Git 2.54 an ordinary add can skip an unstaged pin under submodule.ignore=all.
+/// Let Git resolve just those remaining gitlinks in the private index. Keep path bytes intact.
+fn update_gitlinks(top: &Path, env: &Env) -> Result<(), String> {
+    let diff = [
+        "diff-files",
+        "--raw",
+        "-z",
+        "--ignore-submodules=dirty",
+        "--diff-filter=M",
+    ];
+    let raw = git(top, &[&diff[..], &PRODUCT].concat(), env)?;
+    let mut fields = raw.split(|&b| b == 0);
+    let mut paths = Vec::new();
+    while let (Some(header), Some(path)) = (fields.next(), fields.next()) {
+        if header.starts_with(b":160000 160000 ") {
+            paths.extend_from_slice(path);
+            paths.push(0);
+        }
+    }
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut child = command(top, &["update-index", "-z", "--stdin"], env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|_| "a Git command failed")?;
+    let written = child.stdin.take().expect("piped input").write_all(&paths);
+    if !child.wait().is_ok_and(|status| status.success()) || written.is_err() {
+        return Err("a Git command failed".to_owned());
+    }
+    Ok(())
+}
+
 /// A directory can have a different spelling on disk than in Git. Let Git assign index
 /// names before checking scope. Intent-only entries outside the WP stay out of write-tree.
-fn add_selected(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
+fn add_visible(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
     let paths = packages.iter().flat_map(|wp| &wp.allowed_paths);
     let specs: Vec<_> = paths.map(|p| format!(":(icase,literal){p}")).collect();
     if specs.is_empty() {
@@ -368,6 +403,7 @@ fn changed(top: &Path, base: &str, tree: &str, env: &Env) -> Result<Vec<String>,
     let args = [
         "diff-tree",
         "-r",
+        "--ignore-submodules=none",
         "--no-renames",
         "--name-only",
         "-z",
@@ -401,6 +437,8 @@ pub(crate) fn hidden(top: &Path) -> Result<Vec<String>, String> {
 pub(crate) fn dirty_submodules(top: &Path) -> Result<Vec<String>, String> {
     let args = [
         "--no-optional-locks",
+        "-c",
+        "status.showUntrackedFiles=normal",
         "status",
         "--porcelain=v2",
         "-z",

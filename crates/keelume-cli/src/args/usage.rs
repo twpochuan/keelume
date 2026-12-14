@@ -305,6 +305,10 @@ Evidence
                            Explicit receipts and closure checks still apply.
   --evidence-map FILE      Match check IDs and report hashes to a commit.
 
+When --head names a commit, in-repo policy and automatic receipts come
+from that commit. External governance reads both from disk, even with
+--head HEAD. The --no-auto-receipts flag leaves governance changes visible.
+
 Without --run, eligible receipts can fill gaps in imports. A check run now
 cannot borrow missing cases from imports or saved results. Runs can write receipts.
 Execution needs WORKTREE or a clean checkout of the selected commit.
@@ -340,7 +344,7 @@ Examples
   keelume check --no-auto-receipts --evidence unit=reports/tests.xml"#;
 
 const STATUS: &str = r#"  --compact             Summarize pending work and up to ten blocker IDs.
-  --coverage            With --compact, count total, verified, waived and
+  --coverage            Requires --compact. Count total, verified, waived and
                         unresolved obligations. Findings stay in pending_count.
   --role ROLE           Select the actions shown by compact status.
   --as-of DATE          YYYY-MM-DD. Default today in UTC.
