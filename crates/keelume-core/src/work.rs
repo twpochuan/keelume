@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub struct Selection<'a> {
+    pub(crate) all_plans: bool,
     pub scopes: std::collections::BTreeMap<String, String>,
     pub targets: BTreeSet<&'a str>,
     /// Local ignores cannot hide an active or explicitly named WP's paths (WORK-03).
@@ -37,11 +38,19 @@ impl Root {
         self.packages.iter().map(|e| &e.record).find(|w| w.id == id)
     }
 
-    pub fn select(&self, plan: Option<&str>, wps: &[String]) -> Result<Selection<'_>, String> {
+    pub fn select(
+        &self,
+        plan: Option<&str>,
+        wps: &[String],
+        all_plans: bool,
+    ) -> Result<Selection<'_>, String> {
         let default = plan.is_none() && wps.is_empty();
-        let mut selected = Selection::default();
+        let mut selected = Selection {
+            all_plans,
+            ..Selection::default()
+        };
         for p in self.plans.iter().map(|e| &e.record) {
-            if plan == Some(&p.id) || (default && p.status == "active") {
+            if plan == Some(&p.id) || ((default || all_plans) && p.status == "active") {
                 selected.targets.insert(&p.id);
             }
         }
@@ -50,6 +59,12 @@ impl Root {
             let active = w.status == "active";
             if active || named {
                 selected.visible.push(w);
+            }
+            if all_plans && named {
+                if w.status == "withdrawn" {
+                    return Err("cannot select a withdrawn work package with --all-plans".into());
+                }
+                selected.targets.insert(&w.plan);
             }
             if named || (active && (default || plan == Some(&w.plan))) {
                 selected.targets.insert(&w.id);
@@ -61,11 +76,19 @@ impl Root {
         {
             return Err("unknown plan or work package".into());
         }
+        // An active WP can own a requirement even if its parent is no longer active.
+        let owners = if all_plans {
+            &selected.visible
+        } else {
+            &selected.packages
+        };
         for p in self.plans.iter().map(|e| &e.record) {
+            let included = selected.targets.contains(p.id.as_str());
+            if all_plans && included && p.status == "withdrawn" {
+                return Err("cannot select a withdrawn parent with --all-plans".into());
+            }
             for r in &p.requirements {
-                if selected.targets.contains(p.id.as_str())
-                    || selected.packages.iter().any(|w| w.owns.contains(&r.id))
-                {
+                if included || owners.iter().any(|w| w.owns.contains(&r.id)) {
                     selected.requirements.push(r);
                 }
             }

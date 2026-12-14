@@ -153,7 +153,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
     let roots = roots::load(top, named.as_deref(), &base, commit.as_deref(), args)?;
     let head = roots.as_ref().map(|r| &r.head);
     let mut selected = head
-        .map(|h| h.select(args.plan.as_deref(), &args.wps))
+        .map(|h| h.select(args.plan.as_deref(), &args.wps, args.all_plans))
         .transpose()?
         .unwrap_or_default();
     let inputs::Explicit {

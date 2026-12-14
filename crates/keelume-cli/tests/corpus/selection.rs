@@ -6,6 +6,9 @@ use super::{WITH_PASS, codes, receipts, reported, taken, with_run};
 use serde_json::{Value, json};
 use std::fs;
 
+#[path = "parallel.rs"]
+mod parallel;
+
 fn query(demo: &Demo, args: &[&str], exit: i32) -> Value {
     let index = demo.dir.join(".git/index");
     let before = fs::read(&index).unwrap();

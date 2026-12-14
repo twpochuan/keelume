@@ -40,6 +40,7 @@ only when selected.
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
+| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-help](.keelume/work/WP-help.toml) | Discover commands offline and run the printed examples |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-tool-handoff](.keelume/work/WP-tool-handoff.toml) | Keep tool inputs visible and interpret saved results |
 
@@ -78,7 +79,7 @@ Explicit selectors replace that selection. For example, run `"$k" check --base "
 separately to revisit adoption. This leaves out the other Plans and applies WP-001's old scope and review.
 Active invariants and global guards still apply.
 
-A Plan selects all its requirements and its active WPs. A WP selects the requirements it owns. Check the
+`--plan` selects all its requirements and its active WPs. A WP selects the requirements it owns. Check the
 whole Plan for unassigned work. Changed paths must fit the union of the selected WPs' `allowed_paths`
 when any WPs are selected. Dependencies form a directed acyclic graph. Keelume checks that each selected
 WP's immediate prerequisites are marked done. It does not recursively revalidate completed work.
@@ -205,6 +206,31 @@ Read `empty_selection` as zero obligations, even if the verdict is PASS. For `un
 on `WP-B -> WP-C`, inspect the status of C before claiming the chain is complete. Select B separately to
 check its direct dependencies. Explicit selection replaces the default. When WPs are selected,
 their allowed paths form a union.
+
+**For work beside other active WPs**, this checkout also supports a narrower choice of path owners.
+Keelume selects Plans and WPs from the governance records loaded for
+this check. It does not inspect other branches for additional work
+packages. Check the agreed product base and the governance records
+before treating a passing result as an integration decision.
+
+```sh
+keelume check --base "$BASE" --head "$CANDIDATE" --all-plans --wp WP-csv-cli --coverage
+```
+
+Use a configured project and name at least one WP. Repeat `--wp` for additional owners. Omit `--plan`.
+The `all_plans` notice marks this explicit selection. It includes every active Plan and the parents
+of the named WPs, even done Plans. Check their reviews and all their requirements. Each omitted
+active WP keeps its own requirements, even under a done or withdrawn parent. That alone adds
+no parent review or sibling requirements. Read `obligations` alongside `selection.targets`.
+
+Only named WPs grant paths and need implementation reviews. An open issue on a named WP or an
+unfinished direct dependency prevents PASS. Active invariants, issues on checked invariants, Plans
+and requirements, global guards and blocking findings still apply. See `omitted_active_wp` for each skipped WP.
+Overlapping declarations alone require no extra review. A changed path shared with an omitted active WP
+gives `unselected_overlap` (exit 2). A run can still collect evidence. Name the other WP and review
+the shared edit. A withdrawn WP or parent prevents that selection (exit 3). Reconcile ownership
+and the records first, or follow the applicable full check process. An edit outside the named WPs
+still gives `out_of_scope` and blocks execution, even alongside an overlap.
 
 This repository's advisory checks the default selection on the PR head. Native PR CI tests the
 proposed merge. If the target branch advances, compare the actual commits again.

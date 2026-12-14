@@ -484,6 +484,12 @@ Keep a feature's active WP on its branch. On a shared branch, unrelated fixes wo
 fit the active WPs' allowed paths. When completing a WP, run the default check and explicitly
 [check the Plan and the finished WP together](CONTRIBUTING.md#parallel-pull-requests).
 
+With this checkout's build, use `keelume check --base "$BASE" --head "$CANDIDATE" --all-plans --wp WP-desktop`
+to check every active Plan while enforcing only the named WPs' paths, implementation reviews,
+issues and direct dependencies. Omitted active WPs keep their requirements. A change shared with one
+gives `unselected_overlap` (exit 2). Name that WP too, or
+[resolve its ownership](CONTRIBUTING.md#parallel-pull-requests) if its parent was withdrawn.
+
 A storage change and a sync change can pass separately and still lose a draft when combined.
 Check the combined version against the shared requirements before merging.
 
