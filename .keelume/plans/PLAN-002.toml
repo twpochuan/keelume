@@ -48,5 +48,10 @@ surfaces = ["cases", "status"]
 cases = ["tests:coverage_traces_overlapping_results_without_counting_them_as_unique_cases"]
 status = ["tests:compact_coverage_distinguishes_waivers_from_verification_and_pending_work"]
 [requirements.negative_checks]
-cases = ["tests:coverage_keeps_a_requested_run_gap_even_with_a_passed_import", "tests:only_unambiguous_inputs_witness_conflicts"]
+cases = [
+  "tests:coverage_keeps_a_requested_run_gap_even_with_a_passed_import",
+  "tests:only_unambiguous_inputs_witness_conflicts",
+  "tests:coverage_reports_required_ids_once_and_keeps_private_names_out",
+  "tests:matches_shard_multiplicity_before_deduplication",
+]
 status = ["tests:an_empty_plan_reports_empty_selection_without_changing_review_outcomes"]

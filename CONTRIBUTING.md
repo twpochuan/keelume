@@ -119,7 +119,9 @@ can have a different set of inputs.
 In each obligation, look up `cases[].matches[].input_index` in the same report's `inputs`.
 A case with two matches has two sources, even if both outcomes are `pass`. A null outcome
 means multiple results in one input. An empty list means no effective input matched the locator.
-Read the case verdict alongside the matches. A requested run can leave a gap despite a matching import.
+Read the case verdict alongside the matches. If a check appears in `execution.checks`, an import cannot
+fill a gap in that run, even if the check never started. A blocked run schedules no checks. Its imports
+can still support cases, but the blocking findings prevent an overall PASS.
 
 Rows name declared locators and required IDs. Two locators can name the same test.
 A bare check without required IDs and a waived obligation both have empty case lists.

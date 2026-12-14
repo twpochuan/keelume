@@ -558,8 +558,8 @@ supplied a result in this run. Keep rows separate even when their hashes match.
 One report might cover saving while only a receipt covers offline saving.
 With a build from this checkout, run `keelume check --base editor-v1 --coverage --format json`.
 Each required case lists the matching input indices. Follow them to `inputs` to see the sources.
-A missing match leaves an empty list. Read the case verdict too. A passing import cannot fill
-a gap in a requested run. Both forms of `--coverage` are unavailable in v3.0.0.
+An empty list means no input matched. Read the case verdict too. If Keelume scheduled a check,
+a passing import cannot fill a gap in that run. Both forms of `--coverage` are unavailable in v3.0.0.
 
 </details>
 

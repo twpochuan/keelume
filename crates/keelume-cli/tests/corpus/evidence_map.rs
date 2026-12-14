@@ -151,16 +151,27 @@ fn matches_shard_multiplicity_before_deduplication() {
     ];
     let detail = demo.check(&[&HEAD[..], &MAP, &args].concat()).report(0);
     assert_eq!(detail["inputs"], report["inputs"]);
-    let mut seen = Vec::new();
-    for item in detail["obligations"].as_array().unwrap() {
-        let matches = item["cases"][0]["matches"].as_array().unwrap();
+    // SHA-256 of each shard computed independently of Keelume.
+    for (index, case, hash) in [
+        (
+            0,
+            "ok",
+            "7150761435c24371e7f5805179e6050dfe907583f4571b8d1f1e8134531c7958",
+        ),
+        (
+            1,
+            "deny",
+            "6843a2a9ac139aa00030c8aa8ff6ee067d9e11f8a542ca0dde9b597b804125f2",
+        ),
+    ] {
+        let row = &detail["obligations"][index]["cases"][0];
+        assert_eq!(row["id"], format!("unit:demo::{case}"));
+        let matches = row["matches"].as_array().unwrap();
         assert_eq!(matches.len(), 1);
         let i = matches[0]["input_index"].as_u64().unwrap() as usize;
         assert_eq!(detail["inputs"][i]["source"], "mapped_import");
-        seen.push(i);
+        assert_eq!(detail["inputs"][i]["raw_sha256"], hash);
     }
-    seen.sort_unstable();
-    assert_eq!(seen, [0, 1]);
     mapped(&demo, &[OK, deny]).config_error();
     mapped(&demo, &[OK, deny, deny]).config_error();
     mapped(&demo, &[OK, OK, deny, OK]).config_error();

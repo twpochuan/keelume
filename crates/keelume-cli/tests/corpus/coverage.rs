@@ -153,6 +153,70 @@ fn coverage_reports_required_ids_once_and_keeps_private_names_out() {
 }
 
 #[test]
+fn coverage_keeps_bare_failures_beside_a_passing_required_id() {
+    let demo = Demo::new("case-bare-failure", false, |files| {
+        files
+            .get_mut(PROJECT)
+            .unwrap()
+            .push_str("required_ids = [\"demo::deny\"]\n");
+        edit(INV, "unit:demo::ok", "unit")(files);
+    });
+    let report = demo
+        .check(&["--coverage", "--evidence", "unit=out/fail.xml"])
+        .report(1);
+    let bare = &report["obligations"][0];
+    assert_eq!(bare["verdict"], "VIOLATION");
+    assert_eq!(bare["missing"][0]["code"], "failed_case");
+    assert_eq!(
+        bare["cases"],
+        json!([{
+            "id":"unit:demo::deny","verdict":"PASS","matches":[{"input_index":0,"outcome":"pass"}]
+        }])
+    );
+    assert_eq!(report["obligations"][1]["verdict"], "PASS");
+}
+
+#[test]
+fn coverage_distinguishes_an_empty_required_id_from_a_bare_check() {
+    let demo = Demo::new("case-empty", false, |files| {
+        files
+            .get_mut(PROJECT)
+            .unwrap()
+            .push_str("required_ids = [\"\"]\n");
+        edit(INV, "unit:demo::ok", "unit")(files);
+    });
+    let report = demo
+        .check(&[&["--coverage"][..], &WITH_PASS].concat())
+        .report(2);
+    assert_eq!(
+        report["obligations"][0]["cases"],
+        json!([{
+            "id":"unit:","verdict":"INCOMPLETE","matches":[]
+        }])
+    );
+}
+
+#[test]
+fn coverage_preserves_imports_when_preflight_schedules_no_checks() {
+    let demo = Demo::new("case-blocked", false, |_| {});
+    put(
+        &demo,
+        INV,
+        &super::fixture::demo_files(false)[INV].replace("unit:demo::ok", "unit:ok"),
+    );
+    let run = with_run(
+        &demo,
+        &[["--coverage", "--no-auto-receipts"], WITH_PASS].concat(),
+    )
+    .report(1);
+    assert_eq!(run["execution"]["run"], "blocked");
+    assert_eq!(run["findings"][0]["code"], "unauthorized_change");
+    assert_eq!(run["obligations"][0]["cases"][0]["verdict"], "PASS");
+    assert_eq!(run["inputs"][0]["source"], "unbound_import");
+    assert_eq!(taken(&demo), "");
+}
+
+#[test]
 fn compact_coverage_distinguishes_waivers_from_verification_and_pending_work() {
     let brief = |demo: &Demo| {
         let old = status(demo, &["--compact", "--format", "json"]).report(0);

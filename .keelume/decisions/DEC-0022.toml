@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0022"
+action = "amend"
+target = "PLAN-002"
+target_revision = 3
+target_digest = "91610aa90fdd7b04a4ab72b564ac380ba78d0b6117d5e6cbc9e1e290ae390119"
+by = "coverage-agent"
+reason = "Require the independent shard mapping and private case name checks identified in review. Preserve the original behavior and all previous verification references."

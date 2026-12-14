@@ -157,8 +157,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   A native report alone has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
-- RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
-  supply cases missing from that run, even when it yields no usable input or is voided.
+- RUN-03 A check scheduled under CHECK-08 takes no automatic history. Explicit inputs still expose conflicts
+  and cannot supply cases missing from that run, even if it never starts, yields no usable input or is voided.
+  A blocked run schedules no checks.
   The following automatic selection applies only without `--no-auto-receipts`. On WORKTREE, `check` and
   `status` automatically credit only the latest local attempt's receipt per root, tree, check ID and digest, OS and
   architecture. Starting an attempt clears that selection until it leaves a receipt. An interrupted or timed-out run
@@ -312,6 +313,6 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   List each declared locator and each named check's `required_ids` once per obligation, ordered by check then case.
   Each row gives `id` (`<check>:<case>`), its EVID-02 `verdict` including RUN-03 gaps and `matches`. List matching
   `{input_index, outcome}` in increasing CHECK-09 index order, using receipt outcomes or null for ambiguity in one
-  input. With no matches give an empty list. A matching import cannot supply a case missing from a requested run.
+  input. With no matches give an empty list. Imports cannot fill a gap in a check scheduled under CHECK-08.
   Waivers and exception conflicts give empty `cases`. A bare check contributes only its required IDs. Keep CHECK-10
   citations, verdicts, counts and exits unchanged.

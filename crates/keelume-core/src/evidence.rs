@@ -236,7 +236,7 @@ pub(crate) fn obligation(
                         })
                         .collect();
                     rows.push(CaseCoverage {
-                        id: entry(),
+                        id: format!("{check}:{case}"),
                         verdict: problems
                             .iter()
                             .min()
