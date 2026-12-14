@@ -10,10 +10,14 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+REPOSITORY = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(REPOSITORY))
 
 from examples import handoff
+
+if Path(handoff.__file__).resolve() != REPOSITORY / "examples/handoff.py":
+    raise ImportError("Expected examples/handoff.py from this checkout")
 
 if __package__:
     from .test_dogfood import isolated_environment
@@ -141,6 +145,8 @@ class HandoffTest(unittest.TestCase):
         with patch.object(handoff, "clean_head", return_value=self.sha):
             for edits in (dict(strict=False), dict(stale=True), dict(execution__checked_sha="b" * 40),
                           dict(execution__checked_sha=None), dict(execution__compiler__host="other"),
+                          dict(execution__configuration__requested_features=["extra"]),
+                          dict(execution__configuration__no_default_features=True),
                           dict(execution__configuration__all_features=True), dict(configuration_errors=["invalid"]),
                           dict(execution__configuration__target="other"), dict(exit_code=1), dict(control=True),
                           dict(execution__configuration__profile="release"), dict(scenarios={"a": {}}),
@@ -159,6 +165,12 @@ class HandoffTest(unittest.TestCase):
         extra.touch()
         with self.assertRaisesRegex(ValueError, "dirty"):
             self.sample()
+        exclude = self.repo / ".git/info/exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text("/extra\n", encoding="utf-8")
+        self.assertEqual(handoff.clean_head(self.repo), self.sha)
+        with self.assertRaisesRegex(ValueError, "dirty"):
+            handoff.clean_head(self.repo, include_ignored=True)
         extra.unlink()
         self.commit()
         with self.assertRaisesRegex(ValueError, "checkout changed"):
