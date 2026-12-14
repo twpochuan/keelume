@@ -277,8 +277,8 @@ fn a_run_that_changes_a_root_read_from_disk_credits_nothing() {
 }
 
 /// The root of the fixture committed in another Git work tree, as `root/` of the scratch
-/// repository `governance`, for a demo without `.keelume/`.
-fn external_root(demo: &Demo) -> PathBuf {
+/// repository `governance`.
+pub(super) fn external_root(demo: &Demo) -> PathBuf {
     let governance = demo.scratch.repo("governance");
     let mut root_files = BTreeMap::new();
     for (path, text) in demo_files(false) {

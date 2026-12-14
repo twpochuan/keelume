@@ -44,6 +44,15 @@ fn coverage_traces_overlapping_results_without_counting_them_as_unique_cases() {
     }
     assert_eq!(cases, [json!([both]), json!([history])]);
     assert_eq!(report, ordinary);
+    let later = demo.check(&["--coverage"]).report(0);
+    assert_eq!(later["inputs"].as_array().unwrap().len(), 1);
+    assert_eq!(later["inputs"][0]["source"], "automatic_receipt");
+    for row in later["obligations"].as_array().unwrap() {
+        assert_eq!(
+            row["cases"][0]["matches"],
+            json!([{"input_index":0,"outcome":"pass"}])
+        );
+    }
     for format in ["text", "markdown"] {
         let output = demo.keelume(
             &[

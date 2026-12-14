@@ -116,6 +116,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `--run` or `receipt=PATH` -> 3, no echo, reports or EV. Same for bad JSON, version, hash or type, empty `inputs`,
   duplicate, missing or unknown fields, arrays replacing either object or a map over 4 MiB (valid at the limit).
   With P13b's EV committed at H, map only the partial import -> 2 INCOMPLETE `missing_required_id`.
+- P13d (GEN-01, GEN-04, EVID-01, RUN-03) Repeat `--head HEAD` with identical in-repo and external policies.
+  C: run -> 0 for each. Leave the EV uncommitted. Lookup -> 2 in-repo, 0 external with `automatic_receipt`.
+  N: add `--no-auto-receipts` -> 2 for both, the external EV still in `governance_changes`. Supply the EV explicitly
+  too -> 0 for both. Raise INV-001's revision on disk without an amend. Only the external lookup sees the edit
+  and reports `unauthorized_change`. Commit just the in-repo EV -> 0 on in-repo lookup. Check the help text.
 - P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or

@@ -45,6 +45,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `check` help describes comparison defaults, WP scope, execution, evidence reuse and exit meanings, including
   violations that can accompany exit 2. It warns that linked worktrees share Git excludes, checks can read ignored
   inputs, visible output can change the tree and exit 3 can leave old reports. It recommends fresh external reports.
+  It explains where policy and automatic receipts come from when `--head` names a commit.
   `status` help explains that zero pending items can mean no obligations or only waived ones.
   A sole `-V` or `--version` prints `keelume <workspace version>` on stdout, exit 0. No argument, an unknown command
   or flag, a missing, extra, repeated, malformed or non-Unicode argument prints just
@@ -150,6 +151,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   for a receipt. Head-side receipts count automatically under RUN-03 unless `check --no-auto-receipts` is set.
   With that flag, only explicit inputs and current runs supply obligation evidence. Still validate and guard
   stored receipts, honor them for REVIEW-03 and record new attempts and receipts as usual.
+  Disabling automatic credit leaves `governance_changes` intact. When `--head` names a commit, read in-repo policy
+  and stored receipts at that commit. An external root supplies both from disk even with `--head HEAD` (GEN-04).
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. See CHECK-09 for source priority.
@@ -317,4 +320,5 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `{input_index, outcome}` in increasing CHECK-09 index order, using receipt outcomes or null for ambiguity in one
   input. With no matches give an empty list. Imports cannot fill a gap in a check scheduled under CHECK-08.
   Waivers and exception conflicts give empty `cases`. A bare check contributes only its required IDs. Keep CHECK-10
-  citations, verdicts, counts and exits unchanged.
+  citations, verdicts, counts and exits unchanged. An empty required ID on `unit` gives `unit:`, distinct from
+  the bare check `unit`.

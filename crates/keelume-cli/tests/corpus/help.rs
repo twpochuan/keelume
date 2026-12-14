@@ -147,6 +147,9 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         "--base REF Baseline commit. Default HEAD.",
         "--head REF|WORKTREE Candidate. Default WORKTREE.",
         "The default selection includes active Plans and WPs.",
+        "in-repo policy and automatic receipts come from that commit",
+        "External governance reads both from disk, even with --head HEAD.",
+        "--no-auto-receipts flag leaves governance changes visible.",
         "Without --run, eligible receipts can fill gaps in imports.",
         "A check run now cannot borrow missing cases",
         "A blocked run starts no checks.",
@@ -206,6 +209,7 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
 fn p01c_status_distinguishes_zero_pending_from_test_coverage() {
     let demo = Demo::new("p01c-status", true, |_| {});
     let help = page(demo.keelume(&["status", "-h"]));
+    assert!(help.contains("Requires --compact."));
     assert!(help.contains("no obligations or only waived ones"));
     assert!(help.contains("check --format json"));
     let compact = status(&demo, &["--compact", "--format", "json"]).report(0);
@@ -291,4 +295,72 @@ fn p01c_visible_reports_can_block_the_next_run() {
         ]
     );
     assert_eq!(taken(&demo), "");
+}
+
+#[test]
+fn p13d_a_product_commit_pins_only_in_repo_policy_and_automatic_receipts() {
+    use super::checks::external_root;
+    use super::fixture::write;
+    use super::receipts;
+
+    let demo = Demo::new("p13d-roots", false, |_| {});
+    let local = demo.dir.join(".keelume");
+    let outside = external_root(&demo);
+    let flags = ["--governance-dir", outside.to_str().unwrap()];
+    let pinned = ["--head", "HEAD"];
+    for (root, options) in [(&local, &[][..]), (&outside, &flags)] {
+        let external = !options.is_empty();
+        let check = |more: &[&str]| demo.check(&[&AS_OF[..], &pinned, options, more].concat());
+        let fresh = check(&["--run"]).report(0);
+        assert_eq!(fresh["inputs"][0]["source"], "current_run");
+        let [name] = &receipts(root)[..] else {
+            panic!("one receipt");
+        };
+        let id = name.strip_suffix(".json").unwrap();
+        let receipt = root.join("evidence").join(name);
+        let lookup = check(&[]).report(if external { 0 } else { 2 });
+        let strict = check(&["--no-auto-receipts"]).report(2);
+        assert_eq!(strict["inputs"], json!([]));
+        assert_eq!(strict["governance_changes"], lookup["governance_changes"]);
+        if external {
+            assert_eq!(lookup["inputs"][0]["source"], "automatic_receipt");
+            assert_eq!(
+                lookup["governance_changes"],
+                json!([{"id": id, "change": "added"}])
+            );
+        } else {
+            assert_eq!(lookup["inputs"], json!([]));
+            assert_eq!(lookup["governance_changes"], json!([]));
+        }
+        let file = format!("receipt={}", receipt.display());
+        let explicit = check(&["--no-auto-receipts", "--evidence", &file]).report(0);
+        assert_eq!(explicit["inputs"][0]["source"], "explicit_receipt");
+        assert_eq!(explicit["inputs"][0]["receipt_relation"], "same_commit");
+
+        let inv = root.join("invariants/INV-001.toml");
+        let text = fs::read_to_string(&inv).unwrap();
+        write(&inv, &text.replace("revision = 1", "revision = 2"));
+        let edited = check(&[]).report(if external { 1 } else { 2 });
+        if external {
+            assert_ne!(edited["policy_digest"], lookup["policy_digest"]);
+            assert_eq!(codes(&edited, "findings"), ["unauthorized_change INV-001"]);
+        } else {
+            assert_eq!(edited, lookup);
+        }
+    }
+    demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
+    demo.scratch
+        .git(&demo.dir, &["commit", "-qm", "Keep only the receipt"]);
+    let committed = demo.check(&pinned).report(0);
+    assert_eq!(committed["inputs"][0]["source"], "automatic_receipt");
+    assert_eq!(committed["inputs"][0]["receipt_relation"], "other_commit");
+    let strict = demo
+        .check(&["--head", "HEAD", "--no-auto-receipts"])
+        .report(2);
+    assert_eq!(strict["inputs"], json!([]));
+    assert_eq!(
+        strict["governance_changes"],
+        committed["governance_changes"]
+    );
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
 }

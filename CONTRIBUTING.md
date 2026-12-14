@@ -407,6 +407,15 @@ checkout's own HEAD and working files. Match `comparison.external_base_sha` to t
 HEAD and inspect any working changes. The check never inherits the first command's baseline. A policy
 reduction already committed there can escape that comparison.
 
+With `--head HEAD`, an in-repo check reads policy and automatic receipts from the product commit.
+An external root supplies both from disk, including uncommitted policy edits and receipts. For example,
+after a successful run with a new local receipt, a lookup at that commit can still lack evidence
+in-repo and pass with the same receipt in an external root.
+
+Use `--no-auto-receipts` to exclude automatic credit in either mode. Stored receipts still appear in
+`governance_changes` when they differ from the governance base. An eligible receipt supplied with
+`--evidence "receipt=$EV"` can still count. Check `inputs[].source` to see which evidence counted.
+
 ### What travels with a handoff
 
 Commit the policy, commitments, decisions, independent reviews and unresolved or deferred issues with the
