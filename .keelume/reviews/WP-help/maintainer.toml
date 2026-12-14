@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-help"
+target_revision = 1
+target_digest = "dd515a6e4ba4d5492d6a8ee607c3917aadc415f501605e6d2b75f7ccb8cf3e66"
+seat = "maintainer"
+reviewer = "help-code"
+scope = "implementation"
+notes = "Independent AI review of all nine scoped paths. Exact help forms return before Git or record access. Shared option groups preserve writer validation, explicit selectors and dash-prefixed evidence. P01a/P01b, P13, P24, P25 and the live pytest replay verify offline behavior, HEAD to WORKTREE, receipt reuse, missing cases and blocked runs."
+reviewed_tree_sha = "6938698df537389c71ae4345e7773ec766d9ba1e"
+reviewed_scope_digest = "bcddf0b20c10de6c30499e7682190e1db82a8a80bf2d7beb43ad577af24e9286"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-help]
+requirement = "7e34272a19355752586e63dd01b6531fe9f62c84eee7ecebe90a42bcfc019af9"
+verification = "60477a00fbecc70b366e0111a49c550ad5c77c3101d5555ffb2c8b23da9ef89c"
