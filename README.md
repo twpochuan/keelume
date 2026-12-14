@@ -4,115 +4,219 @@
 
 **Keep track of what your software is supposed to do.**
 
-A local CLI for tracking software requirements, the tests that verify them, and the decisions that change them.
+Build new features without losing what already works.
+
+*Git-native · Works offline · CI optional*
 
 [![CI](https://github.com/twpochuan/keelume/actions/workflows/ci.yml/badge.svg)](https://github.com/twpochuan/keelume/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/twpochuan/keelume?label=release&color=blue)](https://github.com/twpochuan/keelume/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-[How it works](#one-requirement-through-a-rewrite) · [Try it locally](#try-it-locally) · [Pick up where you left off](#pick-up-where-you-left-off) · [Optional CI](#optional-ci) · [Limits](#what-a-pass-means) · [CLI reference](docs/REQUIREMENTS.md)
+[How it works](#how-it-works) · [Try it locally](#try-it-locally) · [Agent handoffs](#pick-up-where-you-left-off) · [Parallel work](#plans-and-work-packages) · [CI](#optional-ci) · [Limits](#what-a-pass-means)
 
 </div>
 
 ---
 
-Git shows you how your code changed. Your test runner tells you which tests passed.
+## You asked your agent to add a feature.
 
-**After six months of changes, are you still testing what you agreed to build?**
+**What happened to everything else?**
 
-Write a requirement and the names of its tests in a small TOML file. Commit it alongside your code.
-`keelume check --run` runs your existing test command and compares the results with that list.
-Choose an earlier commit or tag to see what changed and whether someone recorded why.
+You added cloud sync. Can people still save a draft on a plane?
 
-You can do all of this offline in a local Git repository. No server, GitHub account, CI pipeline,
-or coding agent required.
+You introduced discount codes. Can a customer now get a refund for more than they paid?
 
-## One requirement through a rewrite
+You rebuilt the inventory system. Can players still load an old save without losing items?
 
-### What did we agree to build?
+You shouldn't have to repeat everything that must keep working every time you ask for something new.
 
-Your CSV importer should read `"Lee, Sam",42` as two fields. You already have tests for plain
-and quoted names. Here's the part of `.keelume/invariants/INV-CSV.toml` that connects them to the rule.
+Keelume is a local CLI that checks the promises your project records in Git.
+It shows which ones the available evidence supports and where verification falls short.
+Compare with a trusted release and it can also flag a promise that changed without a recorded decision.
+
+## What must stay true?
+
+Six months ago, you shipped an editor that saves drafts offline. Today a new coding agent
+is rewriting the storage layer. The old code shows how saving worked. **Did you promise users
+they could save offline, or did the first version just happen to work that way?**
+
+Keelume calls a promise that should survive a rewrite an **invariant**. Your agent can record
+one in the repository in the same words you would use.
+
+> People can save a draft even when they have no internet connection.
+
+The next agent gets that promise with the code, even if the original conversation is gone.
+It can choose a different database, redesign sync or replace the entire editor. If a proposed
+design requires a connection to save, you have a product decision to make.
+
+**Freedom in implementation. Integrity in commitments.**
+
+## How it works
+
+### 1. Record the promise once
+
+The agent links the promise to specific tests in Git. Here's the relevant part of
+`.keelume/invariants/INV-drafts.toml` in the editor project.
 
 ```toml
-statement = "A comma inside a quoted field stays in that field."
+statement = "Saving writes the draft locally, even when offline."
 
 [surface_checks]
-parser = ["pytest:test_plain", "pytest:test_quoted_comma"]
+editor = ["pytest:test_save", "pytest:test_save_offline"]
 ```
 
-The `statement` tells a reader what the importer should do. The `parser` list tells Keelume which
-cases to look for in the pytest report. Both pass, so you tag this version `csv-v1`.
+The agent commits the file with the code, verifies both tests and tags the working version `editor-v1`.
+Every `keelume check` on this project includes its active invariants.
 
-### Are we still testing it?
+### 2. Check the old behavior alongside the new feature
 
-During a rewrite, you rename `test_names.py` to `names.py`. The quoted comma test is still there,
-but pytest no longer discovers it.
-
-| What you run locally | What you learn |
-| --- | --- |
-| `python3 -m pytest -q` | One test passed. Exit 0. |
-| `keelume check --run` | `INCOMPLETE`. The report names `pytest:test_quoted_comma` as missing. Exit 2. |
-
-Renaming the file back lets pytest find the test again.
-
-### What changed, and why?
-
-What if someone instead removes the missing test from the list and commits the edit?
-
-```diff
- [surface_checks]
--parser = ["pytest:test_plain", "pytest:test_quoted_comma"]
-+parser = ["pytest:test_plain"]
-```
-
-Compare the current version with the tag you saved.
+The new test confirms that an online save uploads the draft. To see what happens to existing
+behavior, the agent runs the suite against the commitments in the project.
 
 ```sh
-keelume impact csv-v1 HEAD
-keelume check --base csv-v1 --run
+keelume check --base editor-v1 --run
 ```
 
-`impact` reports `verification_only_changed`. The rule about quoted commas stayed the same.
-The list of required tests changed. With no recorded decision for that edit, `check` reports a violation.
+Keelume runs the project's test command and compares the results with the required list.
+Here are three runs from the [local example](#try-it-locally).
 
-```text
-verdict: VIOLATION
-violations: 1
-  unauthorized_change: "INV-CSV"
+| Version | pytest | Keelume |
+| --- | --- | --- |
+| Upload before saving locally | 2 passed, 1 failed | **VIOLATION** · the offline test failed |
+| Same bug, offline test no longer discovered | 2 passed | **INCOMPLETE** · `pytest:test_save_offline` is missing |
+| Save locally first, handle a failed upload and restore the test | 3 passed | **PASS** · both required cases passed |
+
+In the middle row, someone renamed `test_offline.py` to `offline.py`. pytest no longer finds it.
+
+**pytest reports `2 passed`. Keelume reports `INCOMPLETE`.**
+
+Keelume flags the gap. The agent can then investigate and explain the result in plain language.
+
+> I restored the missing test. It failed because the editor tried to upload before saving locally.
+> I changed the order and handled the connection error. All three tests now pass.
+
+### 3. Check whether the definition of success changed
+
+What if someone removes the missing test from the invariant and commits the edit?
+
+```diff
+-editor = ["pytest:test_save", "pytest:test_save_offline"]
++editor = ["pytest:test_save"]
 ```
 
-If the edit was accidental, restore the filename and the list. For a deliberate change, use
-`keelume decide` to record the reason and commit it with the revised requirement. The walkthrough
-below shows both paths.
+```sh
+keelume impact editor-v1 HEAD
+keelume check --base editor-v1 --run
+```
+
+`impact` reports `verification_only_changed`. The promise stayed the same and the required test list
+changed. Without a matching decision, `check` flags `unauthorized_change` before starting pytest.
+
+**The baseline matters.** Plain `check` compares the working tree with `HEAD`. Use a trusted
+tag or commit as `--base` to detect edits already committed on the branch.
+
+### 4. Keep the new behavior in future checks
+
+At first, automatic sync was just the new feature. Now people depend on it.
+
+Once you approve that additional promise, the agent updates the statement, raises its revision,
+adds `pytest:test_auto_sync` and records the decision with `keelume decide amend`.
+The next agent inherits all three required tests, even if you never mention sync again.
 
 ## Try it locally
+
+You can run Keelume yourself or through a coding agent. No server, GitHub account or CI required.
+
+With Keelume v3.0.0, Git, Python 3 and pytest available, give your agent this README and one request.
+
+> Run the editor example below in a temporary Git repository. Continue past the expected
+> `VIOLATION` and stop at the first `INCOMPLETE`. Why did pytest pass, and what do we still
+> need to verify? Leave my project untouched.
+
+<details>
+<summary><strong>Install Keelume or upgrade from v2</strong></summary>
 
 ![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-000000?logo=apple&logoColor=white)
 ![Linux x86_64 and ARM64](https://img.shields.io/badge/Linux-x86__64%20%7C%20ARM64-FCC624?logo=linux&logoColor=black)
 ![Windows x86_64 MSVC](https://img.shields.io/badge/Windows-x86__64%20MSVC-0078D6)
 
-**Upgrading from v2?** If you read JSON from `check`,
-[migrate your reader to schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2) first.
-Existing policies and receipts need no conversion.
+You'll need Git. Keelume reads JUnit XML (pytest, cargo-nextest, Vitest), Go test JSON
+and CrateLens v2 reports. Each evidence input can be up to 4 MiB.
 
-Choose a **v3.0.0** binary for your platform or build it from source.
+Use **v3.0.0** for this walkthrough. If the release is not listed yet, build from source.
 
-- **Download.** Look for v3.0.0 on the [Releases page](https://github.com/twpochuan/keelume/releases).
-  Verify the archive's SHA-256 against `SHA256SUMS` from the same release before extracting it.
+- **Download.** Get the archive for your platform from [Releases](https://github.com/twpochuan/keelume/releases).
+  Verify its SHA-256 against `SHA256SUMS` from the same release before extracting it.
   Linux requires glibc 2.35 or later.
 - **Build.** Run `cargo build --release --locked` in this checkout. The binary is in `target/release/`.
 
 Put `keelume` on your PATH. Run `keelume --version` to confirm `keelume 3.0.0` and `keelume doctor` to check Git.
 
+**Upgrading from v2?** If you read JSON from `check`,
+[migrate your reader to schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2) first.
+Existing policies and receipts need no conversion.
+
+</details>
+
 <details>
-<summary><strong>Run the CSV example from scratch, entirely on your machine</strong></summary>
+<summary><strong>Start with one invariant in an existing project</strong></summary>
+
+Start with the behavior you most worry about losing. Your agent can set up the two files
+below, or you can do it yourself. No Plan or work package is required.
+
+1. Run `keelume init --in-repo`. Add your test command and report format to `.keelume/keelume.toml`.
+2. Create `.keelume/invariants/INV-drafts.toml` with the behavior and the required test names.
+3. Ignore generated reports and routine receipts. Commit both TOML files and your `.gitignore` with the code.
+4. On the clean checkout, run `keelume check --run`. If it passes, save the commit ID or tag it as your baseline.
+
+Append this to the generated `.keelume/keelume.toml`. Use your test command and an ignored output path.
+
+```toml
+[checks.pytest]
+command = ["python3", "-m", "pytest", "--junitxml=reports/tests.xml"]
+format = "junit"
+output = "reports/tests.xml"
+```
+
+Create `.keelume/invariants/INV-drafts.toml`. Replace the example rule and case names with your own.
+The `pytest` prefix in the list refers to `[checks.pytest]` above.
+
+```toml
+schema_version = 1
+id = "INV-drafts"
+revision = 1
+title = "Local drafts"
+status = "active"
+authority = "Maintainers"
+beneficiaries = ["Writers"]
+statement = "Saving writes the draft locally, even when offline."
+
+[surface_checks]
+editor = ["pytest:test_save", "pytest:test_save_offline"]
+```
+
+Add these entries to `.gitignore` so generated files stay out of the product snapshot.
+Keep the shared policy and requirements in Git.
+
+```gitignore
+__pycache__/
+.pytest_cache/
+reports/
+.keelume/evidence/
+.keelume/.keelume.lock
+```
+
+</details>
+
+<details>
+<summary><strong>Run the editor example from scratch in a temporary Git repository</strong></summary>
 
 Use a fresh POSIX shell with Git configured for local commits, Python 3 and pytest.
-Run these blocks in order in the same shell. Steps 2 and 3 return nonzero exit codes on purpose.
-Everything goes into a temporary repository with no remote.
+Run the six blocks in order in the same shell with `errexit` disabled.
+The middle three blocks return nonzero exit codes on purpose. The upload is simulated.
+No network access or remote repository is needed.
 
-**1. Save a working version.** The two TOML files describe the test command and the behavior to preserve.
+**Save a working version.** The editor saves locally and can upload a draft on demand.
 
 ```sh
 unset KEELUME_DIR PYTEST_ADDOPTS
@@ -128,18 +232,38 @@ reports/
 .keelume/.keelume.lock
 EOF
 
-cat > test_csv.py <<'PY'
-import csv
+cat > editor.py <<'PY'
+class Editor:
+    def __init__(self, path, upload):
+        self.path = path
+        self.upload = upload
 
-def test_plain():
-    assert next(csv.reader(['Sam,42'])) == ['Sam', '42']
+    def sync(self):
+        self.upload(self.path.read_text())
+
+    def save(self, text):
+        self.path.write_text(text)
 PY
 
-cat > test_names.py <<'PY'
-import csv
+cat > test_editor.py <<'PY'
+from editor import Editor
 
-def test_quoted_comma():
-    assert next(csv.reader(['"Lee, Sam",42'])) == ['Lee, Sam', '42']
+def test_save(tmp_path):
+    path = tmp_path / "draft"
+    Editor(path, lambda text: None).save("Hello")
+    assert path.read_text() == "Hello"
+PY
+
+cat > test_offline.py <<'PY'
+from editor import Editor
+
+def test_save_offline(tmp_path):
+    def offline(text):
+        raise ConnectionError("Offline")
+
+    path = tmp_path / "draft"
+    Editor(path, offline).save("On a plane")
+    assert path.read_text() == "On a plane"
 PY
 
 cat >> .keelume/keelume.toml <<'TOML'
@@ -151,181 +275,278 @@ output = "reports/tests.xml"
 TOML
 
 mkdir -p .keelume/invariants
-cat > .keelume/invariants/INV-CSV.toml <<'TOML'
+cat > .keelume/invariants/INV-drafts.toml <<'TOML'
 schema_version = 1
-id = "INV-CSV"
+id = "INV-drafts"
 revision = 1
-title = "CSV parsing"
+title = "Local drafts"
 status = "active"
 authority = "Maintainers"
-beneficiaries = ["Import users"]
-statement = "A comma inside a quoted field stays in that field."
+beneficiaries = ["Writers"]
+statement = "Saving writes the draft locally, even when offline."
 
 [surface_checks]
-parser = ["pytest:test_plain", "pytest:test_quoted_comma"]
+editor = ["pytest:test_save", "pytest:test_save_offline"]
 TOML
 
-git add .gitignore test_csv.py test_names.py .keelume
-git commit -qm "Require both CSV cases"
-git tag csv-v1
-keelume check --run --report-dir reports/baseline
+git add .gitignore editor.py test_editor.py test_offline.py .keelume
+git commit -qm "Keep draft saving available offline"
+keelume check --run --report-dir reports/baseline && git tag editor-v1
 ```
 
-Both cases pass. The local tag gives you a stable point to compare against, even after several commits.
-
-**2. Lose a test without deleting it.** Change only its filename.
+**Introduce a regression.** Add an upload before the local write and a test that checks the upload.
 
 ```sh
-git mv test_names.py names.py
+python3 - <<'PY'
+from pathlib import Path
+path = Path("editor.py")
+write = "        self.path.write_text(text)"
+path.write_text(path.read_text().replace(write, "        self.upload(text)\n" + write))
+PY
+
+cat >> test_editor.py <<'PY'
+
+def test_auto_sync(tmp_path):
+    uploads = []
+    Editor(tmp_path / "draft", uploads.append).save("Hello")
+    assert uploads == ["Hello"]
+PY
+
+git add editor.py test_editor.py
+git commit -qm "Upload each draft on save"
+keelume check --base editor-v1 --run --report-dir reports/broken
+```
+
+The new test passes. The offline test fails with a connection error. Keelume reports `VIOLATION` (exit 1).
+
+**Lose the test.** Rename its file so pytest no longer discovers it. Leave the broken code in place.
+
+```sh
+git mv test_offline.py offline.py
 git commit -qm "Shorten the module name"
 python3 -m pytest -q
-keelume check --run --report-dir reports/missing
+keelume check --base editor-v1 --run --report-dir reports/missing
 ```
 
 pytest exits 0. Keelume exits 2 with this gap in `reports/missing/keelume-report.json`.
 
 ```json
-{"code":"missing_required_id","id":"pytest:test_quoted_comma"}
+{"code":"missing_required_id","id":"pytest:test_save_offline"}
 ```
 
-**3. Try narrowing the list.** Remove the missing case from the requirement and commit the edit.
+**Narrow the list.** Remove the missing case from the invariant and commit the edit.
 
 ```sh
 python3 - <<'PY'
 from pathlib import Path
-path = Path(".keelume/invariants/INV-CSV.toml")
-path.write_text(path.read_text().replace(', "pytest:test_quoted_comma"', ''))
+path = Path(".keelume/invariants/INV-drafts.toml")
+path.write_text(path.read_text().replace(', "pytest:test_save_offline"', ''))
 PY
-git commit -qm "Drop the quoted comma check" -- .keelume/invariants/INV-CSV.toml
-keelume impact csv-v1 HEAD
-keelume check --base csv-v1 --run --report-dir reports/changed
+git commit -qm "Drop the offline check" -- .keelume/invariants/INV-drafts.toml
+keelume impact editor-v1 HEAD
+keelume check --base editor-v1 --run --report-dir reports/changed
 ```
 
-Keelume can reuse the passing result for the remaining test from step 2. It still flags the change
-to `INV-CSV` and exits 1 before starting pytest.
+Keelume flags `unauthorized_change` and blocks execution. In this checkout it can reuse a receipt
+for the remaining case and exits 1. Without that evidence, the verdict can be `INCOMPLETE` (exit 2).
+The violation still appears in the findings.
 
-**4. Fix the oversight.** Restore test discovery and the original list in the demo repository.
+**Fix the code and restore both checks.** Save locally first. The example handles a lost connection
+by leaving the draft on disk for a later manual sync.
 
 ```sh
-git mv names.py test_names.py
-git show csv-v1:.keelume/invariants/INV-CSV.toml > .keelume/invariants/INV-CSV.toml
-git add .keelume/invariants/INV-CSV.toml
-git commit -qm "Restore discovery and keep both cases required"
-keelume check --base csv-v1 --run --report-dir reports/restored
+git mv offline.py test_offline.py
+git show editor-v1:.keelume/invariants/INV-drafts.toml > .keelume/invariants/INV-drafts.toml
+git show editor-v1:editor.py > editor.py
+cat >> editor.py <<'PY'
+        try:
+            self.sync()
+        except ConnectionError:
+            return
+PY
+git add editor.py .keelume/invariants/INV-drafts.toml
+git commit -qm "Save locally even when sync fails"
+keelume check --base editor-v1 --run --report-dir reports/restored
 keelume status --compact
 ```
 
-Both tests pass again and `pending_count` returns to zero. You kept the original requirement,
-so no new decision was needed.
+All three tests pass. Both original cases are required. `pending_count` returns to zero.
 
-**5. Record an intentional change.** Suppose users also rely on plain, unquoted imports.
-Make that behavior an explicit part of the requirement. The existing `test_plain` already checks it.
+**Make automatic sync a lasting promise.** Assume the maintainer has agreed to the new requirement.
 
 ```sh
 python3 - <<'PY'
 from pathlib import Path
-path = Path(".keelume/invariants/INV-CSV.toml")
+path = Path(".keelume/invariants/INV-drafts.toml")
 text = path.read_text().replace("revision = 1", "revision = 2")
-path.write_text(text.replace('statement = "', 'statement = "An unquoted comma separates fields. '))
+text = text.replace('even when offline."', 'even when offline. Online saves also upload the draft."')
+path.write_text(text.replace('"pytest:test_save_offline"]', '"pytest:test_save_offline", "pytest:test_auto_sync"]'))
 PY
-
-keelume decide amend --target INV-CSV --by maintainer \
-  --reason "Customers rely on imports with unquoted names as well as quoted names."
-git add .keelume/invariants/INV-CSV.toml .keelume/decisions/DEC-0001.toml
-git commit -qm "Require plain and quoted CSV fields"
-keelume impact csv-v1 HEAD
-keelume check --base csv-v1 --run --report-dir reports/amended
+keelume decide amend --target INV-drafts --by maintainer \
+  --reason "Writers now rely on automatic sync as well as offline saving."
+git add .keelume/invariants/INV-drafts.toml .keelume/decisions/DEC-0001.toml
+git commit -qm "Require automatic sync and preserve offline saving"
+keelume impact editor-v1 HEAD
+keelume check --base editor-v1 --run --report-dir reports/amended
 ```
 
-This time `impact` reports `requirement_changed`. The decision in `.keelume/decisions/DEC-0001.toml`
-records the reason for revision 2. Both required tests pass and `check` returns `PASS`.
+`impact` reports `requirement_changed`. All three cases are now required and `check` returns `PASS`.
 
 </details>
 
-### Start with one requirement in your project
-
-Keep your existing test runner. Keelume reads JUnit XML (pytest, cargo-nextest, Vitest),
-Go test JSON and CrateLens v2 reports.
-
-1. Run `keelume init --in-repo` in your project. An empty policy gives `INCOMPLETE` on `check`.
-2. Add a test command to `.keelume/keelume.toml`. In `.keelume/invariants/INV-001.toml`, write down
-   the behavior and the names of the tests that check it. The demo shows both files.
-3. Ignore generated output and routine receipts. Run `keelume check --run`, then commit both TOML files.
-   Save the commit ID or tag it locally.
-
-If you rename a required test later, update its entry and record the change with `keelume decide amend`
-as in step 5. Commit the updated list and the decision together.
-[See one of Keelume's own requirements](.keelume/invariants/INV-001.toml).
-
-## When a change spans several parts of the project
-
-The CSV example needs only an invariant. Suppose a rewrite must preserve quoted commas in both a CLI
-and a library. How would you notice if everyone finished the CLI work and nobody took the library change?
-
-A **Plan** lists requirements and the positive and negative checks for each place they apply. Each
-requirement needs one active or completed **work package** (WP) to own it. A WP names the paths it can
-change and its dependencies. Keelume checks path limits, required reviews and whether direct
-dependencies are marked done.
-
-Imagine a Plan called `PLAN-CSV` with separate CLI and library requirements. Only the CLI has an owner.
-
-- `keelume check --wp WP-CLI` can pass for the CLI work alone.
-- `keelume check --plan PLAN-CSV` also checks the library requirement. It reports `INCOMPLETE`
-  with `unowned_requirement`.
-
-Both commands keep active invariants. For a real example, see [Keelume's own Plan](.keelume/plans/PLAN-001.toml)
-and [the WP that owns both requirements](.keelume/work/WP-001.toml).
-
 ## Pick up where you left off
 
-Returning after a break? Run `keelume status --compact`. After the file rename in step 2,
-you would see these lines in the same checkout.
+Months later, you can ask a different agent a simple question.
+
+> We shipped `editor-v1` six months ago. Can people still save offline?
+> Tell me what you checked, what changed and what you couldn't verify.
+
+The agent can answer from the repository and fresh results.
+If a design note says every write needs a connection, the agent can surface that conflict
+for you to resolve. Keelume checks recorded decisions and test results. It can't settle a
+disagreement between two documents.
+
+<details>
+<summary><strong>Inspect the evidence from a new session</strong></summary>
+
+```sh
+keelume status --compact
+```
+
+After the editor walkthrough's first `INCOMPLETE` result, the same checkout shows these lines.
 
 ```text
 pending_count: 1
-blockers: ["INV-CSV/parser"]
+blockers: ["INV-drafts/editor"]
 ```
 
-That tells you to revisit CSV parsing. After the fix, the count returns to zero.
-Read the count directly. `status` exits 0 even when work remains.
-
-**Choose the version you want to compare against.** Plain `check` compares HEAD with the working tree.
-It can miss a requirement removed in a commit. Replace `csv-v1` with a tag or commit that contains
-the requirements you want to preserve.
+The ID points you back to the draft invariant and its tests. After the fix, the count returns to zero.
+Read the count directly. A successful `status` exits 0 even when work remains. A fresh clone has
+the shared requirements and decisions, but it may need fresh evidence.
 
 | Question | Command |
 | --- | --- |
-| Did the requirement change, or just its tests? | `keelume impact csv-v1 HEAD` |
-| What still needs evidence or a fresh review? | `keelume check --base csv-v1` |
-| Can I verify my working tree now? | `keelume check --base csv-v1 --run` |
+| Did the requirement, test list or check configuration change? | `keelume impact editor-v1 HEAD` |
+| What still needs evidence or a fresh review? | `keelume check --base editor-v1` |
+| Can I verify my working tree now? | `keelume check --base editor-v1 --run` |
 
-### Working with a coding agent
+</details>
 
-You can give a fresh session the same starting point you would use yourself.
+## Plans and work packages
 
-> Compare this checkout with `csv-v1`. Tell me which required test is missing and whether the list
-> changed. Leave the code and requirements untouched.
+An **invariant** keeps applying after a feature ships. A **Plan** helps divide a change into
+requirements and check that each one has an owner. Each **work package** (WP) owns part of the
+Plan and records its scope and dependencies. These are optional for a single invariant.
 
-Give the agent room to choose an implementation. Agree separately on any change to the requirement
-or its required tests.
+Imagine bringing offline saving to both desktop and mobile. Four tests pass, two per platform.
+The reviews are current and the receipts match. Only desktop has an assigned work package.
 
-### Working on parallel pull requests
+| What you check | What you learn |
+| --- | --- |
+| `keelume check --wp WP-desktop` | `PASS` · exit 0. The desktop requirement is covered. |
+| `keelume check --plan PLAN-offline` | `INCOMPLETE` · exit 2. Keelume flags `unowned_requirement` for mobile. |
 
-One agent can work on the CSV library while another works on the CLI. Give each a separate checkout
-and branch. Commit shared requirements and reviews so both agents and CI can read them from Git.
-An ordinary bug fix can use existing records. If CI runs Keelume, contributors can open a PR
-without installing it locally.
+Selecting a WP alone skips the Plan review and its other requirements. Both commands include active invariants.
 
-Keep a feature's active WP on its branch. On a shared branch, even an unrelated fix has to fit
-the paths of the active WPs. When the work is complete, check the final WP explicitly before merging.
+A completed Plan leaves the default selection. Before closing one, check which behaviors should
+remain covered and record those as invariants. Keelume doesn't promote them automatically.
 
-Two passing PRs can still disagree on how to parse a quoted name. Check the combined version against
-the shared requirements before merging. On GitHub, keep the PR head and the proposed merge commit
-distinct when you [compare results](CONTRIBUTING.md#parallel-pull-requests).
+<details>
+<summary><strong>Coordinate parallel branches and check the combined result</strong></summary>
+
+Each Plan requirement needs one active or completed owner and positive and negative checks on each surface.
+Keelume rejects dependency cycles. Each selected WP's direct dependencies must be marked done.
+Changed product files must fit within the combined allowed paths of the selected WPs. If the files
+inside a WP's scope differ from the version reviewed, checking that WP flags `stale_review`.
+
+See [Keelume's own Plan](.keelume/plans/PLAN-001.toml) and [the WP that owns both requirements](.keelume/work/WP-001.toml).
+
+Give each contributor a separate branch and checkout. Commit shared Plans, decisions and reviews.
+If CI runs Keelume, contributors can open ordinary PRs without installing it locally.
+
+Keep a feature's active WP on its branch. On a shared branch, unrelated fixes would also have to
+fit the active WPs' allowed paths. When completing a WP, run the default check and explicitly
+[check the Plan and the finished WP together](CONTRIBUTING.md#parallel-pull-requests).
+
+A storage change and a sync change can pass separately and still lose a draft when combined.
+Check the combined version against the shared requirements before merging.
+
+</details>
+
+### An invariant in Keelume itself
+
+We finished [the work on schema 2 reports](.keelume/work/WP-report.toml#L4-L10).
+An older promise still applies. [INV-003](.keelume/invariants/INV-003.toml#L4-L14) requires
+`check` and `status` to preserve your Git index byte for byte and write no Git objects.
+[One of its tests](crates/keelume-cli/tests/corpus.rs#L384-L412) checks that promise on both
+success and configuration errors.
+
+## What passed and why
+
+After completing all six blocks of the editor example, run two checks in the same checkout.
+Both say `PASS`. Did the tests run twice?
+
+| Command | Verdict | What happened |
+| --- | --- | --- |
+| `keelume check --run` | `PASS` | pytest ran all three cases. |
+| `keelume check` | `PASS` | Keelume reused a receipt from that run. |
+
+Keelume can reuse a saved result, called a **receipt**, when the product tree, check ID, check
+definition, operating system and CPU architecture match. Keep the original report at handoff. A later `check` makes a new judgment.
+
+<details>
+<summary><strong>Trace both results in the schema 2 JSON reports</strong></summary>
+
+After all six blocks of the [local walkthrough](#try-it-locally), try both checks with an explicit baseline and JSON output.
+
+```sh
+keelume check --base editor-v1 --run --format json --report-dir reports/fresh
+keelume check --base editor-v1 --format json
+```
+
+Open `reports/fresh/keelume-report.json` to see the comparison, the selected work and
+the inputs used. Compare it with the second command's output.
+
+| Report | `execution.run` | `inputs[0].source` |
+| --- | --- | --- |
+| First command | `attempted` | `current_run` |
+| Second command | `not_requested` | `automatic_receipt` |
+
+Here are selected fields from the first command's [schema 2 report](CONTRIBUTING.md#migrating-check-reports-to-schema-2).
+
+```json
+{
+  "schema_version": 2,
+  "execution": {
+    "run": "attempted",
+    "checks": [{ "check_id": "pytest", "outcome": "retained" }]
+  },
+  "inputs": [{ "check_id": "pytest", "source": "current_run" }],
+  "verdict": "PASS",
+  "obligations": [{ "id": "INV-drafts/editor", "verdict": "PASS", "input_indices": [0] }]
+}
+```
+
+The draft invariant cites input `0`. Look up `inputs[0]` in the same report to see that pytest
+supplied a result in this run. Keep rows separate even when their hashes match.
+
+| Source | What Keelume used |
+| --- | --- |
+| `current_run` | Usable output from a command Keelume ran this time |
+| `mapped_import` | An imported report matching a producer map for the commit, check ID and file bytes |
+| `unbound_import` | A report supplied without a producer map |
+| `explicit_receipt` | A saved result you supplied explicitly |
+| `automatic_receipt` | A saved result Keelume selected automatically |
+
+Several inputs can cover the same test. Citations identify the inputs for a check, so you cannot
+always attribute an individual case to one source. An attempt alone cannot prove that a process
+started. Inspect the outcome and the inputs together.
+
+</details>
 
 ## Optional CI
 
-The same check can run on a pull request. Set `BASE` and `CANDIDATE` from the event's base and head
+You can run the same check on a pull request. Set `BASE` and `CANDIDATE` from the event's base and head
 commit IDs. Fetch both commits and check out the clean head in isolation. Use a verified binary.
 Review the configured commands first. They inherit the environment, so keep secrets and release
 permissions out of the job.
@@ -334,6 +555,16 @@ permissions out of the job.
 unset KEELUME_DIR
 keelume check --base "$BASE" --head "$CANDIDATE" --run
 ```
+
+Choose how to supply results. The table shows options for `keelume check --base "$BASE" --head "$CANDIDATE"`.
+
+| Goal | Options | What to look for |
+| --- | --- | --- |
+| Run the tests here | `--run` | Look for `current_run` inputs. Keelume can block execution before a test starts. |
+| Check only the supplied reports | `--no-auto-receipts` with native `--evidence` files | Gaps stay visible even when matching saved results exist. |
+| Compare imports with a producer's map | `--evidence-map map.json` with native `--evidence` files | The commit, check IDs, exact report bytes and number of copies must match the producer's map. |
+
+Save the original JSON and Markdown with `--report-dir DIR`. Keep the test jobs' exit statuses, too.
 
 [Independent CI verification](CONTRIBUTING.md#independent-ci-verification) ·
 [Our advisory workflow](.github/workflows/advisory.yml)
@@ -345,7 +576,7 @@ We deliberately filtered one required case out of the unmodified MarkupSafe test
 pytest exited 0.
 
 ```text
-38 passed, 39 skipped, 1 deselected in 0.17s
+38 passed, 39 skipped, 1 deselected
 ```
 
 We passed the original reports to `keelume check --format json` using `--evidence`.
@@ -363,54 +594,66 @@ Here is the gap for the filtered case in the resulting `INCOMPLETE` report.
 
 </details>
 
-## What a pass means
+### Use reports you already have
 
-A pass covers the selected requirements. An active waiver can satisfy one without a test run.
-Other tests can fail. Keep running the full suite and reviewing the assertions.
-
-| `check` exit | Meaning |
-| --- | --- |
-| 0 | `PASS`, or `OBSERVED` with `--allow-unconfigured` on an unconfigured project |
-| 1 | `VIOLATION` |
-| 2 | `INCOMPLETE` or `CONFLICT`. Look for known violations in the findings too. |
-| 3 | Configuration, input or I/O error |
-
-Use `--run` for fresh evidence. If a check runs and misses a required test, Keelume flags the gap.
-By default, a matching receipt from an earlier run can fill a gap in an imported report.
-To check the saved pytest report on its own, run this immediately after step 2 of the
-[CSV example](#try-it-locally).
+By default, a matching receipt can fill a gap in an imported report. To check just the file,
+run this right after the test file rename and the first `INCOMPLETE` result in the
+[editor walkthrough](#try-it-locally).
 
 ```sh
 keelume check --no-auto-receipts --evidence pytest=reports/tests.xml
 ```
 
-Keelume reports `pytest:test_quoted_comma` as missing and exits 2 without rerunning pytest.
-[Verify the source of each report separately](CONTRIBUTING.md#independent-ci-verification).
+Keelume names `pytest:test_save_offline` as missing and exits 2 without running pytest.
 
-Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
-Receipts are unsigned, and names on decisions and reviews are declarations.
+Leave out `--run` and explicit receipts to isolate the import. Stored receipts can still support
+review closures. A report alone cannot establish which commit it came from.
 
-If one job runs tests and another imports the reports, use `--evidence-map` to
-[check the commit and report assignments](CONTRIBUTING.md#verify-report-assignments).
-Keep the original map from a trusted producer.
+If different jobs produce and collect results, get a map from a trusted producer and
+[verify the report assignments](CONTRIBUTING.md#verify-report-assignments). A map requires a
+commit for `--head`, disables automatic receipts and rules out `--run` and explicit receipts.
 
-Capture the result when you run the checks. Use `keelume check --run --format json` to see which checks
-Keelume attempted and which inputs each requirement cites. Add `--report-dir DIR` to the same command
-to save `DIR/keelume-report.json`.
-A later `keelume check --format json` makes a new judgment and can reuse receipts.
+## What does it cost to maintain?
 
-## When is it worth the upkeep?
+| Change | Work for the agent or maintainer |
+| --- | --- |
+| Refactor code while keeping the same behavior and checks | Reuse the existing requirement. Get fresh evidence for the changed tree. |
+| Rename a required test ID | Update its entry and commit a matching `keelume decide amend` decision. |
+| Change an agreed behavior | After approval, update the statement, raise its revision and commit the decision with any affected checks. |
+| Split work across contributors | Use a Plan and scoped WPs if you need to check ownership, dependencies or reviews. |
 
-If you just need a reminder, a checklist may be enough. In our [handoff trial](docs/ROADMAP.md#what-the-handoff-trial-changed),
-a one-page log and Keelume both led incoming agents to the right next step. Keelume reran 17 tests
-to collect two new results.
+Changing only the required test list needs a matching decision. The invariant's revision can stay
+the same. If the runner needs extra setup to export a supported report, allow time to maintain it.
 
-Keelume is most useful when the same behavior needs to survive several rewrites or handoffs.
-You maintain the list as requirements evolve. On the next run, Keelume can name the missing test
-even if nobody remembers to look for it.
+In our [handoff trial](docs/ROADMAP.md#what-the-handoff-trial-changed), incoming agents could distinguish
+a missing test from an authorized cancellation with either a one-page decision log or Keelume.
+In that trial, Keelume reran 17 tests to collect two new results.
+A checklist may be enough for a short project. Keelume is most useful when a requirement has to
+survive repeated rewrites and handoffs.
+
+## What a pass means
+
+Keelume can check that `test_save_offline` passed. If someone replaces the test body with `pass`,
+the report can still look the same. Review the assertions when the tests change.
+
+- **Scope.** A pass covers active invariants and the selected work. A waiver can cover an invariant
+  without a run. Unlisted tests can still fail. Keep your full suite's exit status.
+- **Coverage.** The project chooses which promises to record. Keelume cannot infer a missing
+  requirement or verify behavior outside those checks.
+- **Authority.** Decision and review records declare names. Your review process establishes
+  who can approve a change.
+- **Evidence.** Receipts are unsigned. Keelume checks files against the supplied map.
+  You still need to establish who produced it.
+
+| `check` exit | Meaning |
+| --- | --- |
+| 0 | `PASS`, or `OBSERVED` with `--allow-unconfigured` on an unconfigured project |
+| 1 | `VIOLATION` |
+| 2 | `INCOMPLETE` or `CONFLICT`. Check both `findings` and `obligations[].missing` for known failures. |
+| 3 | Configuration, input or I/O error |
 
 ---
 
 One executable per supported platform · Safe [Rust](rust-toolchain.toml) · No telemetry
 
-[Contributing](CONTRIBUTING.md) · [Acceptance cases](docs/CORPUS.md) · [Roadmap](docs/ROADMAP.md) · [Apache 2.0](LICENSE)
+[CLI reference](docs/REQUIREMENTS.md) · [Contributing](CONTRIBUTING.md) · [Acceptance cases](docs/CORPUS.md) · [Roadmap](docs/ROADMAP.md) · [Apache 2.0](LICENSE)
