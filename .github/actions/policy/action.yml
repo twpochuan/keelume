@@ -20,6 +20,8 @@ runs:
       run: python -B -m unittest discover -s tests -p test_budgets.py
     - shell: bash
       run: python -B -m unittest discover -s tests -p test_dogfood.py
+    - shell: bash
+      run: python -B -m unittest discover -s tests -p test_handoff.py
     - name: Check locked dependencies and product languages
       shell: python
       run: |
