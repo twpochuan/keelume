@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-002"
-target_revision = 2
-target_digest = "d8e5f954acb83a2907120f6fa54b0f87f5870ddbb8720e59d29c2dd6a1ec51b9"
+target_revision = 3
+target_digest = "91610aa90fdd7b04a4ab72b564ac380ba78d0b6117d5e6cbc9e1e290ae390119"
 seat = "maintainer"
-reviewer = "contract-reader"
+reviewer = "keelume-review"
 scope = "spec"
-notes = "Independent AI spec review of de8c038 found 11 unique locators across five paired surfaces. Schema 2 preserves mixed judgments and resolved baselines. Tests distinguish selected work, unavailable receipt references, voided runs, identical digests and ambiguous conflict witnesses."
+notes = "Independent AI review of 084155a. PLAN-002 revision 3 covers case attribution and compact obligation counts with positive and negative controls."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -17,6 +17,10 @@ verification = "de378a6aa9f1d26b2db40a487c03bae6d96f37f5a82c1b0aff43611bafea1011
 [obligation_digests.REQ-04]
 requirement = "1d5fce92b05b59508c25466c6dd49845ed7078e2f90a1d1bc2c626e522570ec2"
 verification = "bee7da57bb50a7126850a5b2694017fd0850f106705ed4915ec567472024c473"
+
+[obligation_digests.REQ-coverage]
+requirement = "d4e4905f0015055ed24190c30ab90c94304abaace7e800c07d0d3ca699380e17"
+verification = "9a4f392ca2f802fa4fd50a96ec85aab0848db9bad9d66330eaa3629ed42adfb3"
 
 [obligation_digests.REQ-report]
 requirement = "bf2e42526844ac16164c42c89f919fe482b3fe8f94e079f5b554bdfab27ba40f"

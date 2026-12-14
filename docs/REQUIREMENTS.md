@@ -7,9 +7,9 @@ DATE uses `YYYY-MM-DD` (`--as-of` defaults to today, UTC). Root records hold
 keelume (-h|--help|-V|--version)
 keelume <COMMAND> (-h|--help)
 keelume init [--in-repo | --governance-dir DIR]
-keelume status [--compact] [--role maker|verifier|owner] [--as-of DATE] [--format F]
+keelume status [--compact] [--coverage] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
-keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--evidence SPEC]...
+keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--coverage] [--evidence SPEC]...
   [--evidence-map FILE] [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
@@ -101,6 +101,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `--compact` prints `policy_digest`, `pending_count`, `blockers` (first 10 by ID), `truncated`, `next_permitted`
   (`check`, plus `review` for `--role verifier` or `decide` for `--role owner`) and `next`
   (`check`, or `decide` on pending `unauthorized_*`, else `review` on only `missing_seat` or `stale_review`).
+  Only with `--compact`, `--coverage` appends `coverage`. Count obligations as `total`, `verified` (PASS with evidence,
+  including reuse), `waived` (PASS by exception) and `unresolved` (not PASS). Findings count in pending, never coverage.
 ## Product snapshots, commitments and waivers
 - CHECK-01 `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
@@ -155,8 +157,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   A native report alone has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
-- RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
-  supply cases missing from that run, even when it yields no usable input or is voided.
+- RUN-03 A check scheduled under CHECK-08 takes no automatic history. Explicit inputs still expose conflicts
+  and cannot supply cases missing from that run, even if it never starts, yields no usable input or is voided.
+  A blocked run schedules no checks.
   The following automatic selection applies only without `--no-auto-receipts`. On WORKTREE, `check` and
   `status` automatically credit only the latest local attempt's receipt per root, tree, check ID and digest, OS and
   architecture. Starting an attempt clears that selection until it leaves a receipt. An interrupted or timed-out run
@@ -306,3 +309,10 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `reasons` in order, `unknown_check` or `check_digest_mismatch`, then `tree_mismatch`, then `environment_mismatch`.
   Omit rejected values, eligible duplicates, automatic history, closure-only evidence and unevaluated receipts
   on OBSERVED. Rejections alone add no finding and change no verdict.
+- CHECK-12 Only with `check --coverage`, insert `cases` after each obligation's `input_indices` in every format.
+  List each declared locator and each named check's `required_ids` once per obligation, ordered by check then case.
+  Each row gives `id` (`<check>:<case>`), its EVID-02 `verdict` including RUN-03 gaps and `matches`. List matching
+  `{input_index, outcome}` in increasing CHECK-09 index order, using receipt outcomes or null for ambiguity in one
+  input. With no matches give an empty list. Imports cannot fill a gap in a check scheduled under CHECK-08.
+  Waivers and exception conflicts give empty `cases`. A bare check contributes only its required IDs. Keep CHECK-10
+  citations, verdicts, counts and exits unchanged.

@@ -29,6 +29,7 @@ pub(crate) enum Record {
 #[derive(Default)]
 pub(crate) struct Check {
     pub role: String,
+    pub coverage: bool,
     pub plan: Option<String>,
     pub wps: Vec<String>,
     pub(crate) base: String,
@@ -121,6 +122,7 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
                 };
             }
             "--compact" => compact = true,
+            "--coverage" => check.coverage = true,
             "--role" => check.role = value.into(),
             "--base" => {
                 check.base_explicit = true;
@@ -137,6 +139,9 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
             "--report-dir" => check.report_dir = Some(value.into()),
             _ => return None,
         }
+    }
+    if status && check.coverage && !compact {
+        return None;
     }
     if check.evidence_map.is_some() {
         if check.head.is_none()

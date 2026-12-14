@@ -17,7 +17,9 @@ k=target/debug/keelume
 "$k" status --compact
 ```
 
-Compact status exits zero even with pending items. Use full `status` for deferred issues or a truncated list.
+Compact status exits zero even with pending items. With this checkout's binary, add `--coverage` to
+separate zero obligations, evidence-backed passes, waivers and unresolved work. Use full `status`
+for deferred issues or a truncated list.
 A fresh checkout usually lacks local evidence.
 
 - For small edits within existing commitments, including routine CI maintenance, skip new records.
@@ -33,6 +35,7 @@ only when selected.
 | [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report](.keelume/work/WP-report.toml) | Check report context, execution and evidence sources |
+| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-coverage](.keelume/work/WP-coverage.toml) | Required case sources and compact obligation counts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
@@ -101,6 +104,29 @@ including when all obligations are waived and no inputs count. The GitHub adviso
 
 Case totals count results across those inputs. A report with one passing test and a receipt with that
 test and one other pass contribute three results for two tests. Read each obligation for gaps.
+
+### Which cases depended on history?
+
+Build this checkout for `--coverage`. The v3.0.0 release lacks this flag. Without it both commands
+keep their existing output. For a check, include the flag when collecting evidence. A later lookup
+can have a different set of inputs.
+
+```sh
+"$k" check --base "$base" --coverage --format json
+"$k" status --compact --coverage
+```
+
+In each obligation, look up `cases[].matches[].input_index` in the same report's `inputs`.
+A case with two matches has two sources, even if both outcomes are `pass`. A null outcome
+means multiple results in one input. An empty list means no effective input matched the locator.
+Read the case verdict alongside the matches. If a check appears in `execution.checks`, an import cannot
+fill a gap in that run, even if the check never started. A blocked run schedules no checks. Its imports
+can still support cases, but the blocking findings prevent an overall PASS.
+
+Rows name declared locators and required IDs. Two locators can name the same test.
+A bare check without required IDs and a waived obligation both have empty case lists.
+Read the obligation verdict, citations and gaps as well. Compact `coverage` counts obligations.
+Its `verified` includes eligible receipts, and `unresolved` excludes separate findings in `pending_count`.
 
 ### Migrating check reports to schema 2
 
@@ -256,8 +282,8 @@ To reuse existing reports with `--evidence CHECK=PATH`, verify two things before
    Eight labels for two profiles on four hosts cannot prove four-host execution from a local `--run`.
    For that matrix, import the actual jobs' reports.
 2. Check coverage from those reports alone. By default, even an empty report can combine with a
-   committed receipt. Keep the check-to-file mapping with the job. Citations identify inputs for
-   each obligation, but cannot establish which individual cases needed history.
+   committed receipt. Keep the check-to-file mapping with the job. To identify the cases that
+   matched history, request [case coverage](#which-cases-depended-on-history).
 
 Use `--no-auto-receipts` to check imported reports on their own.
 Supply all required check IDs together. For example, if the policy requires both `dev` and `release`,
@@ -411,7 +437,8 @@ look for an exclusion. A local check can read ignored policy files that a fresh 
 With both files committed, `no_evidence` can mean a local receipt did not travel with the commit.
 With `--head HEAD`, in-repo automatic evidence comes from the commit even if a WORKTREE lookup
 passes locally. For a supplied receipt, check `rejected_receipts` for reasons such as `tree_mismatch`.
-Check-level citations may cover multiple cases. Use the matching native reports to resolve overlaps.
+Check-level citations may cover multiple cases. Use [case coverage](#which-cases-depended-on-history)
+or the matching native reports to resolve overlaps.
 
 Use the [checks](#checks) below to choose the verification report. When handing off a commitment,
 include the base, head, relevant records, outstanding IDs and next decision. At the 90% budget warning,

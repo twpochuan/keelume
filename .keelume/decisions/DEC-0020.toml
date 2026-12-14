@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0020"
+action = "amend"
+target = "PLAN-002"
+target_revision = 3
+target_digest = "7ea17227814aed661299fd2c3e956d0ba000162a8ae8222aa52efbcbcc2b8b51"
+by = "coverage-agent"
+reason = "Trace mixed evidence to declared cases and distinguish verified obligations from waivers without changing default output or acceptance."

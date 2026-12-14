@@ -1,6 +1,6 @@
 //! The `keelume-report` v2 object (GEN-05). Fields serialize in report order.
 
-use crate::records::Counts;
+use crate::records::{Counts, Outcome};
 use serde::Serialize;
 
 /// An outcome. The derived order ranks outcomes so that the worst one is the greatest:
@@ -98,11 +98,28 @@ pub struct Obligation {
     pub id: String,
     pub verdict: Verdict,
     pub input_indices: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cases: Option<Vec<CaseCoverage>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub witness_input_indices: Vec<usize>,
     pub missing: Vec<Gap>,
     pub witnesses: Vec<String>,
     pub overlap: Vec<String>,
+}
+
+/// One declared locator. A matching import alone cannot fill a gap in a requested run.
+#[derive(Serialize)]
+pub struct CaseCoverage {
+    pub id: String,
+    pub verdict: Verdict,
+    pub matches: Vec<CaseMatch>,
+}
+
+#[derive(Serialize)]
+pub struct CaseMatch {
+    pub input_index: usize,
+    /// Multiple results in one input have no unique outcome.
+    pub outcome: Option<Outcome>,
 }
 
 /// Why a check-list entry is not credited.
@@ -179,4 +196,14 @@ pub struct CompactStatus {
     pub truncated: bool,
     pub next_permitted: Vec<&'static str>,
     pub next: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Coverage>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Coverage {
+    pub total: usize,
+    pub verified: usize,
+    pub waived: usize,
+    pub unresolved: usize,
 }

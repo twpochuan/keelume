@@ -4,7 +4,7 @@
 use crate::{digest::sha256_hex, root::Root};
 use keelume_model::records::{CaseResult, Counts, ExecutionEnv, Outcome, Project, Receipt};
 use keelume_model::report::{
-    Gap, Notice, Obligation, RejectedReceipt, Report, ReportInput, Verdict,
+    CaseCoverage, CaseMatch, Gap, Notice, Obligation, RejectedReceipt, Report, ReportInput, Verdict,
 };
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +39,7 @@ pub enum Origin {
 pub struct Evidence<'a> {
     pub runs: BTreeSet<&'a str>,
     pub inputs: Vec<Input>,
+    pub coverage: bool,
 }
 
 /// Both sources use the same eligibility rule. Only explicit rejections belong in the report.
@@ -195,6 +196,7 @@ pub(crate) fn obligation(
     // Each gap as its verdict, `id` and code: worst verdict first, then by `id` and code.
     let mut gaps = BTreeSet::new();
     let (mut witnesses, mut overlap) = (BTreeSet::new(), BTreeSet::new());
+    let mut coverage = evidence.coverage.then(Vec::new);
     for (check, cases) in &named {
         let matching = inputs
             .iter()
@@ -208,16 +210,41 @@ pub(crate) fn obligation(
         let results = matching.flat_map(|(i, input)| input.results.iter().map(move |r| (i, r)));
         for &case in cases {
             let entry = || label(check, case.unwrap_or_default());
-            let mut missing = |code| {
-                gaps.insert((Reverse(Verdict::Incomplete), entry(), code));
-            };
+            let mut problems = Vec::new();
+            let mut missing = |code| problems.push((Reverse(Verdict::Incomplete), code));
             if absent || missing_run {
                 missing("no_evidence");
-                if absent {
-                    continue;
-                }
             }
-            let Some(case) = case else {
+            if let Some(case) = case {
+                // An entry E names each case equal to E or ending in ::E (EVID-03).
+                let suffix = format!("::{case}");
+                let found: Vec<_> = results
+                    .clone()
+                    .filter(|(_, r)| r.id == case || r.id.ends_with(&suffix))
+                    .collect();
+                let absent_from_run =
+                    fresh.is_some_and(|(index, _)| !found.iter().any(|(i, _)| *i == index));
+                if !absent && (found.is_empty() || absent_from_run) {
+                    missing("missing_required_id");
+                }
+                problems.extend(judge_case(check, &found, &mut witnesses, &mut overlap));
+                if let Some(rows) = &mut coverage {
+                    let matches = by_input(&found)
+                        .map(|group| CaseMatch {
+                            input_index: group[0].0,
+                            outcome: (group.len() == 1).then(|| group[0].1.outcome.clone()),
+                        })
+                        .collect();
+                    rows.push(CaseCoverage {
+                        id: format!("{check}:{case}"),
+                        verdict: problems
+                            .iter()
+                            .min()
+                            .map_or(Verdict::Pass, |p| p.0.0.clone()),
+                        matches,
+                    });
+                }
+            } else if !absent {
                 // A bare entry is owed each case that its inputs report, by its full ID.
                 let mut ids: BTreeMap<_, Vec<_>> = BTreeMap::new();
                 for (i, result) in results.clone() {
@@ -230,21 +257,12 @@ pub(crate) fn obligation(
                     let judged = judge_case(check, &found, &mut witnesses, &mut overlap);
                     gaps.extend(judged.map(|(verdict, code)| (verdict, label(check, id), code)));
                 }
-                continue;
-            };
-            // An entry `E` names each case whose ID is `E` or ends in `::E` (EVID-03).
-            let suffix = format!("::{case}");
-            let found: Vec<_> = results
-                .clone()
-                .filter(|(_, r)| r.id == case || r.id.ends_with(&suffix))
-                .collect();
-            let absent_from_run =
-                fresh.is_some_and(|(index, _)| !found.iter().any(|(i, _)| *i == index));
-            if found.is_empty() || absent_from_run {
-                missing("missing_required_id");
             }
-            let judged = judge_case(check, &found, &mut witnesses, &mut overlap);
-            gaps.extend(judged.map(|(verdict, code)| (verdict, entry(), code)));
+            gaps.extend(
+                problems
+                    .into_iter()
+                    .map(|(verdict, code)| (verdict, entry(), code)),
+            );
         }
     }
     let input_indices = inputs
@@ -257,6 +275,7 @@ pub(crate) fn obligation(
         id,
         verdict,
         input_indices,
+        cases: coverage,
         witness_input_indices: witnesses.into_iter().collect(),
         missing: gaps
             .into_iter()
@@ -267,6 +286,12 @@ pub(crate) fn obligation(
     }
 }
 
+type Match<'a> = (usize, &'a CaseResult);
+
+fn by_input<'a>(found: &'a [Match<'a>]) -> impl Iterator<Item = &'a [Match<'a>]> + Clone {
+    found.chunk_by(|a, b| a.0 == b.0)
+}
+
 /// Matches arrive in input order. An ambiguous group cannot witness a conflict or
 /// hide one between the remaining inputs.
 fn judge_case(
@@ -275,7 +300,7 @@ fn judge_case(
     witnesses: &mut BTreeSet<usize>,
     overlap: &mut BTreeSet<String>,
 ) -> impl Iterator<Item = (Reverse<Verdict>, &'static str)> {
-    let groups = found.chunk_by(|a, b| a.0 == b.0);
+    let groups = by_input(found);
     let ambiguous = groups.clone().any(|group| group.len() > 1);
     let unique = groups.filter(|group| group.len() == 1).flatten();
     let mut outcomes = unique.clone().map(|(_, result)| due(&result.outcome));

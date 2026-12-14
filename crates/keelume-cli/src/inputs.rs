@@ -1,17 +1,18 @@
-//! Explicit evidence files and automatic receipt selection for the CLI.
+//! Evidence from explicit files, automatic receipts and check execution.
 
 use super::adapters::{
     evidence::formats,
+    exec::child,
     store::{decode, files},
 };
 use keelume_core::{
     evidence::{Input, Source},
     root::Root,
 };
-use keelume_model::records::Receipt;
+use keelume_model::records::{Check, Outcome, Receipt};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub(super) struct Explicit {
@@ -123,4 +124,24 @@ pub(super) fn history<'a>(
         !runs.contains(r.check_id.as_str())
             && selected.get(&r.check_id).is_none_or(|id| *id == r.id)
     }))
+}
+
+/// Runs a check at the work tree `top` (RUN-01): its input, else its RUN-02 code. A nonzero
+/// exit is `command_failed` unless the evidence holds a failed case, and an exit 0 without
+/// evidence in the check's format `not_run`.
+pub(super) fn run_check(top: &Path, name: &str, check: &Check) -> Result<Input, &'static str> {
+    let (success, evidence) = child::run(top, check)?;
+    // Empty evidence is none, though a `go-test` output without a line decodes.
+    let results = formats::cases(&check.format, &evidence).filter(|_| !evidence.is_empty());
+    let failed = results.iter().flatten().any(|r| r.outcome == Outcome::Fail);
+    match results {
+        _ if !success && !failed => Err("command_failed"),
+        Some(results) => Ok(Input {
+            check: name.to_owned(),
+            raw_sha256: decode::sha256_hex(&evidence),
+            results,
+            source: Source::Run,
+        }),
+        None => Err("not_run"),
+    }
 }

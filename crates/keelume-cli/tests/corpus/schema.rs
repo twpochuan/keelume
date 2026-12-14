@@ -263,6 +263,20 @@ fn only_unambiguous_inputs_witness_conflicts() {
     let run = demo.check(&[AS_OF, a, b, c].concat());
     assert_eq!(run.stdout, demo.check(&[AS_OF, c, b, a].concat()).stdout);
     let report = run.report(2);
+    let mut detail = demo
+        .check(&[&["--coverage"][..], &AS_OF, &c, &a, &b].concat())
+        .report(2);
+    let cases = detail["obligations"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("cases");
+    assert_eq!(
+        cases,
+        Some(json!([{"id":"unit:a","verdict":"CONFLICT","matches":[
+            {"input_index":0,"outcome":"pass"},{"input_index":1,"outcome":null},{"input_index":2,"outcome":"fail"}
+        ]}]))
+    );
+    assert_eq!(detail, report);
     assert_eq!(report["verdict"], "CONFLICT");
     let row = json!({"check_id": "unit", "raw_sha256": PASS_SHA256,
         "source": "explicit_receipt", "receipt_relation": "same_commit", "counts": ev["counts"]});

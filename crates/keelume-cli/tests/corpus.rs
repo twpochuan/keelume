@@ -3,6 +3,8 @@
 
 #[path = "corpus/attempts.rs"]
 mod attempts;
+#[path = "corpus/coverage.rs"]
+mod coverage;
 #[path = "corpus/decisions.rs"]
 mod decisions;
 #[path = "corpus/extras.rs"]
