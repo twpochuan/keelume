@@ -374,13 +374,8 @@ else:
     }
 }
 
-fn planned_gitlink(name: &str, allowed: bool) -> Demo {
-    let demo = setup(name, |files| {
-        if allowed {
-            edit(WP, "\"src\"", "\"vendor lib\"")(files);
-        }
-    });
-    add_dependency(&demo);
+fn add_ignored_dependency(demo: &Demo) {
+    add_dependency(demo);
     let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
     git(&[
         "config",
@@ -389,16 +384,38 @@ fn planned_gitlink(name: &str, allowed: bool) -> Demo {
         "submodule.vendor lib.ignore",
         "all",
     ]);
-    rebase_demo(&demo);
+    rebase_demo(demo);
+}
+
+fn checkout_pin(demo: &Demo, pin: &str) {
+    let args = ["-C", "vendor lib", "checkout", "-q", "--detach", pin];
+    demo.scratch.git(&demo.dir, &args);
+}
+
+fn planned_gitlink(name: &str, allowed: bool) -> Demo {
+    let demo = setup(name, |files| {
+        if allowed {
+            edit(WP, "\"src\"", "\"vendor lib\"")(files);
+        }
+    });
+    add_ignored_dependency(&demo);
     if allowed {
         pass_review(&demo, "WP-001");
         rebase_demo(&demo);
     }
     let clean = demo.check(&WITH_PASS).report(0);
-    git(&["-C", "vendor lib", "checkout", "-q", "--detach", "HEAD^"]);
+    checkout_pin(&demo, "HEAD^");
     let changed = demo.check(&WITH_PASS).report(if allowed { 2 } else { 1 });
     assert_ne!(changed["tree_sha"], clean["tree_sha"]);
     demo
+}
+
+fn stage_pin(demo: &Demo) -> String {
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let pin = git(&["-C", "vendor lib", "rev-parse", "HEAD"]);
+    git(&["add", "-f", "--", "vendor lib"]);
+    assert_eq!(git(&["rev-parse", ":vendor lib"]), pin);
+    pin
 }
 
 #[test]
@@ -418,10 +435,25 @@ fn p18c_ignored_gitlink_updates_outside_the_wp_block_execution() {
     };
     git(&["config", "submodule.vendor lib.ignore", "all"]);
     let tree = blocked(&demo.dir, &[]);
-    git(&["add", "vendor lib"]);
-    assert_eq!(blocked(&demo.dir, &[]), tree);
-    git(&["commit", "-qm", "Change the pinned commit"]);
     let pin = ["--head", "HEAD"];
+    assert_eq!(with_run(&demo, &pin).config_error(), UNCLEAN);
+    let old = git(&["rev-parse", "HEAD:vendor lib"]);
+    let next = stage_pin(&demo);
+    assert_ne!(old, next);
+    assert_eq!(blocked(&demo.dir, &[]), tree);
+
+    // Staging a different pin and restoring the checkout gives no net product change.
+    checkout_pin(&demo, old.trim());
+    let index = demo.dir.join(".git/index");
+    let staged = fs::read(&index).unwrap();
+    let restored = demo.check(&WITH_PASS).report(0);
+    let head = demo.check(&[WITH_PASS, pin].concat()).report(0);
+    assert_eq!(restored["tree_sha"], head["tree_sha"]);
+    assert_eq!(fs::read(index).unwrap(), staged);
+
+    checkout_pin(&demo, next.trim());
+    git(&["commit", "-qm", "Change the pinned commit"]);
+    assert_eq!(git(&["rev-parse", "HEAD:vendor lib"]), next);
     assert_eq!(blocked(&demo.dir, &pin), tree);
     let missing = with_run(&demo, &pin).report(2);
     assert_eq!(codes(&missing, "findings"), ["out_of_scope vendor lib"]);
@@ -438,11 +470,46 @@ fn p18c_ignored_gitlink_updates_outside_the_wp_block_execution() {
 #[test]
 fn p18c_an_authorized_gitlink_update_needs_a_current_review() {
     let demo = planned_gitlink("p18c-inside", true);
-    demo.scratch.git(&demo.dir, &["add", "vendor lib"]);
-    demo.scratch
-        .git(&demo.dir, &["commit", "-qm", "Update the dependency"]);
+    let next = stage_pin(&demo);
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    git(&["commit", "-qm", "Update the dependency"]);
+    assert_eq!(git(&["rev-parse", "HEAD:vendor lib"]), next);
     let stale = demo.check(&WITH_PASS).report(2);
     assert_eq!(codes(&stale, "findings"), ["stale_review WP-001/review"]);
     pass_review(&demo, "WP-001");
     demo.check(&WITH_PASS).report(0);
+}
+
+#[test]
+fn p18c_a_child_moving_an_ignored_pin_cannot_leave_a_passing_receipt() {
+    let demo = Demo::new("p18c-child", false, |files| {
+        let body = r#"import subprocess
+from pathlib import Path
+if Path("out/move").exists():
+    subprocess.run(["git", "-C", "vendor lib", "checkout", "-q", "--detach", "HEAD^"], check=True)
+result = "fail" if Path("vendor lib/file").exists() else "pass"
+shutil.copy(f"out/{result}.xml", "out/unit.xml")
+"#;
+        files.insert("emit.py", emit(body));
+    });
+    add_ignored_dependency(&demo);
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let pin = git(&["rev-parse", "HEAD:vendor lib"]);
+    let saved = || receipts(&demo.dir.join(".keelume"));
+    let before = fs::read(demo.dir.join(".git/index")).unwrap();
+    with_run(&demo, &[]).report(1);
+    let failed = saved();
+    assert_eq!(failed.len(), 1);
+    put(&demo, "out/move", "");
+    let changed = with_run(&demo, &["--no-auto-receipts"]).report(2);
+    assert_eq!(codes(&changed, "findings"), ["tree_changed unit"]);
+    assert_eq!(changed["inputs"], json!([]));
+    assert_eq!(saved(), failed);
+    assert_ne!(git(&["-C", "vendor lib", "rev-parse", "HEAD"]), pin);
+    checkout_pin(&demo, pin.trim());
+    fs::remove_file(demo.dir.join("out/move")).unwrap();
+    assert_eq!(demo.check(&[]).report(2)["inputs"], json!([]));
+    with_run(&demo, &["--no-auto-receipts"]).report(1);
+    assert_eq!(saved(), failed);
+    assert_eq!(fs::read(demo.dir.join(".git/index")).unwrap(), before);
 }

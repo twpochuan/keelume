@@ -313,6 +313,7 @@ fn write_tree(
             if !ignore.is_empty() && !visible.is_empty() {
                 add_visible(top, env, visible)?;
             }
+            update_gitlinks(top, env)?;
         }
     };
     // Only the private index is changed. --sparse also removes skip-worktree entries.
@@ -328,6 +329,40 @@ fn write_tree(
     ];
     git(top, &remove, env)?;
     line(git(top, &["write-tree"], env)?)
+}
+
+/// Since Git 2.54 an ordinary add can skip an unstaged pin under submodule.ignore=all.
+/// Let Git resolve just those remaining gitlinks in the private index. Keep path bytes intact.
+fn update_gitlinks(top: &Path, env: &Env) -> Result<(), String> {
+    let diff = [
+        "diff-files",
+        "--raw",
+        "-z",
+        "--ignore-submodules=dirty",
+        "--diff-filter=M",
+    ];
+    let raw = git(top, &[&diff[..], &PRODUCT].concat(), env)?;
+    let mut fields = raw.split(|&b| b == 0);
+    let mut paths = Vec::new();
+    while let (Some(header), Some(path)) = (fields.next(), fields.next()) {
+        if header.starts_with(b":160000 160000 ") {
+            paths.extend_from_slice(path);
+            paths.push(0);
+        }
+    }
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut child = command(top, &["update-index", "-z", "--stdin"], env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|_| "a Git command failed")?;
+    let written = child.stdin.take().expect("piped input").write_all(&paths);
+    if !child.wait().is_ok_and(|status| status.success()) || written.is_err() {
+        return Err("a Git command failed".to_owned());
+    }
+    Ok(())
 }
 
 /// A directory can have a different spelling on disk than in Git. Let Git assign index
