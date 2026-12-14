@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-tool-handoff"
+target_revision = 1
+target_digest = "1596adb502aa620156ec30b2e55caab217e07c37e052946df2bf0e17ce697327"
+seat = "maintainer"
+reviewer = "keelume-review"
+scope = "implementation"
+notes = "Independent AI review of ec943af across seven product paths. The reviewer reproduced the hidden input, stale reports, date and baseline controls, receipt transfer and the README walkthrough. The updated P01c test checks reuse without a launch before the fresh failure. Owner acceptance of the pull request is separate."
+reviewed_tree_sha = "c0197b48591ad2b5dca2c391053ef312fd49c32c"
+reviewed_scope_digest = "8815094d61a7f89d78a2eecb3b98a2dbf945296d49a6c3a1e0c45abb4e09bfaa"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-tool-handoff]
+requirement = "e3b0a0052264e6815c1a544b4189409b5b6f499bdaad51384932d52721301a08"
+verification = "cea60617bda730ebda8fe6e9b8a8a1116c09d3377b9c9c59d403821b3c39426f"

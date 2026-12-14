@@ -41,8 +41,11 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   A command name followed only by either help flag prints its usage, including all and only its accepted command
   options, values and repeatable forms. Both spellings give identical output per page. Help needs no Git, reads
   no project records, starts no child process and writes no files. It prints on stdout with empty stderr, exit 0.
-  `init` help gives a usable in-repo check, invariant and ignore example. `check` help describes comparison defaults,
-  execution, evidence reuse and exit meanings, including violations that can accompany exit 2.
+  `init` help gives a usable in-repo check, invariant and ignore example that keeps local settings untracked.
+  `check` help describes comparison defaults, WP scope, execution, evidence reuse and exit meanings, including
+  violations that can accompany exit 2. It warns that linked worktrees share Git excludes, checks can read ignored
+  inputs, visible output can change the tree and exit 3 can leave old reports. It recommends fresh external reports.
+  `status` help explains that zero pending items can mean no obligations or only waived ones.
   A sole `-V` or `--version` prints `keelume <workspace version>` on stdout, exit 0. No argument, an unknown command
   or flag, a missing, extra, repeated, malformed or non-Unicode argument prints just
   `keelume: invalid arguments; see 'keelume --help'` on stderr, exit 3.

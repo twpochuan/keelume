@@ -195,8 +195,9 @@ statement = "Saving writes the draft locally, even when offline."
 editor = ["pytest:test_save", "pytest:test_save_offline"]
 ```
 
-Add these entries to `.gitignore` so generated files stay out of the product snapshot.
-Keep the shared policy and requirements in Git.
+`init` leaves `.gitignore` unchanged. Add these entries to keep generated files and local settings
+out of Git. Commit shared policy and requirements. When [adding a tool](CONTRIBUTING.md#adding-a-tool),
+keep its inputs visible. Tests can still read ignored files.
 
 If you copied `reports/` from an earlier example, replace it with `/reports/tests.xml`.
 Keeping both rules still hides untracked source files under directories such as `src/reports/`.
@@ -205,8 +206,9 @@ Keeping both rules still hides untracked source files under directories such as 
 __pycache__/
 .pytest_cache/
 /reports/tests.xml
-.keelume/evidence/
-.keelume/.keelume.lock
+/.keelume-local.toml
+/.keelume/evidence/
+/.keelume/.keelume.lock
 ```
 
 </details>
@@ -217,6 +219,8 @@ __pycache__/
 Use a fresh POSIX shell with Git configured for local commits, Python 3 and pytest.
 Run the six blocks in order in the same shell with `errexit` disabled.
 The middle three blocks return nonzero exit codes on purpose. The upload is simulated.
+Each step saves its reports outside the checkout. Read the current exit first. An input error
+can leave an earlier report in place.
 No network access or remote repository is needed.
 
 **Save a working version.** The editor saves locally and can upload a draft on demand.
@@ -224,15 +228,17 @@ No network access or remote repository is needed.
 ```sh
 unset KEELUME_DIR PYTEST_ADDOPTS
 demo=$(mktemp -d) && cd "$demo" || exit 1
+mkdir project && cd project || exit 1
 git init -q
 keelume init --in-repo
 
 cat > .gitignore <<'EOF'
 __pycache__/
 .pytest_cache/
-/reports/
-.keelume/evidence/
-.keelume/.keelume.lock
+/reports/tests.xml
+/.keelume-local.toml
+/.keelume/evidence/
+/.keelume/.keelume.lock
 EOF
 
 cat > editor.py <<'PY'
@@ -294,7 +300,7 @@ TOML
 
 git add .gitignore editor.py test_editor.py test_offline.py .keelume
 git commit -qm "Keep draft saving available offline"
-keelume check --run --report-dir reports/baseline && git tag editor-v1
+keelume check --run --report-dir ../reports/baseline && git tag editor-v1
 ```
 
 **Introduce a regression.** Add an upload before the local write and a test that checks the upload.
@@ -317,7 +323,7 @@ PY
 
 git add editor.py test_editor.py
 git commit -qm "Upload each draft on save"
-keelume check --base editor-v1 --run --report-dir reports/broken
+keelume check --base editor-v1 --run --report-dir ../reports/broken
 ```
 
 The new test passes. The offline test fails with a connection error. Keelume reports `VIOLATION` (exit 1).
@@ -328,10 +334,10 @@ The new test passes. The offline test fails with a connection error. Keelume rep
 git mv test_offline.py offline.py
 git commit -qm "Shorten the module name"
 python3 -m pytest -q
-keelume check --base editor-v1 --run --report-dir reports/missing
+keelume check --base editor-v1 --run --report-dir ../reports/missing
 ```
 
-pytest exits 0. Keelume exits 2 with this gap in `reports/missing/keelume-report.json`.
+pytest exits 0. Keelume exits 2 with this gap in `../reports/missing/keelume-report.json`.
 
 ```json
 {"code":"missing_required_id","id":"pytest:test_save_offline"}
@@ -347,7 +353,7 @@ path.write_text(path.read_text().replace(', "pytest:test_save_offline"', ''))
 PY
 git commit -qm "Drop the offline check" -- .keelume/invariants/INV-drafts.toml
 keelume impact editor-v1 HEAD
-keelume check --base editor-v1 --run --report-dir reports/changed
+keelume check --base editor-v1 --run --report-dir ../reports/changed
 ```
 
 Keelume flags `unauthorized_change` and blocks execution. In this checkout it can reuse a receipt
@@ -369,7 +375,7 @@ cat >> editor.py <<'PY'
 PY
 git add editor.py .keelume/invariants/INV-drafts.toml
 git commit -qm "Save locally even when sync fails"
-keelume check --base editor-v1 --run --report-dir reports/restored
+keelume check --base editor-v1 --run --report-dir ../reports/restored
 keelume status --compact
 ```
 
@@ -390,7 +396,7 @@ keelume decide amend --target INV-drafts --by maintainer \
 git add .keelume/invariants/INV-drafts.toml .keelume/decisions/DEC-0001.toml
 git commit -qm "Require automatic sync and preserve offline saving"
 keelume impact editor-v1 HEAD
-keelume check --base editor-v1 --run --report-dir reports/amended
+keelume check --base editor-v1 --run --report-dir ../reports/amended
 ```
 
 `impact` reports `requirement_changed`. All three cases are now required and `check` returns `PASS`.
@@ -424,8 +430,9 @@ blockers: ["INV-drafts/editor"]
 ```
 
 The ID points you back to the draft invariant and its tests. After the fix, the count returns to zero.
-Read the count directly. A successful `status` exits 0 even when work remains. A fresh clone has
-the shared requirements and decisions, but it may need fresh evidence.
+A successful `status` exits 0 even when work remains. Zero pending can also mean there were
+no obligations or all were waived. Read the original `check` report to see what ran.
+A fresh clone has the shared requirements and decisions, but it may need fresh evidence.
 
 | Question | Command |
 | --- | --- |
@@ -503,11 +510,12 @@ definition, operating system and CPU architecture match. Keep the original repor
 After all six blocks of the [local walkthrough](#try-it-locally), try both checks with an explicit baseline and JSON output.
 
 ```sh
-keelume check --base editor-v1 --run --format json --report-dir reports/fresh
+fresh=$(mktemp -d ../reports/fresh.XXXXXX) || exit 1
+keelume check --base editor-v1 --run --format json --report-dir "$fresh"
 keelume check --base editor-v1 --format json
 ```
 
-Open `reports/fresh/keelume-report.json` to see the comparison, the selected work and
+Open `$fresh/keelume-report.json` to see the comparison, the selected work and
 the inputs used. Compare it with the second command's output.
 
 | Report | `execution.run` | `inputs[0].source` |
@@ -567,7 +575,8 @@ Choose how to supply results. The table shows options for `keelume check --base 
 | Check only the supplied reports | `--no-auto-receipts` with native `--evidence` files | Gaps stay visible even when matching saved results exist. |
 | Compare imports with a producer's map | `--evidence-map map.json` with native `--evidence` files | The commit, check IDs, exact report bytes and number of copies must match the producer's map. |
 
-Save the original JSON and Markdown with `--report-dir DIR`. Keep the test jobs' exit statuses, too.
+Use a fresh `--report-dir DIR` outside the checkout for each attempt. On exit 3, disregard saved
+reports for this attempt. Keep the test jobs' original reports and exit statuses, too.
 
 [Independent CI verification](CONTRIBUTING.md#independent-ci-verification) ·
 [Our advisory workflow](.github/workflows/advisory.yml)

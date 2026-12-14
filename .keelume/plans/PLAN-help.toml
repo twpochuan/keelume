@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-help"
-revision = 1
+revision = 2
 title = "Explain the CLI without changing project state"
 status = "active"
 authors = ["help-agent"]
@@ -16,3 +16,15 @@ evidence = ["tests:keelume-cli::corpus::receipts::p13_a_receipt_that_a_run_wrote
 [requirements.negative_checks]
 inspection = ["tests:keelume-cli::cli::invalid_help_forms_report_only_the_generic_error"]
 evidence = ["tests:keelume-cli::corpus::reports::p25_missing_evidence_does_not_hide_unauthorized_changes"]
+
+[[requirements]]
+id = "REQ-tool-handoff"
+revision = 1
+summary = "Explain which tool files affect a check and when a saved result or zero pending count can mislead."
+surfaces = ["tools", "handoff"]
+[requirements.positive_checks]
+tools = ["tests:keelume-cli::corpus::help::p01c_ignored_cache_leaves_the_neighboring_input_visible"]
+handoff = ["tests:keelume-cli::corpus::help::p01c_status_distinguishes_zero_pending_from_test_coverage"]
+[requirements.negative_checks]
+tools = ["tests:keelume-cli::corpus::help::p01c_visible_reports_can_block_the_next_run"]
+handoff = ["tests:keelume-cli::corpus::evidence_map::invalid_evidence_maps_preserve_reports_and_private_inputs"]

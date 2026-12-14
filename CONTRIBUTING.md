@@ -36,6 +36,8 @@ only when selected.
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
+| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-help](.keelume/work/WP-help.toml) | Discover commands offline and run the printed examples |
+| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-tool-handoff](.keelume/work/WP-tool-handoff.toml) | Keep tool inputs visible and interpret saved results |
 
 At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
 behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
@@ -189,6 +191,44 @@ under a free ID with `decide` and update references such as an exception's `deci
 Reassess a conflicting review on the combined candidate.
 Confirm the resulting obligations, reviews and findings before asking the owner to merge.
 
+### Adding a tool
+
+Keep settings, fixtures, source and other inputs visible. Ignore only disposable output. For example,
+`/.example-tool/cache/` in the root `.gitignore` leaves `.example-tool/config.toml` visible. Ignoring the
+whole tool directory can leave a passing receipt eligible while the next run fails on the hidden setting.
+Even `--head HEAD --run --no-auto-receipts` runs in the checkout where the child can read ignored files.
+Use a fresh checkout with controlled inputs for independent verification.
+
+Check both contributors' worktrees before changing exclusions. With that rule only the cache should match.
+Use `git diff --name-status "$BASE"` as well to see committed and tracked changes since the agreed base.
+
+```sh
+git status --short --untracked-files=all
+git rev-parse --path-format=absolute --git-path info/exclude
+git check-ignore -v -- .example-tool/cache/state.db .example-tool/config.toml
+```
+
+Linked worktrees share Git's `info/exclude` even though their attempt markers are separate. A separate
+clone has its own exclude file. Keep private scratch outside the checkout. For shared output, review a
+narrow `.gitignore` change with the project. The rule itself can be outside a WP's scope.
+
+For this checkout alone, `ignore = ["scratch"]` in a top-level, untracked `.keelume-local.toml` filters
+literal paths in Keelume's WORKTREE snapshot. This rule has no effect on Git. Untracked files visible to Git under
+selected WP paths still count, as do staged and tracked files. A Git rule can hide untracked files even
+inside those paths. Add `/.keelume-local.toml` to the root `.gitignore` before staging. `init` leaves it to
+you. A staged or tracked settings file gives exit 3 when judging or running in the worktree.
+
+| When a file appears | Effect on verification |
+| --- | --- |
+| A check adds or changes a visible product file | `tree_changed` voids the run. The leftover file can block the next run. |
+| A check already has an `output` file | Keelume can remove it before execution only if Git ignores it and neither HEAD nor the index tracks it. Local Keelume ignore alone can give exit 3 on the second run. |
+| `--report-dir` writes JSON and Markdown after judgment | Visible reports can affect the next check. Use a fresh directory outside the product and policy trees per attempt. |
+
+For `out_of_scope`, compare the path in `findings` with the combined `allowed_paths` of the WPs in
+`selection.targets`. Both sides of a rename count. A `blocked` run started no checks. Separate unrelated
+work or agree on a scope change. An edit inside scope can still cause `stale_review` even when tests run.
+With no WP selected, a new visible file can still change the tree and invalidate receipt credit.
+
 ### Independent CI verification
 
 For a project that needs independent verification, protect the workflow and pin a verified Keelume binary
@@ -200,7 +240,8 @@ in isolation without secrets or release permissions.
 
 ```sh
 unset KEELUME_DIR
-keelume check --base "$BASE" --head "$CANDIDATE" --run --report-dir "$RUNNER_TEMP/keelume"
+out=$(mktemp -d) || exit 1
+keelume check --base "$BASE" --head "$CANDIDATE" --run --report-dir "$out"
 ```
 
 Save both commit IDs, the requested operation, the exit code and the reports even on failure. A preflight
@@ -209,10 +250,11 @@ Read findings and obligation gaps even on exit 2. Keep the full suite's own exit
 
 To reuse existing reports with `--evidence CHECK=PATH`, verify two things before relying on them.
 
-1. Match each file's digest to a trusted producer job for the exact candidate and check definition.
-   For a CI matrix, verify the required jobs, hosts and profiles individually before pooling reports.
-   A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
-   cannot establish that the files were assigned correctly.
+1. Before hashing, compare the actual job, commit, check definition, command, flags and configuration
+   with the expected ones. For example, check CrateLens `--strict-waivers`, compiler host, target and
+   profile separately. Withhold an assignment when required context is missing or mismatched.
+   Eight labels for two profiles on four hosts cannot prove four-host execution from a local `--run`.
+   For that matrix, import the actual jobs' reports.
 2. Check coverage from those reports alone. By default, even an empty report can combine with a
    committed receipt. Keep the check-to-file mapping with the job. Citations identify inputs for
    each obligation, but cannot establish which individual cases needed history.
@@ -249,7 +291,10 @@ Automatic history and eligible duplicates do not appear in this list.
 A report from the test merge can pass every case while the PR head still fails. Use
 `--evidence-map` to compare imports against a trusted producer's expected files.
 
-**In the job that ran the tests**, record the actual commit and hash the original bytes of each report.
+**In the job that ran the tests**, save the native exit and original report bytes for each attempt,
+including failures. Confirm the tested commit and checkout state before and after the run. Keep the
+job context with the map so the receiver can verify the assignments and recover the original diagnosis.
+Hash the exact bytes you validated.
 For example, in a clean checkout tested at HEAD, a trusted job that just ran the `unit` check can
 save this map alongside its report. Use an output directory outside the product tree.
 
@@ -264,11 +309,13 @@ PY
 ```
 
 **At handoff**, get the expected map from the trusted job and the candidate ID from the change under
-review. Generating the map from the files you received would preserve any mix-up. Run the following in the product checkout.
+review. Generating the map from the files you received would preserve any mix-up. Run the following in
+the product checkout with a temporary directory outside the product and policy trees.
 
 ```sh
+review=$(mktemp -d) || exit 1
 keelume check --base "$BASE" --head "$CANDIDATE" --evidence-map "$OUTPUT/map.json" \
-  --evidence "unit=$REPORT" --report-dir "$OUTPUT/review"
+  --evidence "unit=$REPORT" --report-dir "$review"
 ```
 
 Supply one row per native argument. Order may change. A wrong commit, swapped checks, missing file or
@@ -295,19 +342,41 @@ keelume check --base "$BASE" --head "$CANDIDATE" --governance-dir "$GOV"
 
 The first command classifies changes between two governance commits. Inspect the actual changes and
 their authority separately. The second compares product commits, but reads governance from the external
-checkout's own HEAD and working files. It never inherits the first command's baseline. A policy reduction
-already committed there can escape that comparison.
+checkout's own HEAD and working files. Match `comparison.external_base_sha` to the intended governance
+HEAD and inspect any working changes. The check never inherits the first command's baseline. A policy
+reduction already committed there can escape that comparison.
 
 ### What travels with a handoff
 
 Commit the policy, commitments, decisions, independent reviews and unresolved or deferred issues with the
-change. Keep local settings, locks and routine receipts (including failures) out of Git. Put reports under `target/`.
+change. Keep local settings, locks and routine receipts (including failures) out of Git.
 If a blocking resolution needs an EV, inspect it for privacy and stage just its referenced file with
 `git add -f -- .keelume/evidence/EV-<id>.json` using the actual ID. Never edit a committed receipt.
 A new closure needs matching tree, check and host evidence. Only the worktree remembers its latest attempt.
 Repeat the check on the receiving host when fresh local proof is needed. A committed pass can predate a failure.
 Two receipts can have the same ID and differ only in `commit_sha`. In a Git conflict, compare all
 fields and keep the target branch's original receipt. Investigate any other difference before relying on it.
+
+**Read the original invocation and exit first.** On exit 3 inspect stderr and disregard saved reports for
+this attempt. An older PASS can survive an input error. Other errors can follow writes. On 1 or 2 inspect
+both `findings` and `obligations[].missing`. On 0 distinguish PASS from OBSERVED. A later lookup without
+`--run` shows `not_requested`. Omitting a commit `--head` selects WORKTREE.
+
+Compare the original [schema 2 report](#migrating-check-reports-to-schema-2) with expectations from
+the reviewer or trusted job. Keep the same endpoints, policy, selectors, date and evidence mode for replay.
+
+| Question | What to verify |
+| --- | --- |
+| Which version and policy? | Match `comparison.base_sha`, `comparison.head_sha`, `tree_sha`, `trust_tier` and `policy_digest`. Distinguish PR head from test merge. Review `governance_changes` and the [separate external baseline](#external-governance). |
+| Which commitments? | Compare `selection.mode`, `selection.targets` and the exact set of `obligations[].id`, including active invariants. Zero pending can mean no obligations or only waived ones. Pending includes findings. |
+| On which date? | Check `as_of` against trusted UTC today for acceptance. Use the recorded date for historical replay. An exception valid through December 14 can leave a missing case on December 15 with identical inputs. |
+| What ran and counted? | Check `execution.run`, `execution.checks` and `notices`. Follow each obligation's `input_indices` into this report's `inputs`. Compare `source`, `receipt_relation`, `raw_sha256` and `evidence_map_sha256` where applicable. Retain native exits. |
+
+In a fresh clone, first confirm the in-repo policy exists at the candidate. If it does, `no_evidence`
+can mean a local receipt did not travel with the commit. With `--head HEAD`, in-repo automatic evidence
+comes from the commit even if a WORKTREE lookup passes locally. For a supplied receipt, check
+`rejected_receipts` for reasons such as `tree_mismatch`. Check-level citations may cover multiple cases.
+Use the matching native reports to resolve overlaps.
 
 Use the [checks](#checks) below to choose the verification report. When handing off a commitment,
 include the base, head, relevant records, outstanding IDs and next decision. At the 90% budget warning,

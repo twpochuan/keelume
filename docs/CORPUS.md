@@ -25,11 +25,19 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: `help`, `help check`, `--help check`, `nosuch -h`, `review -h -h`, `check --help --run`, `init --in-repo -h`
   and `decide amend --help` -> 3 with GEN-01's line, empty stdout and no side effects.
 - P01b (GEN-01, INIT-01, CHECK-01, EVID-02, RUN-03) C: in a fresh project with HEAD, apply the `init` help
-  example. Git ignores `reports/tests.xml` but leaves `reports/summary.py` and `src/reports/search.py` visible.
+  example. Git ignores `reports/tests.xml` and `.keelume-local.toml` at the root but leaves `reports/summary.py`,
+  `src/reports/tests.xml`, `src/.keelume-local.toml` and `src/reports/search.py` visible.
   With just the named case passing in a JUnit report, import without automatic receipts -> 0.
   N: replace it with a different passing case -> 2 `missing_required_id` for the example's required case.
   Restore the original input -> 0. With HEAD distinct from the target branch, compare the defaults in `check` help
   to the actual report. Check reuse against explicit inputs alone, and a blocked run with a known violation (P25).
+- P01c (GEN-01, WORK-03, RUN-01, RUN-02) C: Planned, `emit.py` fails a case if a sibling setting disables it.
+  Ignore only `/.example-tool/cache/` for this tool. Run -> 0, add cache, lookup -> 0, same tree, automatic receipt.
+  Two runs with separate external report directories -> 0 each. Waived: confirm zero pending with no execution.
+  N: add `.example-tool/config.toml` disabling the case. Run -> 2, `out_of_scope`, blocked. Hide it with local
+  `ignore`. Lookup -> 0 with the earlier receipt, then `--head HEAD --run --no-auto-receipts` -> 1 on the same tree.
+  Separately, save reports in a visible directory outside WP scope -> 0, next run -> 2, blocked on both reports.
+  Check the help warnings.
 - P02 (GEN-03, DOCTOR-01) C: on each target, offline outside Git, `doctor` -> 0 with exactly its three lines. N: no
   `git` on `PATH` -> 3, stderr `keelume: Git is unavailable`.
 ## Setup, records, waivers and status

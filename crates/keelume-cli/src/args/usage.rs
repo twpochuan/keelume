@@ -266,13 +266,15 @@ Example .gitignore entries
 /reports/tests.xml
 __pycache__/
 .pytest_cache/
-.keelume/evidence/
-.keelume/.keelume.lock
+/.keelume-local.toml
+/.keelume/evidence/
+/.keelume/.keelume.lock
 
 The filename matches the invariant ID. In unit:test_case_insensitive,
 unit names the check. The case must match one reported name or :: suffix.
-Use a disposable, untracked, Git-ignored output file. Keelume removes
-the previous output before running the check.
+init leaves .gitignore to you. Keep .keelume-local.toml untracked.
+Use disposable check output. Keelume removes a previous output only
+if Git ignores it and neither HEAD nor the index tracks it.
 
 With HEAD available, keelume check --run runs the configured command.
 If this run omits the required case, it gives INCOMPLETE (exit 2)."#;
@@ -288,6 +290,9 @@ WORKTREE includes staged, unstaged and visible untracked files. For changes
 already committed, an earlier trusted base exposes changes since that commit.
 The default selection includes active Plans and WPs. Explicit selections
 replace that set. A WP alone omits its Plan. Active invariants still apply.
+With WPs selected, changes must fit their combined allowed_paths.
+For out_of_scope, compare the path in findings with the WPs in selection.targets.
+An in-scope edit can still require a new review (stale_review).
 
 Evidence
   --run                    Request execution of the selected, unwaived checks.
@@ -301,6 +306,9 @@ Without --run, eligible receipts can fill gaps in imports. A check run now
 cannot borrow missing cases from imports or saved results. Runs can write receipts.
 Execution needs WORKTREE or a clean checkout of the selected commit.
 A blocked run starts no checks. See execution.run, findings and obligations.
+Ignore only disposable outputs. Tests can read ignored inputs even at HEAD.
+Linked worktrees share Git's info/exclude. Keep private scratch outside them.
+A visible file written by a check can void the run (tree_changed).
 
 A native import alone has no binding to the candidate. A map requires
 --head REF and native reports, implies --no-auto-receipts and rejects
@@ -309,8 +317,8 @@ A native import alone has no binding to the candidate. A map requires
 Output and policy
   --format FORMAT          Default text. JSON uses check schema 2.
   --report-dir DIR         Write or replace JSON and Markdown reports.
-                           Use an external directory or untracked,
-                           Git-ignored report files to keep the tree unchanged.
+                           Use a fresh directory outside the worktree for
+                           each attempt. Visible reports affect later checks.
   --as-of DATE             YYYY-MM-DD. Default today in UTC.
   --allow-unconfigured     Allow OBSERVED when no root is configured.
 
@@ -319,6 +327,8 @@ Exit codes
   1  VIOLATION
   2  INCOMPLETE or CONFLICT. Known violations may also be present.
   3  Invalid arguments, configuration, input or I/O error.
+
+Read the current exit first. On exit 3, an earlier PASS may still be on disk.
 
 Examples
   keelume check --base main --head HEAD --run
@@ -331,6 +341,8 @@ const STATUS: &str = r#"  --compact             Summarize pending work and up to
   --governance-dir DIR  Use records in a separate Git work tree.
 
 Status runs no project checks. Exit 0 can include pending items.
+Zero pending can mean no obligations or only waived ones.
+See keelume check --format json for obligations and their evidence.
 The role changes the displayed options and grants no authority."#;
 
 const IMPACT: &str = r#"  --format FORMAT       Default text.

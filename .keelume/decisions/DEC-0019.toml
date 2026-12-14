@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0019"
+action = "approve"
+target = "WP-tool-handoff"
+target_revision = 1
+target_digest = "1596adb502aa620156ec30b2e55caab217e07c37e052946df2bf0e17ce697327"
+by = "help-agent"
+reason = "Limit this change to offline guidance, existing evidence and compiled examples. Owner PR acceptance is pending."
