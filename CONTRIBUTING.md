@@ -226,7 +226,8 @@ whole tool directory can leave a passing receipt eligible while the next run fai
 Even `--head HEAD --run --no-auto-receipts` runs in the checkout where the child can read ignored files.
 Use a fresh checkout with controlled inputs for independent verification.
 
-Check both contributors' worktrees before changing exclusions. With that rule only the cache should match.
+Check both contributors' worktrees before changing exclusions.
+Inspect the matching patterns. Only the cache should be ignored.
 At each worktree root, set `BASE` to the agreed commit. Use the diff to identify tracked paths
 for inspection, including both sides of renames. Check status for visible untracked files.
 
@@ -236,6 +237,9 @@ git -c status.showUntrackedFiles=normal status --short --untracked-files=all --i
 git rev-parse --path-format=absolute --git-path info/exclude
 git check-ignore -v -- .example-tool/cache/state.db .example-tool/config.toml
 ```
+
+By default, `git check-ignore` skips tracked paths. Add `--no-index` to inspect matching
+rules for them. A pattern starting with `!` can re-include a path.
 
 Linked worktrees share Git's `info/exclude` even though their attempt markers are separate. A separate
 clone has its own exclude file. Keep private scratch outside the checkout. For shared output, review a
@@ -605,13 +609,15 @@ disappears. Keelume can still match the requested evidence in both cases.
 Use the agreed review base and topic head for the first comparison. For the second, use the actual
 target commit and the merge candidate built from that target and the reviewed head. Verify both pairs
 against the review or build record. Recreate the candidate if either input changes.
+Run both comparisons from the repository root.
 
 ```sh
 git diff --ignore-submodules=none --no-renames --name-status -z "$BASE" "$HEAD" --
 git diff --ignore-submodules=none --no-renames --name-status -z "$TARGET" "$MERGE" --
 ```
 
-Read the status and path as NUL-delimited fields. A move shows both a deletion and an addition.
+Read each status and path as separate NUL-delimited fields. A move to a new path shows
+a deletion and an addition. An existing destination may appear modified or unchanged.
 Inspect the patches for changed or removed rules, waivers, test registration, fixtures and assertions,
 including both sides of moves. Comparing the topic head with the merge alone can hide the topic's edits.
 
