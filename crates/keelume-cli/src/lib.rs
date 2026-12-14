@@ -173,12 +173,17 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
     };
     let (ignore, hidden, dirty) = &snapshot;
     let clean = hidden.is_empty() && dirty.is_empty();
-    let packages = &selected.packages;
-    let (tree_sha, changed, scopes) =
-        repo.tree(commit.as_deref(), ignore, Some(&base), packages, true)?;
+    let visible = &selected.visible;
+    let (tree_sha, changed, scopes) = repo.tree(
+        commit.as_deref(),
+        ignore,
+        visible,
+        Some(&base),
+        &selected.packages,
+    )?;
     selected.scopes = scopes;
     let same_tree = |head| {
-        repo.tree(head, ignore, None, packages, false)
+        repo.tree(head, ignore, visible, None, &[])
             .map(|(sha, _, _)| sha == tree_sha)
     };
     if at_commit && (commit != checked_out || !clean || !same_tree(None)?) {

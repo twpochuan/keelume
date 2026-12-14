@@ -208,7 +208,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   follow dependencies marked done. For each unselected done WP B reached this way with a direct dependency C
   whose status is not done, add one `unfinished_prerequisite` notice on `B -> C`. Keep the original selection.
 - WORK-03 With WPs selected, changed product paths (both rename sides) must lie by whole components in their
-  `allowed_paths`, else VIOLATION `out_of_scope`; a path in two is notice `collision`; `ignore` hides no file there.
+  combined `allowed_paths`, else VIOLATION `out_of_scope`. A path in two selected WPs gives notice `collision`.
+  In every WORKTREE snapshot, including clean and stability checks, local `ignore` cannot hide Git-visible files
+  under the `allowed_paths` of any active WP or any WP named by `--wp`. Git's own ignores still apply.
   Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
   the same content there changes neither `tree_sha` nor review freshness. CHECK-01 still protects the real index.
 - GUARD-02 STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped

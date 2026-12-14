@@ -1,4 +1,4 @@
-//! One selection supplies the snapshot, the run list and the judgment.
+//! WORKTREE visibility and selected work for the run list and judgment.
 use crate::root::Root;
 use keelume_model::records::{Package, Requirement};
 use std::collections::BTreeSet;
@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 pub struct Selection<'a> {
     pub scopes: std::collections::BTreeMap<String, String>,
     pub targets: BTreeSet<&'a str>,
+    /// Local ignores cannot hide an active or explicitly named WP's paths (WORK-03).
+    pub visible: Vec<&'a Package>,
     pub packages: Vec<&'a Package>,
     pub requirements: Vec<&'a Requirement>,
 }
@@ -44,7 +46,12 @@ impl Root {
             }
         }
         for w in self.packages.iter().map(|e| &e.record) {
-            if wps.contains(&w.id) || (w.status == "active" && (default || plan == Some(&w.plan))) {
+            let named = wps.contains(&w.id);
+            let active = w.status == "active";
+            if active || named {
+                selected.visible.push(w);
+            }
+            if named || (active && (default || plan == Some(&w.plan))) {
                 selected.targets.insert(&w.id);
                 selected.packages.push(w);
             }

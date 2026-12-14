@@ -155,6 +155,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `lib` to `Lib`. C: adding a needed module there gives the same new tree with or without local ignore of `src`,
   staged or not -> 2 `stale_review`, real index bytes intact. N: restore the broken tree -> 1, no passing EV to reuse.
   On a case-sensitive volume an ignored sibling `src/Lib` remains outside the WP, as does `src/lib-old` everywhere.
+- P18b (WORK-03, RUN-01, RUN-02, RUN-03) Planned with a second active WP allowing `docs`. A check needs
+  `docs/lib/input`. C: without it, run -> 1 and save the failed receipt. Add the file under local `ignore = ["docs"]`.
+  N: `--wp WP-001 --run` -> 2 `out_of_scope`, blocked, or 1 with `pass`. Add `--head HEAD` -> 3. No child, new EV or
+  attempt change. Remove the file -> 1 on automatic lookup and fresh run. If the child adds a file there -> 2
+  `tree_changed`, no EV. A done WP alone overrides local ignore only when named with `--wp`.
 ## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:

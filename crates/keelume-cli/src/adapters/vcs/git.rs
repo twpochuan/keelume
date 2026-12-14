@@ -206,15 +206,15 @@ pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
 
 impl Worktree {
     /// The product tree for a commit, or the work tree with tracked edits and unignored files.
-    /// Rechecks still need the selected paths for local ignores, but only the initial
-    /// judgment and implementation reviews need scope digests.
+    /// Rechecks keep the same visible paths. Only the initial judgment and implementation
+    /// reviews need scope digests for the selected WPs.
     pub fn tree(
         &self,
         commit: Option<&str>,
         ignore: &[String],
+        visible: &[&Package],
         base: Option<&str>,
-        packages: &[&Package],
-        with_scopes: bool,
+        scoped: &[&Package],
     ) -> Result<Snapshot, String> {
         let index = &self.index;
         let copy = index.with_file_name(format!("keelume-{}.index", process::id()));
@@ -230,15 +230,15 @@ impl Worktree {
         fs::create_dir_all(&temporary)
             .map_err(|_| "a temporary Git directory cannot be created")?;
         let tree =
-            write_tree(&self.top, commit, ignore, index, &copy, &env, packages).and_then(|tree| {
+            write_tree(&self.top, commit, ignore, index, &copy, &env, visible).and_then(|tree| {
                 let paths = match base {
                     Some(base) => changed(&self.top, base, &tree, &env)?,
                     None => Vec::new(),
                 };
                 let mut scopes = BTreeMap::new();
-                if with_scopes && !packages.is_empty() {
+                if !scoped.is_empty() {
                     let listing = git(&self.top, &["ls-tree", "-rz", &tree], &env)?;
-                    for wp in packages {
+                    for wp in scoped {
                         scopes.insert(wp.id.clone(), scope(&listing, wp));
                     }
                 }
@@ -271,7 +271,7 @@ fn write_tree(
     index: &Path,
     copy: &Path,
     env: &Env,
-    packages: &[&Package],
+    visible: &[&Package],
 ) -> Result<String, String> {
     match commit {
         Some(commit) => drop(git(top, &["read-tree", commit], env)?),
@@ -310,8 +310,8 @@ fn write_tree(
             if !added.is_ok_and(|status| matches!(status.code(), Some(0 | 1))) {
                 return Err("a Git command failed".to_owned());
             }
-            if !ignore.is_empty() && !packages.is_empty() {
-                add_selected(top, env, packages)?;
+            if !ignore.is_empty() && !visible.is_empty() {
+                add_visible(top, env, visible)?;
             }
         }
     };
@@ -332,7 +332,7 @@ fn write_tree(
 
 /// A directory can have a different spelling on disk than in Git. Let Git assign index
 /// names before checking scope. Intent-only entries outside the WP stay out of write-tree.
-fn add_selected(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
+fn add_visible(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), String> {
     let paths = packages.iter().flat_map(|wp| &wp.allowed_paths);
     let specs: Vec<_> = paths.map(|p| format!(":(icase,literal){p}")).collect();
     if specs.is_empty() {
