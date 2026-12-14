@@ -162,6 +162,8 @@ jobs:
       # The downloads above are outside the checkout, so it is clean and its runs leave receipts.
       - name: Run Keelume's own tests and architecture policy through keelume check --run
         run: python -B tests/test_dogfood.py "$RUNNER_TEMP/keelume/keelume" --run
+      - name: Verify the mapped JUnit handoff with the candidate CLI
+        run: python -B tests/test_handoff.py "$RUNNER_TEMP/keelume/keelume"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -390,6 +390,8 @@ combining their rows. Give independent slots distinct check IDs or verify them s
 inputs under the same ID preserves the set of pairs. Two jobs can also produce identical bytes.
 The map cannot authenticate the producer, prove both jobs ran or identify an external policy revision.
 
+The [optional handoff example](examples/README.md) checks native jobs, controls and mapped reports.
+
 ### External governance
 
 An external policy has its own history. Keep the trusted governance base and candidate IDs alongside
