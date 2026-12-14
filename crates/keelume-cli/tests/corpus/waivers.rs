@@ -27,13 +27,12 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
     let demo = Demo::new("p04", true, |_| {});
     let run = demo.check(&AS_OF);
     assert_eq!((run.code, run.stderr.as_str()), (0, ""));
-    assert_eq!(run.stdout, P04_REPORT);
+    assert_eq!(run.stdout, p04_report(&demo, None));
     // Inputs are counted, but a waived surface cites none of them.
     let report = demo.check(&[&AS_OF[..], &WITH_PASS].concat()).report(0);
     assert_eq!(report["counts"]["passed"], 2);
     for obligation in report["obligations"].as_array().unwrap() {
-        assert_eq!(obligation["evidence_method"], "none");
-        assert_eq!(obligation["evidence"], json!([]));
+        assert_eq!(obligation["input_indices"], json!([]));
     }
     for format in ["text", "markdown"] {
         let run = demo.keelume(&[
@@ -48,7 +47,7 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
         assert_eq!((run.code, run.stderr.as_str()), (0, ""));
         assert!(
             run.stdout
-                .contains("schema_version: 1\ntrust_tier: advisory-in-repo\n")
+                .contains("schema_version: 2\ntrust_tier: advisory-in-repo\n")
         );
         assert!(run.stdout.contains("\ncounts: null\n"));
         assert_eq!(run.stdout.matches("verdict: PASS\n").count(), 1);
@@ -75,21 +74,61 @@ fn p04_a_waived_invariant_passes_alike_in_every_format() {
 }
 
 /// The whole report, so that a green run on every CI host shows it is alike on all targets.
-pub(super) const P04_REPORT: &str = r#"{
-  "schema_version": 1,
+pub(super) fn p04_report(demo: &Demo, head: Option<&str>) -> String {
+    let resolve = |name| {
+        demo.scratch
+            .git(&demo.dir, &["rev-parse", name])
+            .trim()
+            .to_owned()
+    };
+    let reference = resolve("HEAD");
+    let candidate = if head == Some("HEAD") {
+        json!(reference)
+    } else {
+        Value::Null
+    };
+    P04_REPORT
+        .replace("$BASE", &resolve("B"))
+        .replace("$CANDIDATE", &candidate.to_string())
+        .replace("$REFERENCE", &reference)
+        .replace("$EXPLICIT", &head.is_some().to_string())
+}
+
+const P04_REPORT: &str = r#"{
+  "schema_version": 2,
   "trust_tier": "advisory-in-repo",
+  "comparison": {
+    "base_sha": "$BASE",
+    "head_sha": $CANDIDATE,
+    "receipt_reference_sha": "$REFERENCE",
+    "base_explicit": true,
+    "head_explicit": $EXPLICIT,
+    "external_base_sha": null,
+    "base_policy_present": true
+  },
   "governance_changes": [],
   "policy_digest": "04a527710f2c52a42270900e841f16dac43b7543b4b613f7d35a9cdc697812e8",
-  "counts": null,
   "tree_sha": "cffb1e760ddb96ea6d7815e90ae2b6b515fa3971",
   "as_of": "2027-01-15",
+  "selection": {
+    "mode": "default",
+    "targets": []
+  },
+  "execution": {
+    "run": "not_requested",
+    "auto_receipts_enabled": true,
+    "checks": []
+  },
+  "evidence_map_sha256": null,
+  "inputs": [],
+  "rejected_receipts": [],
+  "counts": null,
   "verdict": "PASS",
   "obligations": [
     {
       "id": "INV-001/api",
       "verdict": "PASS",
-      "evidence_method": "none",
-      "evidence": [],
+      "input_indices": [],
       "missing": [],
       "witnesses": [],
       "overlap": []
@@ -97,8 +136,7 @@ pub(super) const P04_REPORT: &str = r#"{
     {
       "id": "INV-001/worker",
       "verdict": "PASS",
-      "evidence_method": "none",
-      "evidence": [],
+      "input_indices": [],
       "missing": [],
       "witnesses": [],
       "overlap": []
@@ -165,6 +203,7 @@ fn p05_an_exception_waives_only_while_active_and_authorized() {
     assert_eq!(obligations.len(), 4);
     for obligation in &obligations[..2] {
         assert_eq!(obligation["verdict"], "CONFLICT");
+        assert!(obligation.get("witness_input_indices").is_none());
         assert_eq!(
             obligation["witnesses"],
             json!(["EXC-001/DEC-0001", "EXC-002/DEC-0002"])

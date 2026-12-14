@@ -20,6 +20,13 @@ fn incomplete(demo: &Demo, code: &str) {
     let saved = reported(&demo.dir.join("out/r"), "keelume-report.md");
     assert!(saved.contains("evidence_inputs: current_run=0"), "{code}");
     assert_eq!(codes(&report, "findings"), [format!("{code} unit")]);
+    let outcome = if code == "tree_changed" {
+        "voided"
+    } else {
+        code
+    };
+    assert_eq!(report["execution"], super::unit_run(outcome));
+    assert_eq!(report["inputs"], json!([]));
     assert_eq!(report["findings"][0]["verdict"], "INCOMPLETE", "{code}");
     let owed_both = [
         owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
@@ -85,6 +92,9 @@ fn p12_a_run_without_usable_evidence_credits_nothing() {
     );
     let report = with_run(&demo, &[]).report(1);
     assert_eq!(report["findings"], json!([]));
+    assert_eq!(report["execution"], super::unit_run("retained"));
+    assert_eq!(report["inputs"][0]["source"], "current_run");
+    assert_eq!(report["inputs"][0]["counts"]["failed"], 1);
     let failed = owed("VIOLATION", &["failed_case unit:demo::ok"]);
     assert_eq!(gaps(&report), [failed, owed("PASS", &[])]);
 

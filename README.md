@@ -386,6 +386,10 @@ If one job runs tests and another imports the reports, a build from this checkou
 [check the commit and report assignments](CONTRIBUTING.md#verify-report-assignments)
 with `--evidence-map`. Keep the original map from a trusted producer. This option is unavailable in v2.1.0.
 
+To see which checks ran and which receipts counted for each requirement, use `check --format json`.
+This checkout writes [check schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2).
+The published v2.1.0 binary writes schema 1.
+
 ## When is it worth the upkeep?
 
 If you just need a reminder, a checklist may be enough. In our [handoff trial](docs/ROADMAP.md#what-the-handoff-trial-changed),

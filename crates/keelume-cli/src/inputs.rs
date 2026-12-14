@@ -14,14 +14,19 @@ use std::{
     path::PathBuf,
 };
 
+pub(super) struct Explicit {
+    pub native: Vec<Input>,
+    pub receipts: Vec<(usize, Receipt)>,
+}
+
 /// The `--evidence` inputs in order (EVID-01): the output of a declared check, decoded in its
 /// format, or a receipt. Neither a path nor a name is ever echoed.
 pub(super) fn explicit(
     given: &[(String, PathBuf)],
     head: Option<&Root>,
-) -> Result<(Vec<Input>, Vec<Receipt>), String> {
+) -> Result<Explicit, String> {
     let (mut inputs, mut receipts) = (Vec::new(), Vec::new());
-    for (name, path) in given {
+    for (i, (name, path)) in given.iter().enumerate() {
         let check = head.and_then(|root| root.project.record.checks.get(name));
         if check.is_none() && name != "receipt" {
             return Err("an evidence input names an undeclared check".to_owned());
@@ -29,7 +34,7 @@ pub(super) fn explicit(
         let bytes = files::evidence(path)?;
         let malformed = || "an evidence input is malformed".to_owned();
         let Some(check) = check else {
-            receipts.push(decode::receipt(&bytes).map_err(|_| malformed())?);
+            receipts.push((i + 1, decode::receipt(&bytes).map_err(|_| malformed())?));
             continue;
         };
         inputs.push(Input {
@@ -39,7 +44,10 @@ pub(super) fn explicit(
             source: Source::Native,
         });
     }
-    Ok((inputs, receipts))
+    Ok(Explicit {
+        native: inputs,
+        receipts,
+    })
 }
 
 #[derive(serde::Deserialize)]

@@ -1,7 +1,7 @@
 //! A seat binds one target and the requirements it carries. A finding follows the target
 //! across seat replacements and needs its own grounds for closure.
 use crate::{
-    evidence::{Evidence, case_ids, credited, hex, obligation},
+    evidence::{Evidence, Origin, case_ids, credited, hex, obligation},
     guard,
     root::{Root, is_name},
     work::entries,
@@ -214,7 +214,7 @@ impl Root {
             .receipts
             .iter()
             .find(|e| e.record.id == reference)
-            .and_then(|e| credited(&e.record, self, tree, env, None));
+            .and_then(|e| credited(&e.record, self, tree, env, None, Origin::Automatic).ok());
         let Some(mut input) = input else { return false };
         case_ids(self)(&input.check, &mut input.results, true);
         let evidence = Evidence {

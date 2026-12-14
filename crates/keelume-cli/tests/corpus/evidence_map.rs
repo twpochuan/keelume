@@ -3,6 +3,7 @@
 use super::fixture::{AS_OF, CHECK, Demo, INV, PROJECT, Run, edit, junit, put, write};
 use super::planned::{commit, planned};
 use super::{WITH_PASS, gaps, owed, reported, with_run};
+use serde_json::json;
 use std::fs;
 
 const HEAD: [&str; 2] = ["--head", "HEAD"];
@@ -58,14 +59,35 @@ fn binds_each_check_on_a_shared_surface() {
         files.insert("out/release.xml", format!("{}\n", junit("")));
     });
     let release = "release=out/release.xml";
-    write_map(&demo, &[PASS, release]);
+    let digest = write_map(&demo, &[PASS, release]);
     let swapped = ["unit=out/release.xml", "release=out/pass.xml"];
     let plain = |[a, b]: [&str; 2]| {
         demo.check(&[&AS_OF[..], &HEAD, &["--evidence", a, "--evidence", b]].concat())
             .report(0)
     };
-    assert_eq!(plain([PASS, release]), plain(swapped));
-    mapped(&demo, &[PASS, release]).report(0);
+    let mut expected = plain([PASS, release]);
+    let extra_line = "0b8b1f24f985584deade3a668a5f871d895886d8150ca88c8ff9c4659bb349d3";
+    let rows = |a: &str, b: &str, source: &str| {
+        let row = |check: &str, digest: &str| {
+            json!({
+                "check_id": check, "raw_sha256": digest, "source": source, "receipt_relation": null,
+                "counts": {"passed": 2, "failed": 0, "skipped": 0}
+            })
+        };
+        json!([row("release", a), row("unit", b)])
+    };
+    assert_eq!(
+        expected["inputs"],
+        rows(extra_line, super::PASS_SHA256, "unbound_import")
+    );
+    assert_eq!(expected["obligations"][0]["input_indices"], json!([0, 1]));
+    expected["inputs"] = rows(super::PASS_SHA256, extra_line, "unbound_import");
+    assert_eq!(plain(swapped), expected);
+    expected["inputs"] = rows(extra_line, super::PASS_SHA256, "mapped_import");
+    expected["execution"]["auto_receipts_enabled"] = json!(false);
+    expected["evidence_map_sha256"] = json!(digest);
+    assert_eq!(mapped(&demo, &[PASS, release]).report(0), expected);
+    assert_eq!(mapped(&demo, &[release, PASS]).report(0), expected);
     mapped(&demo, &swapped).config_error();
     mapped(&demo, &[PASS]).config_error();
 
@@ -156,14 +178,19 @@ fn excludes_a_committed_receipt_that_would_fill_a_gap() {
 }
 
 #[test]
-fn shows_the_raw_map_digest_without_changing_json_v1() {
+fn reports_the_map_digest_and_mapped_assignments() {
     let demo = planned("map-reports");
     let digest = write_map(&demo, &[PASS]);
     let plain = demo.check(&[AS_OF, HEAD, WITH_PASS].concat());
-    assert_eq!(plain.report(0)["schema_version"], 1);
+    let mut expected = plain.report(0);
+    assert_eq!(expected["schema_version"], 2);
+    assert_eq!(expected["inputs"][0]["source"], "unbound_import");
+    assert_eq!(expected["execution"]["auto_receipts_enabled"], true);
+    expected["inputs"][0]["source"] = json!("mapped_import");
+    expected["execution"]["auto_receipts_enabled"] = json!(false);
+    expected["evidence_map_sha256"] = json!(digest);
     let json = mapped(&demo, &[PASS]);
-    json.report(0);
-    assert_eq!(json.stdout, plain.stdout);
+    assert_eq!(json.report(0), expected);
     let args = [&CHECK[..3], &AS_OF, &HEAD, &WITH_PASS].concat();
     let dir = demo.dir.join("out/r");
     for (format, bullet) in [("text", ""), ("markdown", "- ")] {
@@ -180,12 +207,29 @@ fn shows_the_raw_map_digest_without_changing_json_v1() {
             .skip_while(|s| !s.contains("evidence_inputs:"));
         assert_eq!(opening.nth(1), Some(line.trim_end()), "{run:?}");
         assert!(opening.next().unwrap().contains("selection: default"));
-        assert_eq!(run.stdout.replacen(&line, "", 1), original.stdout);
-        assert_eq!(reported(&dir, "keelume-report.json"), plain.stdout);
+        let mapped_text = original
+            .stdout
+            .replace("unbound_import", "mapped_import")
+            .replace(
+                r#""auto_receipts_enabled":true"#,
+                r#""auto_receipts_enabled":false"#,
+            );
+        assert_eq!(run.stdout.replacen(&line, "", 1), mapped_text);
+        assert_eq!(reported(&dir, "keelume-report.json"), json.stdout);
         if format == "markdown" {
             assert_eq!(reported(&dir, "keelume-report.md"), run.stdout);
         }
     }
+    let raw = fs::read_to_string(demo.dir.join(MAP[1])).unwrap();
+    put(&demo, MAP[1], raw.trim_end());
+    let reformatted = mapped(&demo, &[PASS]).report(0);
+    assert_ne!(reformatted["evidence_map_sha256"], digest);
+    assert_eq!(
+        reformatted["evidence_map_sha256"].as_str().unwrap().len(),
+        64
+    );
+    expected["evidence_map_sha256"] = reformatted["evidence_map_sha256"].clone();
+    assert_eq!(reformatted, expected);
 }
 
 #[test]

@@ -12,7 +12,11 @@ fn a_head_ref_reads_the_root_and_tree_at_that_commit() {
     let at_head = demo
         .check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
         .report(0);
-    assert_eq!(at_head, worktree);
+    let mut expected = worktree.clone();
+    let commit = demo.scratch.git(&demo.dir, &["rev-parse", "HEAD"]);
+    expected["comparison"]["head_sha"] = json!(commit.trim());
+    expected["comparison"]["head_explicit"] = json!(true);
+    assert_eq!(at_head, expected);
     write(
         &demo.dir.join("src/a.rs"),
         "pub fn a() -> u32 {\n    3\n}\n",
@@ -105,8 +109,10 @@ fn a_root_and_an_ignore_path_that_git_ignores_too_are_judged_as_any_other() {
         report["governance_changes"],
         json!([added("INV-001"), added("demo")])
     );
+    assert_eq!(report["comparison"]["base_policy_present"], false);
+    assert_eq!(report["inputs"][0]["raw_sha256"], PASS_SHA256);
     for obligation in report["obligations"].as_array().unwrap() {
-        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+        assert_eq!(obligation["input_indices"], json!([0]));
     }
     let stored = receipts(&hidden.dir.join(".keelume"));
     assert_eq!(stored.len(), 1);
@@ -273,7 +279,12 @@ fn p10_many_governance_entries_leave_the_head_tree() {
     let added = add.stdin(fs::File::open(&info).expect("the file was written"));
     assert!(added.status().expect("git starts").success());
     git(&["commit", "-q", "-m", "H adds notes to the root"]);
-    for (args, before) in heads.iter().zip(before) {
+    let commit = git(&["rev-parse", "HEAD"]);
+    for (args, mut before) in heads.iter().zip(before) {
+        before["comparison"]["receipt_reference_sha"] = json!(commit.trim());
+        if before["comparison"]["head_sha"].is_string() {
+            before["comparison"]["head_sha"] = json!(commit.trim());
+        }
         assert_eq!(demo.check(args).report(0), before, "{args:?}");
     }
 }

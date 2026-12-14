@@ -10,7 +10,7 @@ use crate::{
     guard,
     work::{self, Selection},
 };
-use keelume_model::records::{Action, Exception, ExecutionEnv, Invariant, Outcome, Status};
+use keelume_model::records::{Action, Exception, ExecutionEnv, Invariant, Status};
 use keelume_model::report::{
     Change, CompactStatus, ExceptionState, Finding, Gap, Notice, Obligation, Pending, RecordDigest,
     Report, StatusView, Verdict,
@@ -122,7 +122,6 @@ pub fn judge(
 ) {
     evidence::deduplicate(&mut evidence.inputs);
     report.governance_changes = changes(base, head);
-    report.counts = evidence::counts(&evidence.inputs);
     for invariant in active(head) {
         judge_invariant(head, invariant, evidence, report, &mut outcomes);
     }
@@ -189,18 +188,7 @@ pub fn judge(
     let verdicts = report.obligations.iter().map(|o| o.verdict.clone());
     let verdicts = verdicts.chain(report.findings.iter().map(|f| f.verdict.clone()));
     report.verdict = verdicts.fold(Verdict::Pass, Verdict::max);
-    if report.verdict == Verdict::Pass && report.counts.as_ref().is_some_and(|c| c.failed > 0) {
-        let failed = evidence
-            .inputs
-            .iter()
-            .filter(|i| i.results.iter().any(|r| r.outcome == Outcome::Fail));
-        for check in failed.map(|i| &i.check).collect::<BTreeSet<_>>() {
-            report.notices.push(Notice {
-                code: "unlisted_failed_case",
-                subject: check.clone(),
-            });
-        }
-    }
+    evidence::summarize(report, &evidence.inputs);
 }
 
 /// Records added, modified or deleted between the sides, receipts included, compared by digest.
@@ -279,8 +267,8 @@ fn judge_invariant(
         report.obligations.push(Obligation {
             id,
             verdict: verdict.clone(),
-            evidence_method: "none",
-            evidence: Vec::new(),
+            input_indices: Vec::new(),
+            witness_input_indices: Vec::new(),
             missing: Vec::new(),
             witnesses: witnesses.clone(),
             overlap: overlap.clone(),
@@ -302,12 +290,14 @@ pub fn runs<'a>(
     outcomes: &Outcomes,
     run: bool,
     selected: &Selection<'a>,
-) -> BTreeSet<&'a str> {
-    let blocked = outcomes.iter().any(|o| o.2 == Some(Verdict::Violation));
-    if !run || blocked {
-        return BTreeSet::new();
+) -> (&'static str, BTreeSet<&'a str>) {
+    if !run {
+        return ("not_requested", BTreeSet::new());
     }
-    active(head)
+    if outcomes.iter().any(|o| o.2 == Some(Verdict::Violation)) {
+        return ("blocked", BTreeSet::new());
+    }
+    let checks: BTreeSet<_> = active(head)
         .filter(|inv| waivers(head, inv, as_of).is_empty())
         .flat_map(|inv| inv.surface_checks.values().flatten())
         .chain(
@@ -318,7 +308,13 @@ pub fn runs<'a>(
                 .flatten(),
         )
         .filter_map(|entry| entry.split(':').next())
-        .collect()
+        .collect();
+    let state = if checks.is_empty() {
+        "no_checks"
+    } else {
+        "attempted"
+    };
+    (state, checks)
 }
 
 /// Whether the exception's decision is a live `exception` on this invariant with the same

@@ -22,7 +22,7 @@ import sys
 import tomllib
 from xml.etree import ElementTree
 
-from test_dogfood import check_fixture, expect, isolated_environment
+from test_dogfood import check_fixture, check_report, expect, isolated_environment
 
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "heldout"
@@ -70,9 +70,10 @@ CALLS = {"H-1": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h1"}, 0, "PASS
                  (121, 1, 39)),
          "H-3": (RUST | {"pytest": "pytest-h3", "gotest": "gotest-h3"}, 2, "INCOMPLETE",
                  (89, 0, 71))}
-# An obligation reads `direct` and lists the input of each check it names, also when every
-# entry of it has a gap (EVID-01).
-METHOD = "direct"
+# Count the pinned producer outputs separately, including the cached Go rerun.
+INPUT_COUNTS = {"nextest": (50, 0, 0), "cratelens": (1, 0, 0), "pytest-h1": (39, 0, 39),
+                "pytest-h3": (38, 0, 39), "gotest-h1": (32, 0, 0), "gotest-h2": (31, 1, 0),
+                "gotest-h3": (0, 0, 32)}
 
 
 def git(work, *args, stdin=None):
@@ -238,19 +239,24 @@ def surfaces(work):
 
 
 def view(report):
-    """The report fields the gate compares (GEN-05), kept in this one place: `counts` as
-    (passed, failed, skipped), then each obligation's ID, verdict, `evidence_method`, `evidence`
-    as a list of `raw_sha256` strings, and its gaps as (code, id) pairs in any order."""
-    obligations = sorted((item["id"], item["verdict"], item["evidence_method"], item["evidence"],
+    """Read the input assignments and each obligation's citations independently."""
+    def counts(row):
+        return tuple(row["counts"][key] for key in ("passed", "failed", "skipped"))
+
+    inputs = [(row["check_id"], row["raw_sha256"], row["source"], row["receipt_relation"], counts(row))
+              for row in report["inputs"]]
+    obligations = sorted((item["id"], item["verdict"], item["input_indices"],
                           sorted((gap["code"], gap["id"]) for gap in item["missing"]))
                          for item in report["obligations"])
-    counts = tuple(report["counts"][key] for key in ("passed", "failed", "skipped"))
-    return counts, obligations
+    return counts(report), inputs, obligations
 
 
-def expected(call, entries, digests):
-    """Per obligation of `call`: PASS without gaps unless named below, METHOD, and the recorded
-    SHA-256 of the output given for each check its entries name."""
+def expected(call, entries, runs):
+    """Each check has one native import. Each obligation cites its checks even with gaps."""
+    given, _, _, counts = CALLS[call]
+    inputs = [(check, runs[name]["sha256"], "unbound_import", None, INPUT_COUNTS[name])
+              for check, name in sorted(given.items())]
+    indices = {check: index for index, check in enumerate(sorted(given))}
     others = {}
     if call == "H-2":
         others["INV-GO/ordinals"] = ("VIOLATION", [("failed_case", ORDINALS)])
@@ -263,9 +269,9 @@ def expected(call, entries, digests):
     obligations = []
     for key, listed in sorted(entries.items()):
         verdict, gaps = others.get(key, ("PASS", []))
-        cited = sorted({digests[entry.partition(":")[0]] for entry in listed})
-        obligations.append((key, verdict, METHOD, cited, gaps))
-    return obligations
+        cited = sorted({indices[entry.partition(":")[0]] for entry in listed})
+        obligations.append((key, verdict, cited, gaps))
+    return counts, inputs, obligations
 
 
 def absolute(value):
@@ -305,7 +311,7 @@ def judge(top, keelume):
     expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
            "the work tree is not clean before the first call")
     reports = {}
-    for call, (given, code, verdict, counts) in CALLS.items():
+    for call, (_, code, verdict, _) in CALLS.items():
         if call == "H-2":
             inject(work)
         if call == "H-3":
@@ -320,13 +326,21 @@ def judge(top, keelume):
         expect(result.returncode == code and result.stderr == "",
                f"{call}: exit {result.returncode}, not {code}, or a diagnostic")
         expect(not any(place in result.stdout for place in places), f"{call}: shows a local path")
-        report = reports[call] = json.loads(result.stdout)
+        report = reports[call] = check_report(result.stdout)
         expect(not absolute(report), f"{call}: shows the absolute paths {absolute(report)}")
-        header = (report["schema_version"], report["trust_tier"], report["governance_changes"],
-                  report["verdict"], report["findings"], report["notices"])
-        expect(header == (1, "advisory-in-repo", [], verdict, [], []), f"{call}: shows {header}")
-        digests = {check: runs[name]["sha256"] for check, name in given.items()}
-        shown, wanted = view(report), (counts, expected(call, surfaces(work), digests))
+        header = (report["trust_tier"], report["governance_changes"], report["verdict"],
+                  report["findings"], report["notices"], report["evidence_map_sha256"],
+                  report["rejected_receipts"])
+        expect(header == ("advisory-in-repo", [], verdict, [], [], None, []), f"{call}: shows {header}")
+        base = record["composed"]["h3" if call == "H-3" else "heldout"]
+        expect(report["comparison"] == {"base_sha": base, "head_sha": None, "base_explicit": False,
+                                        "head_explicit": False, "receipt_reference_sha": base,
+                                        "external_base_sha": None, "base_policy_present": True},
+               f"{call}: unexpected comparison")
+        expect(report["selection"] == {"mode": "default", "targets": []}, f"{call}: wrong selection")
+        expect(report["execution"] == {"run": "not_requested", "auto_receipts_enabled": True,
+                                       "checks": []}, f"{call}: unexpected execution")
+        shown, wanted = view(report), expected(call, surfaces(work), runs)
         expect(shown == wanted, f"{call}: shows\n{shown}\nnot\n{wanted}")
         expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
                f"{call}: a file changed in the work tree")

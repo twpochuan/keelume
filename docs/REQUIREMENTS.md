@@ -1,4 +1,4 @@
-# Keelume v2 requirements, observed by running the compiled `keelume`
+# Keelume requirements, observed by running the compiled `keelume`
 ## Commands and records
 Commands except `doctor` take `--governance-dir DIR`. `F` is `text|json|markdown`.
 DATE uses `YYYY-MM-DD` (`--as-of` defaults to today, UTC). Root records hold
@@ -55,13 +55,13 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   External governance rejects inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_OBJECT_DIRECTORY` (exit 3).
   An unborn branch or a readable commit without a policy supplies no base. An unreadable external HEAD exits 3.
   Exit 3: no root (but `init`, CHECK-02), a missing named root (but `init`), one in the work tree or out of Git.
-- GEN-05 `--format` (default `text`) alters no verdict or exit. The `check` JSON report is one
-  `keelume-report` v1 object, identical on all targets. It holds, in order, `schema_version`, `trust_tier`
-  (`external-governance-dir` for an external root, else
-  `advisory-in-repo`), `governance_changes` (`{id, change}`: `added`, `modified`, `deleted` since the base side),
-  `policy_digest`, `counts` (measured `passed`, `failed`, `skipped`, or `null`), `tree_sha`, `as_of`, `verdict`,
-  `obligations` (`<INV or REQ>/<surface>`, with `verdict`, `evidence_method`, `evidence`, `missing` `{code, id}` gaps,
-  CONFLICT `witnesses`, `overlap`), `findings` (`{verdict, code, subject}`) and `notices` (`{code, subject}`).
+- GEN-05 `--format` (default `text`) alters no verdict or exit. The sole `check` JSON report has, in order,
+  `schema_version` (2), `trust_tier` (`external-governance-dir` for an external root, else `advisory-in-repo`),
+  `comparison`, `governance_changes` (`{id, change}` with `added`, `modified` or `deleted` since the base side),
+  `policy_digest`, `tree_sha`, `as_of`, `selection`, `execution`, `evidence_map_sha256`, `inputs`, `rejected_receipts`,
+  `counts`, `verdict`, `obligations`, `findings` (`{verdict, code, subject}`) and `notices` (`{code, subject}`).
+  Include nulls and empty lists. Saved JSON matches the same check with JSON stdout on every target. Only the check
+  report changes version. Governance records, receipts, producer maps and full status retain schema 1.
 ## Records, initialization and status
 - STORE-01 Readers exit 3, naming the file, on a file over 4 MiB, malformed TOML or JSON, `schema_version` not
   1 (`unsupported_schema_version`, before later faults), an unknown, missing, duplicate or mistyped field, an `id`
@@ -105,7 +105,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `scope`, dates, current `target_revision` and STORE-03 `target_digest` (else VIOLATION `unauthorized_exception`).
   The scope labels the INV-wide waiver. Decisions are live unless a `withdraw` targets them. At
   `as_of` it is `upcoming` or `expired` (notices) or `active` (`valid_from` to `expires_on` inclusive). An active,
-  authorized one waives every surface of its INV (PASS, `evidence_method` `none`); two active on one INV and `scope`
+  authorized one waives every surface of its INV (PASS, empty `input_indices`); two active on one INV and `scope`
   are CONFLICT `overlapping_exceptions` (decision chains as `witnesses`, shared dates as `overlap`).
 ## Check execution and output
 - RUN-01 `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Only these violations
@@ -138,9 +138,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   stored receipts, honor them for REVIEW-03 and record new attempts and receipts as usual.
   Exit 3: a check undeclared or named `receipt`, an unreadable or malformed input. Receipts credit on equal `tree_sha`,
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
-  count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
+  count once. See CHECK-09 for source priority.
   An explicit evidence file over 4 MiB exits 3 with `keelume: an evidence input exceeds 4 MiB`, without a path.
-  A direct input need not be a fresh run. A native report alone has no binding to the product tree.
+  A native report alone has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
 - RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
@@ -155,7 +155,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - EVID-02 Each `<check>:<case>` entry and `required_ids` case of a named check must be reported once, passed;
   a bare `<check>` needs cases, all passed. Failed: VIOLATION `failed_case`. INCOMPLETE: absent (`missing_required_id`);
   skipped, errored, cached or unfinished (`not_executed`); twice in one input (`ambiguous_locator`); no cases
-  (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (inputs as `witnesses`, case as `overlap`).
+  (`no_cases`). Inputs disagreeing: CONFLICT `contradictory_evidence` (see CHECK-10).
   Report ambiguity separately. Keep the conflict, failure or non-execution of the unambiguous inputs.
   PASS with failed cases in credited inputs adds one `unlisted_failed_case` notice per affected check.
   Show its check ID in all formats. Exit remains 0. A selected pass does not certify the entire test suite.
@@ -249,13 +249,48 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   visible even under INCOMPLETE or CONFLICT. Quote subjects and IDs as JSON strings. `incomplete_obligations`
   counts obligations judged INCOMPLETE. The two counts can overlap. Show
   `evidence_inputs: current_run=N imported_report=N same_commit_receipt=N other_commit_receipt=N`.
-  Count distinct inputs behind `counts`, including failures, using zeros without inputs. Match receipts to the candidate
-  commit (HEAD for WORKTREE), including explicitly supplied receipts. For duplicates prefer this run, then native
-  reports, same-commit receipts and finally other receipts. Use bullets for this opening in Markdown.
-  Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. In Markdown,
-  render quoted subjects, obligation IDs and detail records as inline code to preserve literal paths.
-  Saved Markdown matches Markdown stdout. The opening adds no fields to JSON v1.
+  Count each effective input once, including failures, using zeros without inputs. Count both import sources
+  under `imported_report`. Count receipts by CHECK-09 relation, appending `unknown_commit_receipt=N` only when
+  nonzero. Use bullets for this opening in Markdown.
 - CHECK-06 In text and Markdown, immediately after `evidence_inputs` show `evidence_map_sha256: <digest>` only
   with `--evidence-map`. Use bare lowercase hex SHA-256 of the exact map bytes. When the root has Plans or WPs,
   end the opening with `selection: default [IDs]` (`explicit` for any `--plan` or `--wp`). Show selected Plan and WP
   IDs once each in byte order as a compact JSON array, in a code span in Markdown. An empty set reads `[]`.
+  After one blank line show schema version, trust tier, base and head explicit flags, base policy presence,
+  external base SHA for an external root and receipt reference SHA for WORKTREE (including nulls). Then show
+  governance changes, policy digest, counts, tree and date, followed by sections for execution, inputs,
+  rejected receipts, obligations, findings and notices, even if empty. Prefix input details with `[i]` from zero.
+  In Markdown render quoted subjects, obligation IDs and detail records including indices as inline code,
+  using delimiters longer than any enclosed backtick run. Saved Markdown matches Markdown stdout.
+- CHECK-07 `comparison` gives full product `base_sha`, `head_sha` (null for WORKTREE) and `receipt_reference_sha`
+  (head commit, or the checked-out HEAD for WORKTREE, null when unavailable). `base_explicit` and `head_explicit`
+  report flag presence, including explicit defaults. `external_base_sha` is the full external HEAD, even when
+  it lacks a policy, else null for an unborn or in-repo baseline. `base_policy_present` means the base had a root.
+  `selection` is null only on OBSERVED. Otherwise give `mode` and `targets` as in CHECK-06, including implicit WPs
+  and an empty array even when no work exists. Selecting only a WP does not select its Plan.
+- CHECK-08 `execution.run` is the first applicable state in order. Without `--run` use `not_requested`, on OBSERVED
+  `unconfigured`, on RUN-01 refusal `blocked`, without unwaived checks `no_checks`, otherwise `attempted`.
+  `auto_receipts_enabled` reflects the effective option, false with a map, regardless of actual reuse.
+  `checks` is empty unless attempted. List each scheduled `{check_id, outcome}` in execution order. Use `retained`
+  for usable output including failures, else the RUN-02 error code. A start failure counts as an attempt.
+  On `tree_changed` or `policy_changed` name the triggering check in the finding, mark every usable run `voided`,
+  keep earlier and current errors and mark the remaining schedule `not_attempted`. Preserve supplied evidence.
+- CHECK-09 `evidence_map_sha256` is the validated map's raw digest or null. List effective `inputs` sorted by
+  `check_id`, `raw_sha256` of native bytes (or the digest in a receipt), then normalized results in sequence.
+  Within equal groups prefer this run, native import, same-commit receipt, then other receipts. Prefer explicit
+  over automatic only within a receipt tier. Report `source` as `current_run`, `mapped_import` with a validated map
+  or `unbound_import` without, `explicit_receipt` or `automatic_receipt`. Set `receipt_relation` to null for runs
+  and native imports. For receipts give `same_commit` or `other_commit` relative to `receipt_reference_sha`,
+  `unknown` if that reference is null. Each row ends with `counts` (`passed`, `failed`, `skipped`, zeros for
+  no cases). Overall counts sum all rows, even uncited ones, and are null without rows.
+- CHECK-10 Each obligation gives `id` (`<INV or REQ>/<surface>`), `verdict`, `input_indices`, optional
+  `witness_input_indices`, `missing` (`{code, id}` gaps), `witnesses` (exception chains only) and `overlap`.
+  Use distinct increasing zero-based integer indices into this report's inputs. Cite all rows of the named checks
+  even on incomplete obligations, none on waived obligations. Only for contradictory evidence include witness
+  indices, the union of cited rows participating in conflicts. Exclude ambiguous groups for the affected case.
+  List conflicting cases in `overlap`, shared dates for exception conflicts. Keep empty lists except witness indices.
+- CHECK-11 List only explicitly supplied, well-formed receipts rejected for EVID-01 credit in `rejected_receipts`,
+  in argument order. Give `evidence_ordinal` (one-based among all `--evidence` arguments) and all applicable
+  `reasons` in order, `unknown_check` or `check_digest_mismatch`, then `tree_mismatch`, then `environment_mismatch`.
+  Omit rejected values, eligible duplicates, automatic history, closure-only evidence and unevaluated receipts
+  on OBSERVED. Rejections alone add no finding and change no verdict.

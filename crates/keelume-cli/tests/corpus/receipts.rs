@@ -185,27 +185,29 @@ fn p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2() {
     };
     let id = name.strip_suffix(".json").unwrap();
     // Without `--run`, the receipt of `HEAD`'s commit credits directly, and `status` counts it.
-    let method = |more: &[&str]| {
+    let relation = |more: &[&str]| {
         let report = demo.check(&[&AS_OF[..], more].concat()).report(0);
         let added = json!([{"id": id, "change": "added"}]);
         assert_eq!(report["governance_changes"], added);
         for obligation in report["obligations"].as_array().unwrap() {
-            assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+            assert_eq!(obligation["input_indices"], json!([0]));
         }
-        report["obligations"][0]["evidence_method"].clone()
+        assert_eq!(report["inputs"][0]["source"], "automatic_receipt");
+        assert_eq!(report["inputs"][0]["raw_sha256"], PASS_SHA256);
+        report["inputs"][0]["receipt_relation"].clone()
     };
-    assert_eq!(method(&[]), "direct");
+    assert_eq!(relation(&[]), "same_commit");
     assert_eq!(compact()["pending_count"], 0);
     // `H2` is another commit of `H`'s tree, which reads it on disk, and `H3` holds it.
     demo.scratch
         .git(&demo.dir, &["commit", "-q", "--allow-empty", "-m", "H2"]);
-    assert_eq!(method(&[]), "reused");
+    assert_eq!(relation(&[]), "other_commit");
     assert_eq!(with_run(&demo, &[]).report(0)["notices"], json!([]));
     assert_eq!(taken(&demo), "emit.py\nemit.py\n");
-    assert_eq!(method(&[]), "reused");
+    assert_eq!(relation(&[]), "other_commit");
     demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
     demo.scratch.git(&demo.dir, &["commit", "-q", "-m", "H3"]);
-    assert_eq!(method(&["--head", "HEAD"]), "reused");
+    assert_eq!(relation(&["--head", "HEAD"]), "other_commit");
 }
 
 #[test]
@@ -218,12 +220,24 @@ fn no_auto_receipts_keeps_import_gaps_visible() {
     );
     let partial = ["--evidence", "unit=out/partial.xml"];
     let only = ["--no-auto-receipts", "--evidence", "unit=out/partial.xml"];
-    let mixed = demo.check(&partial).report(0);
+    let mut mixed = demo.check(&partial).report(0);
     assert_eq!(mixed["counts"]["passed"], 3);
+    let digest = "7150761435c24371e7f5805179e6050dfe907583f4571b8d1f1e8134531c7958";
+    assert_eq!(
+        mixed["inputs"],
+        json!([
+            {"check_id": "unit", "raw_sha256": digest, "source": "unbound_import", "receipt_relation": null,
+                "counts": {"passed": 1, "failed": 0, "skipped": 0}},
+            {"check_id": "unit", "raw_sha256": PASS_SHA256, "source": "automatic_receipt", "receipt_relation": "same_commit",
+                "counts": {"passed": 2, "failed": 0, "skipped": 0}}
+        ])
+    );
     for item in mixed["obligations"].as_array().unwrap() {
-        assert_eq!(item["evidence_method"], "direct");
+        assert_eq!(item["input_indices"], json!([0, 1]));
     }
-    let report = demo.check(&only).report(2);
+    let mut report = demo.check(&only).report(2);
+    assert_eq!(report["execution"]["auto_receipts_enabled"], false);
+    assert_eq!(report["inputs"], json!([mixed["inputs"][0]]));
     assert_eq!(report["verdict"], "INCOMPLETE");
     assert_eq!(
         report["counts"],
@@ -237,8 +251,7 @@ fn no_auto_receipts_keeps_import_gaps_visible() {
         ]
     );
     for item in report["obligations"].as_array().unwrap() {
-        assert_eq!(item["evidence_method"], "direct");
-        assert_eq!(item["evidence"].as_array().unwrap().len(), 1);
+        assert_eq!(item["input_indices"], json!([0]));
     }
     let text = demo.keelume(&[&["check"][..], &only].concat());
     assert_eq!(text.code, 2);
@@ -251,6 +264,13 @@ fn no_auto_receipts_keeps_import_gaps_visible() {
     demo.scratch
         .git(&demo.dir, &["commit", "-qm", "Keep receipt"]);
     let head = ["--head", "HEAD"];
+    let commit = demo.scratch.git(&demo.dir, &["rev-parse", "HEAD"]);
+    for expected in [&mut mixed, &mut report] {
+        expected["comparison"]["head_sha"] = json!(commit.trim());
+        expected["comparison"]["head_explicit"] = json!(true);
+        expected["comparison"]["receipt_reference_sha"] = json!(commit.trim());
+    }
+    mixed["inputs"][1]["receipt_relation"] = json!("other_commit");
     let supplied = demo.check(&[&head[..], &only].concat()).report(2);
     assert_eq!(supplied, report);
     let default = demo.check(&[&head[..], &partial].concat()).report(0);
@@ -263,6 +283,8 @@ fn no_auto_receipts_keeps_import_gaps_visible() {
         &["--evidence", &spec, "--report-dir", "out/r"],
     ]
     .concat();
+    mixed["execution"]["auto_receipts_enabled"] = json!(false);
+    mixed["inputs"][1]["source"] = json!("explicit_receipt");
     assert_eq!(demo.check(&explicit).report(0), mixed);
     let md = super::reported(&demo.dir.join("out/r"), "keelume-report.md");
     assert!(md.contains(
@@ -293,8 +315,7 @@ fn no_auto_receipts_accepts_explicit_evidence_and_waivers() {
     for report in [empty, waiver] {
         assert!(report["counts"].is_null());
         for item in report["obligations"].as_array().unwrap() {
-            assert_eq!(item["evidence_method"], "none");
-            assert_eq!(item["evidence"], json!([]));
+            assert_eq!(item["input_indices"], json!([]));
         }
     }
 }
@@ -310,7 +331,8 @@ fn a_run_leaves_a_receipt_only_without_a_code_on_a_clean_checkout() {
     git(&["update-index", "--assume-unchanged", "src/a.rs"]);
     let report = with_run(&demo, &[]).report(2);
     assert_eq!(codes(&report, "findings"), ["hidden_index_entry src/a.rs"]);
-    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(report["obligations"][0]["input_indices"], json!([0]));
+    assert_eq!(report["inputs"][0]["source"], "current_run");
     git(&["update-index", "--no-assume-unchanged", "src/a.rs"]);
     assert_eq!(receipts(&root), none);
     write(&demo.dir.join("src/a.rs"), "pub fn a() {}\n");

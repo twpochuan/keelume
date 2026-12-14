@@ -125,13 +125,17 @@ fn a_path_that_git_cannot_add_fails_under_any_setting_unless_the_root_holds_it()
 #[cfg(unix)]
 #[test]
 fn a_checkout_path_with_a_colon_a_space_and_a_quote_works() {
-    use super::{fixture::status, status::P09_STATUS, waivers::P04_REPORT};
+    use super::{fixture::status, status::P09_STATUS, waivers::p04_report};
     // Git would split an unquoted object directory there at the colon, and reads a backslash
     // or a quote in a quoted one as an escape.
     let demo = Demo::new("we ird:\"d\\ir", true, |_| {});
     for head in ["WORKTREE", "HEAD"] {
         let run = demo.check(&[&AS_OF[..], &["--head", head]].concat());
-        assert_eq!((run.code, run.stdout.as_str()), (0, P04_REPORT), "{head}");
+        assert_eq!(
+            (run.code, run.stdout),
+            (0, p04_report(&demo, Some(head))),
+            "{head}"
+        );
     }
     let run = status(&demo, &["--format", "json"]);
     assert_eq!((run.code, run.stdout.as_str()), (0, P09_STATUS));

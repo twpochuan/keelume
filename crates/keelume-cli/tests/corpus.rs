@@ -40,6 +40,8 @@ mod guard;
 mod receipts;
 #[path = "corpus/reports.rs"]
 mod reports;
+#[path = "corpus/schema.rs"]
+mod schema;
 #[path = "corpus/status.rs"]
 mod status;
 #[path = "corpus/waivers.rs"]
@@ -182,6 +184,12 @@ const UNCLEAN: &str = "--run needs the work tree or a clean checked-out HEAD";
 /// `check --base B --format json --as-of 2027-01-15 --run` with more arguments.
 fn with_run(demo: &Demo, more: &[&str]) -> Run {
     demo.check(&[&AS_OF[..], &["--run"], more].concat())
+}
+
+/// The execution details of a single requested check on the demo fixture.
+fn unit_run(outcome: &str) -> Value {
+    json!({"run": "attempted", "auto_receipts_enabled": true,
+        "checks": [{"check_id": "unit", "outcome": outcome}]})
 }
 
 /// Takes what `emit.py` noted of its runs, one line each, which leaves none noted.

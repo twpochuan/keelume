@@ -3,7 +3,9 @@
 
 use crate::{digest::sha256_hex, root::Root};
 use keelume_model::records::{CaseResult, Counts, ExecutionEnv, Outcome, Project, Receipt};
-use keelume_model::report::{Gap, Obligation, Verdict};
+use keelume_model::report::{
+    Gap, Notice, Obligation, RejectedReceipt, Report, ReportInput, Verdict,
+};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,8 +23,15 @@ pub struct Input {
 pub enum Source {
     Run,
     Native,
-    Receipt,
-    Reused,
+    Receipt(Origin),
+    Reused(Origin),
+}
+
+/// Origin breaks ties only after comparison against the candidate commit.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    Explicit,
+    Automatic,
 }
 
 /// A selected run needs its own evidence even if it yielded nothing (RUN-03).
@@ -32,26 +41,59 @@ pub struct Evidence<'a> {
     pub inputs: Vec<Input>,
 }
 
+/// Both sources use the same eligibility rule. Only explicit rejections belong in the report.
+pub fn add_receipts<'a>(
+    inputs: &mut Vec<Input>,
+    head: &Root,
+    report: &mut Report,
+    env: &ExecutionEnv,
+    automatic: impl Iterator<Item = &'a Receipt>,
+    explicit: Vec<(usize, Receipt)>,
+) {
+    let commit = report.comparison.receipt_reference_sha.as_deref();
+    let credit = |r: &Receipt, origin| credited(r, head, &report.tree_sha, env, commit, origin);
+    inputs.extend(automatic.filter_map(|r| credit(r, Origin::Automatic).ok()));
+    for (evidence_ordinal, r) in explicit {
+        match credit(&r, Origin::Explicit) {
+            Ok(input) => inputs.push(input),
+            Err(reasons) => report.rejected_receipts.push(RejectedReceipt {
+                evidence_ordinal,
+                reasons,
+            }),
+        }
+    }
+}
+
 /// A supplied or selected receipt only credits the same tree, check definition and host.
-pub fn credited(
+pub(crate) fn credited(
     receipt: &Receipt,
     head: &Root,
     tree: &str,
     env: &ExecutionEnv,
     commit: Option<&str>,
-) -> Option<Input> {
-    if receipt.tree_sha != tree
-        || receipt.execution_env != *env
-        || head.check_digests.get(&receipt.check_id) != Some(&receipt.check_digest)
-    {
-        return None;
+    origin: Origin,
+) -> Result<Input, Vec<&'static str>> {
+    let mut reasons = Vec::new();
+    match head.check_digests.get(&receipt.check_id) {
+        None => reasons.push("unknown_check"),
+        Some(d) if *d != receipt.check_digest => reasons.push("check_digest_mismatch"),
+        _ => (),
+    }
+    if receipt.tree_sha != tree {
+        reasons.push("tree_mismatch");
+    }
+    if receipt.execution_env != *env {
+        reasons.push("environment_mismatch");
+    }
+    if !reasons.is_empty() {
+        return Err(reasons);
     }
     let source = if commit == Some(&receipt.commit_sha) {
-        Source::Receipt
+        Source::Receipt(origin)
     } else {
-        Source::Reused
+        Source::Reused(origin)
     };
-    Some(Input {
+    Ok(Input {
         check: receipt.check_id.clone(),
         raw_sha256: receipt.raw_sha256.clone(),
         results: receipt.results.clone(),
@@ -67,9 +109,54 @@ pub(crate) fn deduplicate(inputs: &mut Vec<Input>) {
     });
 }
 
-/// The cases of all `inputs` by outcome, `None` without an input.
-pub fn counts(inputs: &[Input]) -> Option<Counts> {
-    (!inputs.is_empty()).then(|| tally(inputs.iter().flat_map(|input| &input.results)))
+/// Keep row positions stable after deduplication. Each result is tallied once for the report.
+pub(crate) fn summarize(report: &mut Report, inputs: &[Input]) {
+    let mapped = report.evidence_map_sha256.is_some();
+    let has_reference = report.comparison.receipt_reference_sha.is_some();
+    let mut total = Counts::default();
+    report.inputs = inputs
+        .iter()
+        .map(|input| {
+            let (source, receipt_relation) = match &input.source {
+                Source::Run => ("current_run", None),
+                Source::Native if mapped => ("mapped_import", None),
+                Source::Native => ("unbound_import", None),
+                Source::Receipt(origin) | Source::Reused(origin) => {
+                    let source = match origin {
+                        Origin::Explicit => "explicit_receipt",
+                        Origin::Automatic => "automatic_receipt",
+                    };
+                    let relation = match input.source {
+                        Source::Receipt(_) => "same_commit",
+                        _ if has_reference => "other_commit",
+                        _ => "unknown",
+                    };
+                    (source, Some(relation))
+                }
+            };
+            let counts = tally(input.results.iter());
+            total.passed += counts.passed;
+            total.failed += counts.failed;
+            total.skipped += counts.skipped;
+            ReportInput {
+                check_id: input.check.clone(),
+                raw_sha256: input.raw_sha256.clone(),
+                source,
+                receipt_relation,
+                counts,
+            }
+        })
+        .collect();
+    report.counts = (!inputs.is_empty()).then_some(total);
+    if report.verdict == Verdict::Pass {
+        let failed = report.inputs.iter().filter(|row| row.counts.failed > 0);
+        for check in failed.map(|row| &row.check_id).collect::<BTreeSet<_>>() {
+            report.notices.push(Notice {
+                code: "unlisted_failed_case",
+                subject: check.clone(),
+            });
+        }
+    }
 }
 
 /// Counts shared by report summaries and receipt readers and writers.
@@ -140,7 +227,7 @@ pub(crate) fn obligation(
                     missing("no_cases");
                 }
                 for (id, found) in ids {
-                    let judged = judge_case(check, inputs, &found, &mut witnesses, &mut overlap);
+                    let judged = judge_case(check, &found, &mut witnesses, &mut overlap);
                     gaps.extend(judged.map(|(verdict, code)| (verdict, label(check, id), code)));
                 }
                 continue;
@@ -156,31 +243,26 @@ pub(crate) fn obligation(
             if found.is_empty() || absent_from_run {
                 missing("missing_required_id");
             }
-            let judged = judge_case(check, inputs, &found, &mut witnesses, &mut overlap);
+            let judged = judge_case(check, &found, &mut witnesses, &mut overlap);
             gaps.extend(judged.map(|(verdict, code)| (verdict, entry(), code)));
         }
     }
-    let cited: Vec<&Input> = inputs
+    let input_indices = inputs
         .iter()
-        .filter(|input| named.contains_key(input.check.as_str()))
+        .enumerate()
+        .filter_map(|(i, input)| named.contains_key(input.check.as_str()).then_some(i))
         .collect();
-    let evidence_method = match () {
-        _ if cited.is_empty() => "none",
-        _ if cited.iter().all(|input| input.source == Source::Reused) => "reused",
-        _ => "direct",
-    };
-    let evidence: BTreeSet<&String> = cited.iter().map(|input| &input.raw_sha256).collect();
     let verdict = gaps.first().map_or(Verdict::Pass, |gap| gap.0.0.clone());
     Obligation {
         id,
         verdict,
-        evidence_method,
-        evidence: evidence.into_iter().cloned().collect(),
+        input_indices,
+        witness_input_indices: witnesses.into_iter().collect(),
         missing: gaps
             .into_iter()
             .map(|(Reverse(verdict), id, code)| Gap { verdict, code, id })
             .collect(),
-        witnesses: witnesses.into_iter().collect(),
+        witnesses: Vec::new(),
         overlap: overlap.into_iter().collect(),
     }
 }
@@ -189,9 +271,8 @@ pub(crate) fn obligation(
 /// hide one between the remaining inputs.
 fn judge_case(
     check: &str,
-    inputs: &[Input],
     found: &[(usize, &CaseResult)],
-    witnesses: &mut BTreeSet<String>,
+    witnesses: &mut BTreeSet<usize>,
     overlap: &mut BTreeSet<String>,
 ) -> impl Iterator<Item = (Reverse<Verdict>, &'static str)> {
     let groups = found.chunk_by(|a, b| a.0 == b.0);
@@ -201,7 +282,7 @@ fn judge_case(
     let first = outcomes.next().flatten();
     let gap = if outcomes.any(|outcome| outcome != first) {
         for &(i, result) in unique {
-            witnesses.insert(inputs[i].raw_sha256.clone());
+            witnesses.insert(i);
             overlap.insert(label(check, &result.id));
         }
         Some((Reverse(Verdict::Conflict), "contradictory_evidence"))

@@ -4,32 +4,37 @@
 use keelume_model::report::{CompactStatus, Report, StatusView, Verdict};
 use serde::Serialize;
 
-/// One JSON object: a `keelume-report` v1 or a `status` view.
+/// One JSON object: a `keelume-report` v2 or a `status` view.
 pub(crate) fn json(value: &impl Serialize) -> String {
     serde_json::to_string_pretty(value).expect("a report serializes to JSON")
 }
 
-/// Comparison details belong to the human-readable view, outside the JSON v1 contract.
+/// Keep human display preferences separate from the machine-readable selection.
 pub(crate) struct CheckReport {
     pub data: Report,
-    pub base: String,
     pub from_head: bool,
-    pub candidate: Option<String>,
-    /// For an external root, whether its HEAD supplied a policy.
-    pub external_base: Option<bool>,
-    pub inputs: InputCounts,
-    pub evidence_map_sha256: Option<String>,
-    /// Selection mode and judged IDs, including an empty list when all work is done.
-    pub selection: Option<(&'static str, Vec<String>)>,
+    pub show_selection: bool,
 }
 
-/// Distinct inputs behind the case totals, including failures.
-#[derive(Default)]
-pub(crate) struct InputCounts {
-    pub run: usize,
-    pub native: usize,
-    pub receipt: usize,
-    pub reused: usize,
+fn sources(report: &Report) -> String {
+    let (mut run, mut native, mut same, mut other, mut unknown) = (0, 0, 0, 0, 0);
+    for row in &report.inputs {
+        match row.receipt_relation {
+            Some("same_commit") => same += 1,
+            Some("other_commit") => other += 1,
+            Some(_) => unknown += 1,
+            None if row.source == "current_run" => run += 1,
+            None => native += 1,
+        }
+    }
+    let mut line = format!(
+        "evidence_inputs: current_run={run} imported_report={native} \
+        same_commit_receipt={same} other_commit_receipt={other}"
+    );
+    if unknown != 0 {
+        line.push_str(&format!(" unknown_commit_receipt={unknown}"));
+    }
+    line
 }
 
 pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
@@ -51,16 +56,18 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
         .count();
 
     let bullet = if markdown { "- " } else { "" };
-    let base = &view.base;
-    let candidate = view.candidate.as_deref().unwrap_or("WORKTREE");
+    let endpoints = &report.comparison;
+    let base = &endpoints.base_sha;
+    let candidate = endpoints.head_sha.as_deref().unwrap_or("WORKTREE");
     let comparison = if view.from_head {
         format!("HEAD ({base}) -> {candidate}")
     } else {
         format!("{base} -> {candidate}")
     };
     let mut lines = vec![format!("{bullet}comparison: {comparison}")];
-    if let Some(present) = view.external_base {
-        let policy = if present {
+    let external = report.trust_tier == "external-governance-dir";
+    if external {
+        let policy = if endpoints.base_policy_present {
             "external HEAD"
         } else {
             "no external base"
@@ -73,30 +80,49 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
         lines.push(format!("  {bullet}{code}: {}", literal(subject, markdown)));
     }
     lines.push(format!("{bullet}incomplete_obligations: {incomplete}"));
-    let inputs = &view.inputs;
-    lines.push(format!(
-        "{bullet}evidence_inputs: current_run={} imported_report={} \
-         same_commit_receipt={} other_commit_receipt={}",
-        inputs.run, inputs.native, inputs.receipt, inputs.reused
-    ));
-    if let Some(digest) = &view.evidence_map_sha256 {
+    lines.push(format!("{bullet}{}", sources(report)));
+    if let Some(digest) = &report.evidence_map_sha256 {
         lines.push(format!("{bullet}evidence_map_sha256: {digest}"));
     }
-    if let Some((mode, ids)) = &view.selection {
+    if view.show_selection
+        && let Some(work) = &report.selection
+    {
         lines.push(format!(
-            "{bullet}selection: {mode} {}",
-            literal(ids, markdown)
+            "{bullet}selection: {} {}",
+            work.mode,
+            literal(&work.targets, markdown)
         ));
     }
     lines.push(String::new());
     lines.extend([
         field("schema_version", &report.schema_version),
         field("trust_tier", &report.trust_tier),
+        field("base_explicit", &endpoints.base_explicit),
+        field("head_explicit", &endpoints.head_explicit),
+        field("base_policy_present", &endpoints.base_policy_present),
+    ]);
+    if external {
+        lines.push(field("external_base_sha", &endpoints.external_base_sha));
+    }
+    if endpoints.head_sha.is_none() {
+        lines.push(field(
+            "receipt_reference_sha",
+            &endpoints.receipt_reference_sha,
+        ));
+    }
+    lines.extend([
         field("governance_changes", &report.governance_changes),
         field("policy_digest", &report.policy_digest),
         field("counts", &report.counts),
         field("tree_sha", &report.tree_sha),
         field("as_of", &report.as_of),
+        section(
+            "execution",
+            std::slice::from_ref(&report.execution),
+            markdown,
+        ),
+        section("inputs", &report.inputs, markdown),
+        section("rejected_receipts", &report.rejected_receipts, markdown),
         section("obligations", &report.obligations, markdown),
         section("findings", &report.findings, markdown),
         section("notices", &report.notices, markdown),
@@ -143,15 +169,23 @@ pub(crate) fn section(key: &str, items: &[impl Serialize], markdown: bool) -> St
         false => ("", ":", "  "),
     };
     let mut lines = vec![format!("{heading}{key}{colon}")];
-    for item in items {
-        lines.push(format!("{bullet}{}", literal(item, markdown)));
+    for (i, item) in items.iter().enumerate() {
+        let value = if key == "inputs" {
+            quote(format!("[{i}] {}", compact_json(item)), markdown)
+        } else {
+            literal(item, markdown)
+        };
+        lines.push(format!("{bullet}{value}"));
     }
     lines.join("\n")
 }
 
 /// A Markdown code span needs a delimiter longer than any backtick run inside the JSON.
 fn literal(value: &impl Serialize, markdown: bool) -> String {
-    let json = compact_json(value);
+    quote(compact_json(value), markdown)
+}
+
+fn quote(json: String, markdown: bool) -> String {
     if !markdown {
         return json;
     }

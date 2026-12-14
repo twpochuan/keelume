@@ -70,9 +70,17 @@ fn p14_each_entry_needs_one_passed_case_in_every_input() {
                 worker.clone()
             ]
         );
-        assert_eq!(api["witnesses"], json!([PASS_SHA256, FAIL_SHA256]));
+        assert_eq!(api["witness_input_indices"], json!([0, 1]));
+        assert_eq!(api["witnesses"], json!([]));
+        assert_eq!(report["inputs"][0]["raw_sha256"], PASS_SHA256);
+        assert_eq!(report["inputs"][1]["raw_sha256"], FAIL_SHA256);
         assert_eq!(api["overlap"], json!(["unit:demo::ok"]));
-        assert_eq!(api["evidence"], json!([PASS_SHA256, FAIL_SHA256]));
+        assert_eq!(api["input_indices"], json!([0, 1]));
+        assert!(
+            report["obligations"][1]
+                .get("witness_input_indices")
+                .is_none()
+        );
         assert_eq!(report["obligations"][1]["witnesses"], json!([]));
         assert_eq!(
             report["counts"],
@@ -122,7 +130,9 @@ fn p14_each_entry_needs_one_passed_case_in_every_input() {
         report["counts"],
         json!({"passed": 0, "failed": 0, "skipped": 0})
     );
-    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(report["obligations"][0]["input_indices"], json!([0]));
+    assert_eq!(report["inputs"][0]["source"], "unbound_import");
+    assert_eq!(report["inputs"][0]["counts"], report["counts"]);
     assert_eq!(demo.check(&WITH_PASS).report(0)["verdict"], "PASS");
 }
 
@@ -290,10 +300,14 @@ fn p15_go_test_and_cratelens_outputs_are_read_as_cases() {
         report["counts"],
         json!({"passed": 4, "failed": 0, "skipped": 0})
     );
-    assert_eq!(build["evidence"].as_array().unwrap().len(), 2);
-    assert_eq!(build["evidence_method"], "direct");
+    assert_eq!(build["input_indices"], json!([0, 1]));
+    for (i, check) in ["arch", "go", "unit"].into_iter().enumerate() {
+        assert_eq!(report["inputs"][i]["check_id"], check);
+        assert_eq!(report["inputs"][i]["source"], "unbound_import");
+    }
     // Each obligation cites the inputs of the checks it names only.
-    assert_eq!(report["obligations"][0]["evidence"], json!([PASS_SHA256]));
+    assert_eq!(report["obligations"][0]["input_indices"], json!([2]));
+    assert_eq!(report["inputs"][2]["raw_sha256"], PASS_SHA256);
 
     let (_, build) = check("go=out/cached.jsonl", "arch=out/arch.json", 2);
     let cached = ["not_executed go:TestOk", "not_executed go:ex/demo::TestOk"];

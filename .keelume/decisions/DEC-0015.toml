@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0015"
+action = "approve"
+target = "WP-report"
+target_revision = 1
+target_digest = "5e4788da470ab5f06d501f8db8757a0b30b644b3a3d925cd4200cf351945c176"
+by = "report-agent"
+reason = "Limit this change to the check report, readers, acceptance tests and guidance. Owner review and release remain separate."

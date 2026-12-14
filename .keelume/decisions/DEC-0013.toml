@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0013"
+action = "amend"
+target = "PLAN-002"
+target_revision = 2
+target_digest = "d8e5f954acb83a2907120f6fa54b0f87f5870ddbb8720e59d29c2dd6a1ec51b9"
+by = "report-agent"
+reason = "Replace the v1 check report with schema 2 while preserving visible violations, judgments and exits. Owner acceptance is pending."

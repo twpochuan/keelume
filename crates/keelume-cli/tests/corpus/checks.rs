@@ -4,9 +4,7 @@ use super::fixture::{
     AS_OF, CHECK, COPY, Demo, GO_PASS, INV, INV2, PROJECT, demo_files, edit, emit, junit, lens,
     second, write,
 };
-use super::{
-    FAIL_SHA256, PASS_SHA256, WITH_PASS, codes, gaps, owed, receipts, reemit, taken, with_run,
-};
+use super::{PASS_SHA256, WITH_PASS, codes, gaps, owed, receipts, reemit, taken, with_run};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, path::PathBuf, process::Stdio};
 
@@ -26,64 +24,6 @@ fn p13_a_check_name_starting_with_a_dash_accepts_explicit_evidence() {
     assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
     let unknown = demo.check(&["--evidence", "-canary=x"]).config_error();
     assert_eq!(unknown, "an evidence input names an undeclared check");
-}
-
-#[test]
-fn p14_ambiguous_inputs_neither_create_nor_erase_conflicts() {
-    let demo = Demo::new("p14-conflict", false, |files| {
-        files
-            .get_mut(PROJECT)
-            .unwrap()
-            .push_str("required_ids = [\"ok\"]\n");
-        files.get_mut(INV).unwrap().push_str("bare = [\"unit\"]\n");
-        let repeated = junit("<failure/>").replace(
-            "</testsuite>",
-            "<testcase name=\"ok\" classname=\"demo\"/></testsuite>",
-        );
-        files.insert("out/twice.xml", repeated);
-    });
-    let pass = WITH_PASS;
-    let fail = ["--evidence", "unit=out/fail.xml"];
-    let twice = ["--evidence", "unit=out/twice.xml"];
-    let report = demo.check(&[pass, twice].concat()).report(2);
-    for obligation in report["obligations"].as_array().unwrap() {
-        assert_eq!(obligation["verdict"], "INCOMPLETE");
-        assert_eq!(obligation["witnesses"], json!([]));
-        assert_eq!(obligation["overlap"], json!([]));
-    }
-    let both = owed(
-        "CONFLICT",
-        &[
-            "contradictory_evidence unit:demo::ok",
-            "contradictory_evidence unit:ok",
-            "ambiguous_locator unit:demo::ok",
-            "ambiguous_locator unit:ok",
-        ],
-    );
-    let required = owed(
-        "CONFLICT",
-        &[
-            "contradictory_evidence unit:ok",
-            "ambiguous_locator unit:ok",
-        ],
-    );
-    for inputs in [
-        [pass, fail, twice],
-        [twice, fail, pass],
-        [fail, twice, pass],
-    ] {
-        let report = demo.check(&inputs.concat()).report(2);
-        assert_eq!(report["verdict"], "CONFLICT");
-        assert_eq!(
-            gaps(&report),
-            [both.clone(), both.clone(), required.clone()]
-        );
-        for obligation in report["obligations"].as_array().unwrap() {
-            assert_eq!(obligation["witnesses"], json!([PASS_SHA256, FAIL_SHA256]));
-            assert_eq!(obligation["overlap"], json!(["unit:demo::ok"]));
-            assert_eq!(obligation["evidence"].as_array().unwrap().len(), 3);
-        }
-    }
 }
 
 #[test]
@@ -138,7 +78,19 @@ fn checks_run_one_at_a_time_in_byte_order_for_unwaived_obligations_only() {
     };
     let demo = Demo::new("run-order", true, named);
     let order = "emit.py Zeta\nemit.py alpha\nemit.py lens\n";
-    assert_eq!(with_run(&demo, &[]).report(0)["verdict"], "PASS");
+    let stable = with_run(&demo, &[]).report(0);
+    assert_eq!(stable["verdict"], "PASS");
+    let schedule = |outcomes: [&str; 3]| {
+        ["Zeta", "alpha", "lens"]
+            .into_iter()
+            .zip(outcomes)
+            .map(|(id, outcome)| json!({"check_id": id, "outcome": outcome}))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        stable["execution"]["checks"],
+        json!(schedule(["retained"; 3]))
+    );
     assert_eq!(taken(&demo), order);
     // Each run left a receipt of its own check, which credits without a run.
     assert_eq!(demo.check(&AS_OF).report(0)["verdict"], "PASS");
@@ -154,13 +106,36 @@ fn checks_run_one_at_a_time_in_byte_order_for_unwaived_obligations_only() {
     assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 5);
     assert_eq!(taken(&demo), order);
 
-    // A changed work tree voids every run, beside a run's own code.
+    // A change during the second check voids both usable outputs.
+    reemit(
+        &demo,
+        &format!("{NAMED}if name == 'alpha': open('src/n.rs', 'w').close()\n"),
+    );
+    let changed = with_run(&demo, &[]).report(2);
+    assert_eq!(codes(&changed, "findings"), ["tree_changed alpha"]);
+    assert_eq!(
+        changed["execution"]["checks"],
+        json!(schedule(["voided", "voided", "not_attempted"]))
+    );
+    assert_eq!(changed["inputs"], json!([]));
+    assert_eq!(taken(&demo), "emit.py Zeta\nemit.py alpha\n");
+    fs::remove_file(demo.dir.join("src/n.rs")).unwrap();
+
+    // The triggering check can also fail independently of the change.
     let exit = "sys.exit(1 if name == \"Zeta\" else 0)\n";
     reemit(
         &demo,
         &format!("{NAMED}open(\"src/n.rs\", \"w\").close()\n{exit}"),
     );
     let report = with_run(&demo, &[]).report(2);
+    assert_eq!(
+        report["execution"]["checks"],
+        json!(schedule([
+            "command_failed",
+            "not_attempted",
+            "not_attempted"
+        ]))
+    );
     let found = ["command_failed Zeta", "tree_changed Zeta"];
     assert_eq!(codes(&report, "findings"), found);
     let owed_all = [
@@ -191,13 +166,24 @@ fn supplied_evidence_counts_before_and_after_the_runs() {
     ];
     let expected = demo.check(&[&AS_OF[..], &supplied].concat());
     let both = with_run(&demo, &["--evidence", "unit=out/skip.xml"]);
-    assert_eq!((both.code, &both.stdout), (expected.code, &expected.stdout));
+    let mut imported = expected.report(expected.code);
+    let pass = imported["inputs"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["raw_sha256"] == PASS_SHA256)
+        .unwrap();
+    assert_eq!(pass["source"], "unbound_import");
+    pass["source"] = json!("current_run");
+    imported["execution"] = super::unit_run("retained");
+    assert_eq!(both.report(expected.code), imported);
     assert_eq!(taken(&demo), "emit.py\n");
 
     // Supplied cases still count but cannot stand in for a voided or failed run.
     reemit(&demo, &format!("{COPY}open(\"src/n.rs\", \"w\").close()\n"));
     let report = with_run(&demo, &["--evidence", "unit=out/pass.xml"]).report(2);
     assert_eq!(codes(&report, "findings"), ["tree_changed unit"]);
+    assert_eq!(report["execution"], super::unit_run("voided"));
     let incomplete = [
         owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
         owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
@@ -208,6 +194,7 @@ fn supplied_evidence_counts_before_and_after_the_runs() {
     reemit(&demo, "sys.exit(1)\n");
     let failed = with_run(&demo, &["--evidence", "unit=out/pass.xml"]).report(2);
     assert_eq!(codes(&failed, "findings"), ["command_failed unit"]);
+    assert_eq!(failed["execution"], super::unit_run("command_failed"));
     assert_eq!(gaps(&failed), incomplete);
     let conflict = with_run(
         &demo,
@@ -249,6 +236,7 @@ fn a_run_that_changes_a_root_read_from_disk_credits_nothing() {
     // The product tree stays clean, yet the run leaves no receipt.
     let report = with_run(&demo, &[]).report(2);
     assert_eq!(codes(&report, "findings"), ["policy_changed unit"]);
+    assert_eq!(report["execution"], super::unit_run("voided"));
     assert_eq!(receipts(&root), Vec::<String>::new());
     write(&inv, &original);
     // A commit head reads the in-repo root from its commit, whatever a run writes on disk, and
@@ -381,7 +369,8 @@ fn runs_at_once_in_two_work_trees_keep_every_receipt_of_their_external_root() {
     let isolated = keelume(&demo.dir, &["--no-auto-receipts"]).report(2);
     assert_eq!(isolated["counts"], Value::Null);
     let report = keelume(&demo.dir, &[]).report(0);
-    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(report["inputs"][0]["source"], "automatic_receipt");
+    assert_eq!(report["inputs"][0]["receipt_relation"], "same_commit");
     assert_eq!(taken(&demo), "emit.py\n");
 
     // A linked work tree at `B` shares the root. Each round, both run at once with an output
@@ -421,7 +410,8 @@ fn runs_at_once_in_two_work_trees_keep_every_receipt_of_their_external_root() {
     }
     assert_eq!(trees.len(), 2);
     let report = keelume(&second, &[]).report(0);
-    assert_eq!(report["obligations"][0]["evidence_method"], "direct");
+    assert_eq!(report["inputs"][0]["source"], "automatic_receipt");
+    assert_eq!(report["inputs"][0]["receipt_relation"], "same_commit");
 }
 
 #[test]

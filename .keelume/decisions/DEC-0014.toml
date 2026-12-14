@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0014"
+action = "amend"
+target = "PLAN-evidence"
+target_revision = 2
+target_digest = "4072432067325a7b37fcb9134d2e1131c7a95f4b3ab6e57dbe8212f7e67cb8bf"
+by = "report-agent"
+reason = "Update the map test locator for schema 2. Keep assignment guarantees and the requirement revision unchanged. Owner acceptance is pending."

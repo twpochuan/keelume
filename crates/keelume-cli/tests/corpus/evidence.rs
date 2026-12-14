@@ -15,10 +15,17 @@ fn p13_native_output_is_cited_by_its_digest_and_counts_once() {
         report["counts"],
         json!({"passed": 2, "failed": 0, "skipped": 0})
     );
+    assert_eq!(
+        report["inputs"],
+        json!([{
+            "check_id": "unit", "source": "unbound_import", "raw_sha256": PASS_SHA256,
+            "receipt_relation": null, "counts": report["counts"]
+        }])
+    );
     for obligation in report["obligations"].as_array().unwrap() {
         assert_eq!(obligation["verdict"], "PASS");
-        assert_eq!(obligation["evidence_method"], "direct");
-        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+        assert_eq!(obligation["input_indices"], json!([0]));
+        assert!(obligation.get("witness_input_indices").is_none());
     }
     // The same file twice, and another file of equal bytes whose path holds `=`, are one input.
     write(&demo.dir.join("out/a=copy.xml"), &junit(""));
@@ -39,7 +46,7 @@ fn p13_native_output_is_cited_by_its_digest_and_counts_once() {
 }
 
 #[test]
-fn p13_a_receipt_is_reused_from_another_commit_and_direct_from_the_head_commit() {
+fn p13_receipts_prefer_a_matching_commit_then_explicit_supply() {
     let demo = Demo::new("p13-receipt", false, |_| {});
     let (tree, commit) = head(&demo);
     write(
@@ -47,46 +54,50 @@ fn p13_a_receipt_is_reused_from_another_commit_and_direct_from_the_head_commit()
         &receipt(&tree, &commit).to_string(),
     );
     let given = ["--evidence", "receipt=out/receipt.json"];
-    let method = |more: &[&str]| {
+    let credit = |more: &[&str], source: &str, relation: Option<&str>| {
         let report = demo.check(more).report(0);
         assert_eq!(
             report["counts"],
             json!({"passed": 2, "failed": 0, "skipped": 0})
         );
         for obligation in report["obligations"].as_array().unwrap() {
-            assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
-            assert_eq!(
-                obligation["evidence_method"],
-                report["obligations"][0]["evidence_method"]
-            );
+            assert_eq!(obligation["input_indices"], json!([0]));
         }
-        report["obligations"][0]["evidence_method"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        assert_eq!(
+            report["inputs"],
+            json!([{
+                "check_id": "unit", "raw_sha256": PASS_SHA256, "source": source,
+                "receipt_relation": relation, "counts": report["counts"]
+            }])
+        );
+        assert_eq!(report["rejected_receipts"], json!([]));
     };
-    assert_eq!(method(&given), "direct");
+    let same = Some("same_commit");
+    let other = Some("other_commit");
+    credit(&given, "explicit_receipt", same);
     // `H2` is another commit of `H`'s tree. A native input of equal bytes beside the receipt
-    // counts once, as direct evidence.
+    // counts once, as a native import.
     demo.scratch
         .git(&demo.dir, &["commit", "-q", "--allow-empty", "-m", "H2"]);
-    assert_eq!(method(&given), "reused");
-    assert_eq!(method(&[given, WITH_PASS].concat()), "direct");
-    assert_eq!(method(&[WITH_PASS, given].concat()), "direct");
-    // A native input of other bytes beside the reused receipt makes the evidence direct.
+    credit(&given, "explicit_receipt", other);
+    credit(&[given, WITH_PASS].concat(), "unbound_import", None);
+    credit(&[WITH_PASS, given].concat(), "unbound_import", None);
+    // A native input of other bytes beside the reused receipt counts separately.
     write(&demo.dir.join("out/again.xml"), &format!("{}\n", junit("")));
     let again = ["--evidence", "unit=out/again.xml"];
     let report = demo.check(&[given, again].concat()).report(0);
     assert_eq!(report["counts"]["passed"], 4);
     let api = &report["obligations"][0];
-    assert_eq!(api["evidence"].as_array().unwrap().len(), 2);
-    assert_eq!(api["evidence_method"], "direct");
+    assert_eq!(api["input_indices"], json!([0, 1]));
+    assert_eq!(report["inputs"][0]["source"], "unbound_import");
+    assert_eq!(report["inputs"][1]["source"], "explicit_receipt");
+    assert_eq!(report["inputs"][1]["receipt_relation"], "other_commit");
 
     // Stored on the head side, it counts too, shows as a change and stays out of the policy.
     let (_, h2) = head(&demo);
     let policy = demo.check(&given).report(0)["policy_digest"].clone();
     write(&demo.dir.join(STORED), &receipt(&tree, &commit).to_string());
-    assert_eq!(method(&[]), "reused");
+    credit(&[], "automatic_receipt", other);
     let report = demo.check(&[]).report(0);
     let added = json!([{"id": "EV-0123456789ab", "change": "added"}]);
     assert_eq!(report["governance_changes"], added);
@@ -94,28 +105,37 @@ fn p13_a_receipt_is_reused_from_another_commit_and_direct_from_the_head_commit()
     let run = status(&demo, &["--format", "json"]);
     assert!(!run.stdout.contains("EV-0123456789ab"), "{run:?}");
     assert_eq!(run.report(0)["policy_digest"], policy);
-    // A receipt of the head commit beside it of equal bytes counts as direct.
+    // For otherwise identical receipts, prefer matching commits over explicit supply.
+    credit(&given, "explicit_receipt", other);
+    let current = ["--evidence", "receipt=out/current.json"];
     let direct = receipt(&tree, &h2).to_string();
-    write(&demo.dir.join("out/receipt.json"), &direct);
-    assert_eq!(method(&given), "direct");
+    write(&demo.dir.join("out/current.json"), &direct);
+    credit(&current, "explicit_receipt", same);
+    for pair in [[given, current], [current, given]] {
+        credit(&pair.concat(), "explicit_receipt", same);
+    }
     write(&demo.dir.join(STORED), &direct);
-    assert_eq!(method(&[]), "direct");
-    // A commit head's own commit is the one its receipts are direct from: `H2`, not `H3`.
+    credit(&[], "automatic_receipt", same);
+    credit(&current, "explicit_receipt", same);
+    credit(&given, "automatic_receipt", same);
+    let isolated = [&["--no-auto-receipts"][..], &given].concat();
+    credit(&isolated, "explicit_receipt", other);
+    // An explicit candidate supplies the reference even with a different HEAD.
     demo.scratch.git(&demo.dir, &["add", STORED]);
     demo.scratch.git(&demo.dir, &["commit", "-q", "-m", "H3"]);
-    assert_eq!(method(&["--head", "HEAD"]), "reused");
+    credit(&["--head", "HEAD"], "automatic_receipt", other);
     let stored = [
         "--evidence",
         "receipt=.keelume/evidence/EV-0123456789ab.json",
     ];
     let h2 = [&["--head", "HEAD~1"][..], &stored].concat();
-    assert_eq!(method(&h2), "direct");
+    credit(&h2, "explicit_receipt", same);
 }
 
 #[test]
 fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_differ() {
     // Two checks given one file each keep it as their own input, which a surface naming both
-    // cites once.
+    // cites separately.
     let demo = Demo::new("p13-equal-bytes", false, |files| {
         let other = "\n[checks.other]\ncommand = [\"python3\", \"emit.py\"]\nformat = \"junit\"\n";
         files.get_mut(PROJECT).unwrap().push_str(other);
@@ -128,7 +148,9 @@ fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_dif
     };
     let report = check(&["unit=out/pass.xml", "other=out/pass.xml"], 0);
     assert_eq!(report["counts"]["passed"], 4);
-    assert_eq!(report["obligations"][1]["evidence"], json!([PASS_SHA256]));
+    assert_eq!(report["obligations"][1]["input_indices"], json!([0, 1]));
+    assert_eq!(report["inputs"][0]["check_id"], "other");
+    assert_eq!(report["inputs"][1]["check_id"], "unit");
     let worker = owed("INCOMPLETE", &["no_evidence other:demo::deny"]);
     let report = check(&["unit=out/pass.xml"], 2);
     assert_eq!(gaps(&report), [owed("PASS", &[]), worker.clone()]);
@@ -153,7 +175,11 @@ fn p13_equal_bytes_count_once_for_each_check_and_disagree_when_their_results_dif
         let conflict = owed("CONFLICT", &["contradictory_evidence unit:demo::ok"]);
         assert_eq!(gaps(&report), [conflict, worker.clone()], "{specs:?}");
         let api = &report["obligations"][0];
-        assert_eq!(api["witnesses"], json!([PASS_SHA256]), "{specs:?}");
+        assert_eq!(api["witnesses"], json!([]));
+        assert_eq!(api["witness_input_indices"], json!([0, 1]), "{specs:?}");
+        for row in report["inputs"].as_array().unwrap() {
+            assert_eq!(row["raw_sha256"], PASS_SHA256);
+        }
         assert_eq!(api["overlap"], json!(["unit:demo::ok"]), "{specs:?}");
     }
     // Duplicates must be adjacent for deduplication, even with an intervening disagreement.
@@ -240,7 +266,7 @@ fn p13_an_undeclared_unreadable_or_malformed_input_is_a_configuration_error() {
     write(&path, &duplicate);
     assert_eq!(demo.check(&given).config_error(), malformed);
 
-    // A receipt of another check, check table, tree or host is silently not counted.
+    // A receipt of another check, check table, tree or host has a reason for rejection.
     let other: [(&str, &str, Value); 6] = [
         ("check_digest", "", json!("0".repeat(64))),
         ("execution_env", "os", json!("none")),
@@ -263,8 +289,17 @@ fn p13_an_undeclared_unreadable_or_malformed_input_is_a_configuration_error() {
         ];
         assert_eq!(gaps(&report), none, "{field} {inner}");
         assert_eq!(report["counts"], Value::Null);
-        assert_eq!(report["obligations"][0]["evidence_method"], "none");
-        assert_eq!(report["obligations"][0]["evidence"], json!([]));
+        assert_eq!(report["obligations"][0]["input_indices"], json!([]));
+        let reason = match field {
+            "check_id" => "unknown_check",
+            "check_digest" => "check_digest_mismatch",
+            "tree_sha" => "tree_mismatch",
+            _ => "environment_mismatch",
+        };
+        assert_eq!(
+            report["rejected_receipts"],
+            json!([{"evidence_ordinal": 1, "reasons": [reason]}])
+        );
     }
 }
 
@@ -286,6 +321,7 @@ fn an_unconfigured_checkout_declares_no_check_but_reads_a_receipt() {
         "an evidence input is malformed"
     );
     let report = check("receipt=out/receipt.json").report(0);
+    assert_eq!(report["rejected_receipts"], json!([]));
     assert_eq!(
         (&report["verdict"], &report["counts"]),
         (&json!("OBSERVED"), &Value::Null)
