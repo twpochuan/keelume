@@ -26,6 +26,8 @@ mod children;
 mod configuration;
 #[path = "corpus/evidence.rs"]
 mod evidence;
+#[path = "corpus/evidence_map.rs"]
+mod evidence_map;
 #[path = "corpus/execution.rs"]
 mod execution;
 #[path = "corpus/fixture.rs"]

@@ -382,6 +382,10 @@ Keelume reports `pytest:test_quoted_comma` as missing and exits 2 without rerunn
 Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
 Receipts are unsigned, and names on decisions and reviews are declarations.
 
+If one job runs tests and another imports the reports, a build from this checkout can
+[check the commit and report assignments](CONTRIBUTING.md#verify-report-assignments)
+with `--evidence-map`. Keep the original map from a trusted producer. This option is unavailable in v2.1.0.
+
 ## When is it worth the upkeep?
 
 If you just need a reminder, a checklist may be enough. In our [handoff trial](docs/ROADMAP.md#what-the-handoff-trial-changed),

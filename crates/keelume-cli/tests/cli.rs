@@ -70,7 +70,12 @@ fn help_lists_the_implemented_commands() {
         assert!(stdout.contains(&format!("\n  {command} ")), "{command}");
     }
     // Only `check` takes these flags.
-    for flag in [" [--run] ", " [--report-dir DIR]\n", "[--no-auto-receipts]"] {
+    for flag in [
+        " [--run] ",
+        " [--report-dir DIR]\n",
+        "[--no-auto-receipts]",
+        "[--evidence-map FILE]",
+    ] {
         assert_eq!(stdout.matches(flag).count(), 1, "{flag}");
     }
     let unshipped = ["diff", "spike", "hotfix", "release-check", "hook"];
@@ -152,6 +157,22 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["check", "--as-of", "2027-02-30"],
         &["check", "--as-of=2027-01-15"],
         &["check", "--compact"],
+        &["check", "--evidence-map"],
+        &["check", "--head", "HEAD", "--evidence-map", "canary"],
+        &[
+            "check",
+            "--evidence-map",
+            "one",
+            "--evidence-map",
+            "two",
+            "--head",
+            "HEAD",
+            "--evidence",
+            "unit=report.xml",
+        ],
+        &["check", "--evidence-map=canary"],
+        &["status", "--evidence-map", "canary"],
+        &["impact", "HEAD", "HEAD", "--evidence-map", "canary"],
         &["check", "--evidence"],
         &["check", "--evidence", "unit-canary"],
         &["check", "--evidence", "=out/canary.xml"],

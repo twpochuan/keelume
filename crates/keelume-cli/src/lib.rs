@@ -153,6 +153,11 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         .transpose()?
         .unwrap_or_default();
     let (inputs, receipts) = inputs::explicit(&args.evidence, head)?;
+    let evidence_map_sha256 = args
+        .evidence_map
+        .as_deref()
+        .map(|path| inputs::verify_map(&files::evidence(path)?, commit.as_deref(), &inputs))
+        .transpose()?;
     let has_head = checked_out.is_some();
     let snapshot = if worktree || args.run {
         roots::workspace(top, has_head)?
@@ -191,6 +196,7 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         candidate: commit,
         inputs: Default::default(),
         selection: None,
+        evidence_map_sha256,
         external_base: named.as_ref().map(|_| matches!(roots, Some((Some(_), _)))),
     };
     let Some((old, head)) = &roots else {

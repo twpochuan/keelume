@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-evidence"
-revision = 1
+revision = 2
 title = "Check the coverage of supplied evidence independently"
 status = "active"
 authors = ["evidence-agent"]
@@ -20,4 +20,26 @@ check = [
   "tests:no_auto_receipts_keeps_import_gaps_visible",
   "tests:no_auto_receipts_cannot_fall_back_to_history_when_execution_is_blocked",
   "tests:no_auto_receipts_preserves_run_selection_and_explicit_conflicts",
+]
+
+[[requirements]]
+id = "REQ-map"
+revision = 1
+summary = "Match each native input to a producer's expected commit, check and exact bytes before judging coverage."
+surfaces = ["assignments", "coverage"]
+[requirements.positive_checks]
+assignments = [
+  "tests:binds_each_check_on_a_shared_surface",
+  "tests:matches_shard_multiplicity_before_deduplication",
+  "tests:shows_the_raw_map_digest_without_changing_json_v1",
+]
+coverage = ["tests:preserves_failures_and_conflicts"]
+[requirements.negative_checks]
+assignments = [
+  "tests:requires_the_resolved_commit_even_for_identical_trees",
+  "tests:invalid_evidence_maps_preserve_reports_and_private_inputs",
+]
+coverage = [
+  "tests:excludes_a_committed_receipt_that_would_fill_a_gap",
+  "tests:evidence_map_requires_native_reports_and_a_commit",
 ]

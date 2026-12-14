@@ -42,6 +42,59 @@ pub(super) fn explicit(
     Ok((inputs, receipts))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceMap {
+    schema_version: u8,
+    commit_sha: String,
+    inputs: Vec<Assignment>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Assignment {
+    check_id: String,
+    raw_sha256: String,
+}
+
+/// Check every native argument before the judge deduplicates inputs. The producer
+/// supplies the expected assignments independently of the files being imported.
+pub(super) fn verify_map(
+    bytes: &[u8],
+    commit: Option<&str>,
+    inputs: &[Input],
+) -> Result<String, String> {
+    let malformed = "invalid evidence map";
+    // Structs also accept positional arrays. Check object shapes separately, then
+    // decode the original bytes so duplicate fields cannot be lost.
+    let shape: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| malformed)?;
+    if !shape["inputs"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty() && a.iter().all(|i| i.is_object()))
+    {
+        return Err(malformed.into());
+    }
+    let map: EvidenceMap = serde_json::from_slice(bytes).map_err(|_| malformed)?;
+    if map.schema_version != 1 {
+        return Err("unsupported evidence map version".into());
+    }
+    if Some(map.commit_sha.as_str()) != commit {
+        return Err("evidence map does not match the candidate commit".into());
+    }
+    let mut expected: Vec<_> = map
+        .inputs
+        .iter()
+        .map(|i| (&i.check_id, &i.raw_sha256))
+        .collect();
+    let mut supplied: Vec<_> = inputs.iter().map(|i| (&i.check, &i.raw_sha256)).collect();
+    expected.sort_unstable();
+    supplied.sort_unstable();
+    if expected != supplied {
+        return Err("evidence map does not match the supplied reports".into());
+    }
+    Ok(decode::sha256_hex(bytes))
+}
+
 /// A fresh run replaces automatic history. Otherwise WORKTREE uses the local selection
 /// when present. An empty marker matches no ID. Explicit receipts bypass this filter.
 pub(super) fn history<'a>(
