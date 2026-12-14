@@ -411,6 +411,6 @@ even if nobody remembers to look for it.
 
 ---
 
-One executable under 3 MB on each supported platform · Safe [Rust](rust-toolchain.toml) · No telemetry
+One executable per supported platform · Safe [Rust](rust-toolchain.toml) · No telemetry
 
 [Contributing](CONTRIBUTING.md) · [Acceptance cases](docs/CORPUS.md) · [Roadmap](docs/ROADMAP.md) · [Apache 2.0](LICENSE)
