@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-parallel"
+target_revision = 1
+target_digest = "99c6696e64a6879440d887fafb9ccdc839e98a904a31a443725963ef7aee6268"
+seat = "maintainer"
+reviewer = "keelume-review"
+scope = "implementation"
+notes = "Independent AI review of ce843ae. Scope, overlap, historical work and missing peer cases verified."
+reviewed_tree_sha = "23559a8b678fbe1241ab5a576aa6179a36005224"
+reviewed_scope_digest = "422d7d77c7d577e6c55251c414e2bba3be48ffdfafc0dfc37da86bc76cba2c2a"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-parallel]
+requirement = "c4fe3b83e0446d83dc3a369c90950735d6fdbfa11c3ffb0b30a88d2f16fce986"
+verification = "a3ecbec523126a3fd8a2182be9566174625f0426b1e569484924645c2bfd8a7e"

@@ -1,14 +1,18 @@
 schema_version = 1
 target = "PLAN-scope"
-target_revision = 2
-target_digest = "94f597cd340f5fdf00478e2020dd75ddf40d4397f85b78e398d348cff14d6cc0"
+target_revision = 3
+target_digest = "51273732a6272a2df29f72d2ea0f5eaf3ca9ae1119bf1d07cc4f9bfd04a05754"
 seat = "maintainer"
 reviewer = "keelume-review"
 scope = "spec"
-notes = "Independent AI review of PLAN-scope revision 2 at f3ebf9e. Verified the prior requirement and eight case references for visibility, gitlinks and pinned receipt sources."
+notes = "Independent AI review of shared commitments, named path authority and project activity. Both coverage and verification pass."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
+
+[obligation_digests.REQ-parallel]
+requirement = "c4fe3b83e0446d83dc3a369c90950735d6fdbfa11c3ffb0b30a88d2f16fce986"
+verification = "a3ecbec523126a3fd8a2182be9566174625f0426b1e569484924645c2bfd8a7e"
 
 [obligation_digests.REQ-peer-visibility]
 requirement = "f9ca0bd1cde8c0cb4968a30c7647f4d5ef8acef17a6eedf2af57adf9a1b9383b"
