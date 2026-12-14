@@ -156,7 +156,8 @@ severity = "error"
 "adapters::vcs" = []
 "adapters::vcs::git" = ["adapters::store::decode"]
 "adapters::vcs::git::tests" = ["adapters::vcs::git"]
-"args" = []
+"args" = ["args::usage"]
+"args::usage" = []
 "inputs" = ["adapters::evidence::formats", "adapters::store::decode", "adapters::store::files"]
 "commands" = [
     "adapters::render::report", "adapters::store::decode", "adapters::store::files",
@@ -187,6 +188,7 @@ severity = "error"
 "adapters::vcs::git" = ["keelume_core::digest", "keelume_core::work", "keelume_model::records"]
 "adapters::vcs::git::tests" = []
 "args" = ["keelume_core::root", "keelume_model::records"]
+"args::usage" = []
 "inputs" = ["keelume_core::digest", "keelume_core::evidence", "keelume_core::root", "keelume_model::records"]
 "commands" = [
     "keelume_core::guard", "keelume_core::impact", "keelume_core::review",

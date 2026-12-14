@@ -4,6 +4,8 @@ Commands except `doctor` take `--governance-dir DIR`. `F` is `text|json|markdown
 DATE uses `YYYY-MM-DD` (`--as-of` defaults to today, UTC). Root records hold
 `schema_version = 1`; `?` marks optional fields, `(a|b)` values; check lists map surfaces to `<check>[:<case>]`.
 ```text
+keelume (-h|--help|-V|--version)
+keelume <COMMAND> (-h|--help)
 keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
@@ -35,9 +37,15 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   results([{id, outcome(pass|fail|skip|error)}])
 ```
 ## Command line, privacy and governance roots
-- GEN-01 A sole `-h`/`--help` prints usage naming exactly the shipped commands, a sole `-V`/`--version`
-  `keelume <workspace version>`, on stdout, exit 0. No argument, an unknown command or flag, a missing, extra, repeated,
-  malformed or non-Unicode argument prints just `keelume: invalid arguments; see 'keelume --help'` on stderr, exit 3.
+- GEN-01 A sole `-h` or `--help` prints usage naming exactly the shipped commands and how to get command help.
+  A command name followed only by either help flag prints its usage, including all and only its accepted command
+  options, values and repeatable forms. Both spellings give identical output per page. Help needs no Git, reads
+  no project records, starts no child process and writes no files. It prints on stdout with empty stderr, exit 0.
+  `init` help gives a usable in-repo check, invariant and ignore example. `check` help describes comparison defaults,
+  execution, evidence reuse and exit meanings, including violations that can accompany exit 2.
+  A sole `-V` or `--version` prints `keelume <workspace version>` on stdout, exit 0. No argument, an unknown command
+  or flag, a missing, extra, repeated, malformed or non-Unicode argument prints just
+  `keelume: invalid arguments; see 'keelume --help'` on stderr, exit 3.
 - GEN-02 Exits rank `CONFIG_ERROR` 3 > `INCOMPLETE` or `CONFLICT` 2 > `VIOLATION` 1 > `PASS` 0: a judgment exits
   with its worst outcome, judging each obligation alone and reporting every finding; `OBSERVED` (0) arises only per
   CHECK-02. Exit 3 prints one stderr line, `keelume: <reason>`, echoing no argument or decoder input. Validate before
@@ -50,7 +58,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - DOCTOR-01 `doctor` prints exactly `Version: <version>`, `Target: <GEN-03 triple>` and
   `Git: <dotted numeric version>`, no verdict, exit 0; else it exits 3 with `keelume: this platform has no native
   Keelume release` or, failing only Git, `keelume: Git is unavailable`.
-- GEN-04 Commands except `doctor` need a Git work tree; the root is `--governance-dir`, else
+- GEN-04 Except for help, version and `doctor`, commands need a Git work tree. The root is `--governance-dir`, else
   `KEELUME_DIR`, else top-level `.keelume/`; an external root's base side is its own `HEAD`, head side its files.
   External governance rejects inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_OBJECT_DIRECTORY` (exit 3).
   An unborn branch or a readable commit without a policy supplies no base. An unreadable external HEAD exits 3.

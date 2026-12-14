@@ -71,8 +71,8 @@ fn help_lists_the_implemented_commands() {
     }
     // Only `check` takes these flags.
     for flag in [
-        " [--run] ",
-        " [--report-dir DIR]\n",
+        "[--run]",
+        "[--report-dir DIR]",
         "[--no-auto-receipts]",
         "[--evidence-map FILE]",
     ] {
@@ -83,6 +83,155 @@ fn help_lists_the_implemented_commands() {
         assert!(!stdout.contains(command), "{command}");
     }
     assert_eq!(run(&["-h"]), (0, stdout, String::new()));
+}
+
+fn offline(test: &str, args: &[&str]) -> (i32, String, String) {
+    let dir = std::env::temp_dir().join(format!("help-canary-{}-{test}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let result = keelume(args, |command| {
+        command
+            .current_dir(&dir)
+            .env("PATH", "")
+            .env("KEELUME_DIR", dir.join("private"))
+            .env("USER", "help-canary")
+            .env("USERNAME", "help-canary");
+    });
+    fs::remove_dir(dir).expect("help leaves the directory empty");
+    assert!(!result.1.contains("help-canary"), "{args:?}");
+    result
+}
+
+fn offline_help(args: &[&str]) -> String {
+    let invoke = |flag| offline("usage", &[args, &[flag]].concat());
+    let (code, page, stderr) = invoke("--help");
+    assert_eq!((code, stderr.as_str()), (0, ""), "{args:?}");
+    assert_eq!(invoke("-h"), (0, page.clone(), String::new()), "{args:?}");
+    page
+}
+
+// Preserve positional order and whole option groups, including choices and repetition.
+fn syntax_groups(syntax: &str) -> Vec<&str> {
+    let mut groups: Vec<_> = syntax.split(" [").collect();
+    groups[1..].sort_unstable();
+    groups
+}
+
+#[test]
+fn offline_help_matches_the_public_command_syntax() {
+    let overview = offline_help(&[]);
+    for target in ["<COMMAND>", "init", "check"] {
+        assert!(overview.contains(&format!("keelume {target} --help")));
+    }
+    // Ignore the summary beside each command and collect its indented syntax.
+    let commands = overview.split_once("Commands:\n").unwrap().1;
+    let mut listed: Vec<String> = Vec::new();
+    for line in commands.split_once("\nOptions:").unwrap().0.lines() {
+        if line.starts_with("   ") {
+            let row = listed.last_mut().unwrap();
+            row.push(' ');
+            row.push_str(line.trim());
+        } else if let Some(name) = line.split_whitespace().next() {
+            listed.push(name.to_owned());
+        }
+    }
+    let syntax = include_str!("../../../docs/REQUIREMENTS.md")
+        .replace("\r\n", "\n")
+        .split_once("\nkeelume.toml ")
+        .unwrap()
+        .0
+        .replace("\n  ", " ")
+        .replace("--format F]", "--format text|json|markdown]")
+        .replace("--evidence SPEC]", "--evidence CHECK=PATH|receipt=PATH]");
+    let mut pages = Vec::new();
+    for row in syntax
+        .lines()
+        .filter_map(|line| line.strip_prefix("keelume "))
+    {
+        let name = row.split_whitespace().next().unwrap();
+        if name.starts_with(['(', '<']) {
+            continue;
+        }
+        let mut usage = row.to_owned();
+        if !matches!(name, "init" | "doctor") {
+            usage.push_str(" [--governance-dir DIR]");
+        }
+        let page = offline_help(&[name]);
+        let synopsis = page
+            .split_once("Usage: keelume ")
+            .unwrap()
+            .1
+            .split("\n\n")
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(syntax_groups(&synopsis), syntax_groups(&usage), "{name}");
+        pages.push(synopsis);
+    }
+    listed.sort_unstable();
+    pages.sort_unstable();
+    assert_eq!(listed, pages);
+}
+
+#[test]
+fn invalid_help_forms_report_only_the_generic_error() {
+    let invocations: &[&[&str]] = &[
+        &["help"],
+        &["help", "check"],
+        &["--help", "check"],
+        &["--help", "-h"],
+        &["nosuch", "-h"],
+        &["review", "-h", "-h"],
+        &["check", "--help", "--run"],
+        &["check", "--run", "--help"],
+        &["check", "--evidence", "--help"],
+        &["init", "--in-repo", "-h"],
+        &["decide", "amend", "--help"],
+        &["impact", "HEAD", "HEAD", "-h"],
+        &["status", "--help", "--format", "json"],
+        &["doctor", "-h", "extra-canary"],
+    ];
+    for args in invocations {
+        let expected = (3, String::new(), INVALID_ARGUMENTS.to_owned());
+        assert_eq!(offline("invalid", args), expected, "{args:?}");
+    }
+}
+
+#[test]
+fn review_rejects_conflicting_options_and_invalid_conclusions_before_git() {
+    let review = [
+        "review",
+        "--wp",
+        "WP-001",
+        "--by",
+        "reader",
+        "--seat",
+        "maintainer",
+        "--requirement-coverage",
+        "pass",
+        "--verification-sufficiency",
+        "fail",
+    ];
+    for extra in [
+        &["--plan", "PLAN-001"][..],
+        &["--spec-only", "--candidate", "HEAD"],
+        &["--candidate", "HEAD", "--spec-only"],
+        &["--wp", "WP-002"],
+        &["--reason", "private-canary"],
+    ] {
+        let args = [&review[..], extra].concat();
+        assert_eq!(
+            run(&args),
+            (3, String::new(), INVALID_ARGUMENTS.into()),
+            "{args:?}"
+        );
+    }
+    for index in [8, 10] {
+        let mut bad = review;
+        bad[index] = "unverified";
+        assert_eq!(run(&bad), (3, String::new(), INVALID_ARGUMENTS.into()));
+    }
 }
 
 #[test]
@@ -138,6 +287,7 @@ fn invalid_invocations_are_configuration_errors_that_never_echo_arguments() {
         &["init", "--in-repo", "--governance-dir", "/private/canary"],
         &["init", "--governance-dir"],
         &["check", "extra-canary"],
+        &["check", "--quick-run"],
         &["check", "--run", "--run"],
         &["check", "--run=yes"],
         &["check", "--no-auto-receipts", "--no-auto-receipts"],

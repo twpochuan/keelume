@@ -19,6 +19,16 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P01 (GEN-01, GEN-02) C: `--help`, `-h` -> 0, usage naming `doctor`, no unshipped command; `-V`, `--version` -> 0,
   `keelume <version>`. N: no argument, `nosuch`, an unshipped command, `--version --help`, `doctor x`, a non-Unicode or
   canary argument -> 3, stdout empty, stderr only GEN-01's line.
+- P01a (GEN-01, GEN-03, GEN-04) C: outside Git with empty PATH, each command plus `-h` or `--help` -> 0,
+  identical usage for that command, exact options and repeatable forms, empty stderr. In a checkout with invalid
+  records and a private root override, get the same pages, no private values, no commands started and no writes.
+  N: `help`, `help check`, `--help check`, `nosuch -h`, `review -h -h`, `check --help --run`, `init --in-repo -h`
+  and `decide amend --help` -> 3 with GEN-01's line, empty stdout and no side effects.
+- P01b (GEN-01, INIT-01, CHECK-01, EVID-02, RUN-03) C: in a fresh project with HEAD, apply the `init` help
+  example. With just its named case passing in a JUnit report, import without automatic receipts -> 0.
+  N: replace it with a different passing case -> 2 `missing_required_id` for the example's required case.
+  Restore the original input -> 0. With HEAD distinct from the target branch, compare the defaults in `check` help
+  to the actual report. Check reuse against explicit inputs alone, and a blocked run with a known violation (P25).
 - P02 (GEN-03, DOCTOR-01) C: on each target, offline outside Git, `doctor` -> 0 with exactly its three lines. N: no
   `git` on `PATH` -> 3, stderr `keelume: Git is unavailable`.
 ## Setup, records, waivers and status
