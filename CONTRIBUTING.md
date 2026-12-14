@@ -220,7 +220,7 @@ you. A staged or tracked settings file gives exit 3 when judging or running in t
 
 | When a file appears | Effect on verification |
 | --- | --- |
-| A check writes a visible file | `tree_changed` voids the run. The leftover file can block the next run. |
+| A check adds or changes a visible product file | `tree_changed` voids the run. The leftover file can block the next run. |
 | A check already has an `output` file | Keelume can remove it before execution only if Git ignores it and neither HEAD nor the index tracks it. Local Keelume ignore alone can give exit 3 on the second run. |
 | `--report-dir` writes JSON and Markdown after judgment | Visible reports can affect the next check. Use a fresh directory outside the product and policy trees per attempt. |
 
