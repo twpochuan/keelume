@@ -1,7 +1,8 @@
-//! P01a and P01b exercise the examples printed by the binary in real Git checkouts.
+//! Exercise offline help and its examples in real Git checkouts.
 
-use super::fixture::{Demo, INV, PROJECT, Run, SECRET_CANARY, put};
-use super::{files_under, gaps, owed, taken};
+use super::fixture::{AS_OF, Demo, INV, PROJECT, Run, SECRET_CANARY, emit, put, status};
+use super::planned::{planned, setup};
+use super::{codes, files_under, gaps, owed, reported, taken};
 use serde_json::{Value, json};
 use std::fs;
 
@@ -90,17 +91,22 @@ fn p01b_init_example_requires_the_named_case() {
         "reports/tests.xml",
         "__pycache__/code.pyc",
         ".pytest_cache/log",
+        ".keelume-local.toml",
         ".keelume/evidence/EV-0123456789ab.json",
         ".keelume/.keelume.lock",
     ];
     let mut paths = vec![
         "check-ignore",
         "src/reports/search.py",
+        "src/reports/tests.xml",
+        "src/.keelume-local.toml",
+        "src/.keelume/evidence/EV-0123456789ab.json",
         "reports/summary.py",
     ];
     paths.extend(generated);
     let ignored = demo.scratch.git(&demo.dir, &paths);
     assert!(ignored.lines().eq(generated), "{ignored}");
+    assert!(init.contains("Keep .keelume-local.toml untracked"));
 
     let check = page(demo.keelume(&["check", "--help"]));
     let import = example(&check, "check --no-auto-receipts ");
@@ -144,6 +150,15 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         "Without --run, eligible receipts can fill gaps in imports.",
         "A check run now cannot borrow missing cases",
         "A blocked run starts no checks.",
+        "selection.targets",
+        "out_of_scope",
+        "allowed_paths",
+        "stale_review",
+        "Tests can read ignored inputs",
+        "Linked worktrees share Git's info/exclude",
+        "tree_changed",
+        "a fresh directory outside the worktree",
+        "On exit 3, an earlier PASS may still be on disk",
         "2 INCOMPLETE or CONFLICT. Known violations may also be present.",
     ] {
         assert!(text.contains(fact), "missing from check help: {fact}");
@@ -185,4 +200,90 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         gaps(&alone)[1],
         owed("INCOMPLETE", &["missing_required_id unit:demo::deny"])
     );
+}
+
+#[test]
+fn p01c_status_distinguishes_zero_pending_from_test_coverage() {
+    let demo = Demo::new("p01c-status", true, |_| {});
+    let help = page(demo.keelume(&["status", "-h"]));
+    assert!(help.contains("no obligations or only waived ones"));
+    assert!(help.contains("check --format json"));
+    let compact = status(&demo, &["--compact", "--format", "json"]).report(0);
+    assert_eq!(compact["pending_count"], 0);
+    let report = demo.check(&[&AS_OF[..], &["--run"]].concat()).report(0);
+    assert_eq!(report["execution"]["run"], "no_checks");
+    assert_eq!(report["obligations"][0]["input_indices"], json!([]));
+    assert_eq!(taken(&demo), "");
+}
+
+#[test]
+fn p01c_ignored_cache_leaves_the_neighboring_input_visible() {
+    let demo = setup("p01c-tool", |files| {
+        files
+            .get_mut(".gitignore")
+            .unwrap()
+            .push_str("/.example-tool/cache/\n");
+        files.insert(
+            "emit.py",
+            emit(
+                r#"from pathlib import Path
+config = Path(".example-tool/config.toml")
+enabled = not config.exists() or config.read_text().strip() != "enabled = false"
+shutil.copy("out/pass.xml" if enabled else "out/fail.xml", "out/unit.xml")
+"#,
+            ),
+        );
+    });
+    let clean = demo.check(&["--run"]).report(0);
+    put(&demo, ".example-tool/cache/state", "generated");
+    let cached = demo.check(&[]).report(0);
+    assert_eq!(cached["tree_sha"], clean["tree_sha"]);
+    assert_eq!(cached["inputs"][0]["source"], "automatic_receipt");
+    assert_eq!(taken(&demo), "emit.py\n");
+
+    put(&demo, ".example-tool/config.toml", "enabled = false");
+    let blocked = demo.check(&["--run"]).report(2);
+    assert_eq!(blocked["execution"]["run"], "blocked");
+    assert_eq!(
+        codes(&blocked, "findings"),
+        ["out_of_scope .example-tool/config.toml"]
+    );
+    assert_eq!(taken(&demo), "");
+
+    // Hiding an input from the snapshot does not hide it from the test process.
+    put(
+        &demo,
+        ".keelume-local.toml",
+        "ignore = [\".example-tool/config.toml\"]\n",
+    );
+    let fresh = demo
+        .check(&["--head", "HEAD", "--run", "--no-auto-receipts"])
+        .report(1);
+    assert_eq!(fresh["tree_sha"], clean["tree_sha"]);
+    assert_eq!(fresh["inputs"][0]["source"], "current_run");
+    assert_eq!(fresh["counts"]["failed"], 1);
+}
+
+#[test]
+fn p01c_visible_reports_can_block_the_next_run() {
+    let demo = planned("p01c-reports");
+    for dir in ["../first", "../second", "delivery"] {
+        let run = demo.check(&["--run", "--report-dir", dir]);
+        assert_eq!(run.report(0)["execution"]["run"], "attempted");
+        assert_eq!(
+            reported(&demo.dir.join(dir), "keelume-report.json"),
+            run.stdout
+        );
+        assert_eq!(taken(&demo), "emit.py\n");
+    }
+    let next = demo.check(&["--run"]).report(2);
+    assert_eq!(next["execution"]["run"], "blocked");
+    assert_eq!(
+        codes(&next, "findings"),
+        [
+            "out_of_scope delivery/keelume-report.json",
+            "out_of_scope delivery/keelume-report.md",
+        ]
+    );
+    assert_eq!(taken(&demo), "");
 }

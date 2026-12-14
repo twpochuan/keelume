@@ -27,6 +27,21 @@ Use this scenario to evaluate proposed changes to collaboration or evidence hand
 Today Git reports file conflicts, CI runs the selected candidate and the owner controls integration.
 Keelume checks the supplied versions and evidence. It cannot make a pair of green PRs safe to combine.
 
+## Tool independence
+
+Projects remain free to choose, introduce, replace and remove development tools. Keelume should work
+with existing build systems, test frameworks, evidence producers and collaboration methods.
+
+[Disposable outputs](../CONTRIBUTING.md#adding-a-tool) should be easy to separate from project changes.
+Changes that affect product behavior, verification quality, shared policy or project commitments must
+remain visible and reviewable.
+
+Prefer Git and native tool capabilities. Add Keelume-specific configuration only when a demonstrated
+integration need cannot be met reliably at lower cost.
+
+If a project changed its IDE, test runner, coding agent or development process tomorrow, what extra
+work would Keelume require? Which concrete mistake would that work prevent?
+
 ## Project commitments
 
 People and agents choose how to build and test within the project's constraints. Changing what counts as
@@ -68,12 +83,13 @@ receipt was rejected. Migrate readers of check reports before upgrading from v2.
 
 These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.
 
-1. **Test report handoffs.** Give contributors saved reports without the original conversation.
+1. **Test report handoffs.** Use a real change in a consuming project. Keep the native job and give
+   another contributor its original outputs and the check report without the original conversation.
    Can they distinguish a new run, a mapped import and a receipt lookup? Can they identify which
    producer assignments still need independent verification?
-2. **Explain avoidable work.** Explain why a WP restricts a path. Measure repeated executions,
-   review changes and extra records against mistakes caught. Keep whole-tree matching even for
-   documentation that a test might read.
+2. **Measure avoidable work.** On the next documentation change, compare repeated verification with
+   checking the final candidate once after native document checks. Count actual reruns, review work and
+   mistakes caught. Keep whole-tree matching while evaluating the cost. Tests can read documentation.
 3. **Measure handoff quality.** In a parallel trial, all eleven tests passed after a fix. Only the
    explicit check of the completed WP revealed a stale review. Keelume shows selected Plans and
    WPs in text and Markdown and warns about empty selections and unfinished prerequisites. Test whether
