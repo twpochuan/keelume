@@ -263,7 +263,7 @@ search = ["unit:test_case_insensitive"]
 
 Example .gitignore entries
 
-reports/
+/reports/tests.xml
 __pycache__/
 .pytest_cache/
 .keelume/evidence/
@@ -271,7 +271,8 @@ __pycache__/
 
 The filename matches the invariant ID. In unit:test_case_insensitive,
 unit names the check. The case must match one reported name or :: suffix.
-The report must remain untracked and ignored for repeated runs.
+Use a disposable, untracked, Git-ignored output file. Keelume removes
+the previous output before running the check.
 
 With HEAD available, keelume check --run runs the configured command.
 If this run omits the required case, it gives INCOMPLETE (exit 2)."#;
@@ -306,11 +307,12 @@ A native import alone has no binding to the candidate. A map requires
 --run and explicit receipts. Trust depends on the map producer.
 
 Output and policy
-  --format text|json|markdown  Default text. JSON uses check schema 2.
-  --report-dir DIR             Save JSON and Markdown. Ignored or external
-                               directories keep the product tree unchanged.
-  --as-of DATE                 YYYY-MM-DD. Default today in UTC.
-  --allow-unconfigured         Allow OBSERVED when no root is configured.
+  --format FORMAT          Default text. JSON uses check schema 2.
+  --report-dir DIR         Write or replace JSON and Markdown reports.
+                           Use an external directory or untracked,
+                           Git-ignored report files to keep the tree unchanged.
+  --as-of DATE             YYYY-MM-DD. Default today in UTC.
+  --allow-unconfigured     Allow OBSERVED when no root is configured.
 
 Exit codes
   0  PASS for the selected obligations, or OBSERVED without a policy.
@@ -322,17 +324,17 @@ Examples
   keelume check --base main --head HEAD --run
   keelume check --no-auto-receipts --evidence unit=reports/tests.xml"#;
 
-const STATUS: &str = r#"  --compact                    Summarize pending work and up to ten blocker IDs.
-  --role maker|verifier|owner   Select the actions shown by compact status.
-  --as-of DATE                  YYYY-MM-DD. Default today in UTC.
-  --format text|json|markdown   Default text.
-  --governance-dir DIR          Use records in a separate Git work tree.
+const STATUS: &str = r#"  --compact             Summarize pending work and up to ten blocker IDs.
+  --role ROLE           Select the actions shown by compact status.
+  --as-of DATE          YYYY-MM-DD. Default today in UTC.
+  --format FORMAT       Default text.
+  --governance-dir DIR  Use records in a separate Git work tree.
 
 Status runs no project checks. Exit 0 can include pending items.
 The role changes the displayed options and grants no authority."#;
 
-const IMPACT: &str = r#"  --format text|json|markdown  Default text.
-  --governance-dir DIR         Resolve both refs in the external records repo.
+const IMPACT: &str = r#"  --format FORMAT       Default text.
+  --governance-dir DIR  Resolve both refs in the external records repo.
 
 An unchanged definition can still have missing or failing evidence.
 Exit 0 means the comparison completed, even when definitions changed.

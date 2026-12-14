@@ -86,16 +86,21 @@ fn p01b_init_example_requires_the_named_case() {
             "format": "junit", "output": "reports/tests.xml"
         })
     );
-    let files = [
-        "check-ignore",
+    let generated = [
         "reports/tests.xml",
         "__pycache__/code.pyc",
         ".pytest_cache/log",
         ".keelume/evidence/EV-0123456789ab.json",
         ".keelume/.keelume.lock",
     ];
-    let ignored = demo.scratch.git(&demo.dir, &files);
-    assert!(ignored.lines().eq(files[1..].iter().copied()), "{ignored}");
+    let mut paths = vec![
+        "check-ignore",
+        "src/reports/search.py",
+        "reports/summary.py",
+    ];
+    paths.extend(generated);
+    let ignored = demo.scratch.git(&demo.dir, &paths);
+    assert!(ignored.lines().eq(generated), "{ignored}");
 
     let check = page(demo.keelume(&["check", "--help"]));
     let import = example(&check, "check --no-auto-receipts ");
