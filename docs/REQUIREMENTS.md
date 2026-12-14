@@ -115,7 +115,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - CHECK-02 Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
   `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured` unless using `--all-plans`.
   With a root, `--allow-unconfigured` is inert. A root on the base side alone exits 3.
-  Without an active INV: INCOMPLETE `no_active_commitments`. Each active INV surface is an obligation
+  With a configured root, if the head has neither an active INV nor an active Plan, add INCOMPLETE
+  `no_active_commitments` on the project ID, regardless of selection. Still judge every selected obligation
+  (WORK-01). Each active INV surface is an obligation
   `<INV>/<surface>`, PASS without a `missing` gap, else as its worst (EVID-02; `no_evidence`: a check without input).
 - CHECK-03 An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
   `scope`, dates, current `target_revision` and STORE-03 `target_digest` (else VIOLATION `unauthorized_exception`).

@@ -91,6 +91,44 @@ format = "junit"
     );
     put(&demo, "out/pass.xml", &complete);
     with_run(&demo, &A).report(0);
+
+    // An active Plan must retain its requirements even without an active WP.
+    for owned in [true, false] {
+        let other = setup(&format!("p34-owned-{owned}"), |files| {
+            two_plans(files);
+            edit(OTHER, "unit:demo::deny", "unit:demo::last")(files);
+            if owned {
+                edit(SECOND_WP, "active", "done")(files);
+            } else {
+                files.remove(SECOND_WP);
+            }
+        });
+        pass_review(&other, "PLAN-002");
+        let flags = [&WITH_PASS[..], &["--coverage"]].concat();
+        let all = [&A[..], &flags].concat();
+        let narrow = other.check(&[&A[1..], &flags].concat()).report(0);
+        assert_eq!(narrow["obligations"].as_array().unwrap().len(), 3);
+        let selected = other.check(&all).report(2);
+        let default = other.check(&flags).report(2);
+        assert_eq!(selected["obligations"], default["obligations"]);
+        let req = &selected["obligations"][3];
+        assert_eq!(req["id"], "REQ-02/api");
+        assert_eq!(
+            req["missing"],
+            json!([{"code":"missing_required_id","id":"unit:demo::last"}])
+        );
+        assert_eq!(req["cases"][0]["id"], "unit:demo::last");
+        assert_eq!(req["cases"][0]["matches"], json!([]));
+        put(&other, "out/pass.xml", &complete);
+        let full = other.check(&all).report(if owned { 0 } else { 2 });
+        assert_eq!(full["obligations"][3]["verdict"], "PASS");
+        assert_eq!(selected["findings"], full["findings"]);
+        if owned {
+            assert_eq!(full["findings"], json!([]));
+        } else {
+            assert_eq!(codes(&full, "findings"), ["unowned_requirement REQ-02"]);
+        }
+    }
 }
 
 #[test]

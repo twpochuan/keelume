@@ -175,6 +175,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   INVs checked. Repeating WP-001 changes nothing. N: omit the other Plan's case -> 2 `missing_required_id`,
   empty matches as in default selection. WP-001 alone or PLAN-001 alone -> 0. A missing second Plan review
   gives `missing_seat`. With `--run` schedule both Plans' checks even when only WP-001 grants paths.
+  With a done owner or no owner on the other active Plan, still check its REQ. Missing its distinct case -> 2
+  `missing_required_id` with empty matches. Supply the case -> 0 with a done owner. Without an owner -> 2
+  `unowned_requirement` even when the obligation passes. WP-001 alone still omits the other REQ.
 - P34a (WORK-04, REVIEW-02) P34 with the second Plan done or withdrawn, its WP active, a sibling WP done.
   C: omit both of these WPs -> 0, keeping the active WP's REQ alone from that Plan. N: a shared edit -> 2
   `unselected_overlap`. Name both active WPs under `--all-plans` -> 3 with a withdrawn parent. With a done parent
@@ -195,6 +198,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P34e (WORK-04, CHECK-06) C: name all relevant WPs with `--all-plans` -> 0, both lists after selection empty.
   N: move a file between paths covered by the named WP and two distinct omitted WPs respectively -> 2.
   Show both omitted IDs in both lists in text and saved Markdown. Count a changed gitlink as in P18c.
+- P34f (CHECK-02, WORK-01, WORK-04, STATUS-01) Planned without INVs, WP done. Check with `--wp WP-001`, also with
+  `--plan PLAN-001` or `--all-plans`. C: active Plan, passing run and receipt rereads -> 0. N: done Plan -> 2
+  `no_active_commitments` even though the REQ passes. With the WP active under that done Plan, after the run
+  `status --compact --coverage` -> 0, one verified obligation and one pending project blocker.
 ## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:

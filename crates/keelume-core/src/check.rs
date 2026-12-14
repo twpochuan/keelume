@@ -181,13 +181,15 @@ pub fn judge(
             add(&i.id, "open_issue", Verdict::Violation)
         }
     }
-    if report.obligations.is_empty() {
-        let subject = head.project.record.id.clone();
-        if head.plans.iter().any(|e| e.record.status == "active") {
-            outcomes.insert((subject, "empty_selection", None));
-        } else {
-            outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
-        }
+    let active_plan = head.plans.iter().any(|e| e.record.status == "active");
+    if !active_plan && active(head).next().is_none() {
+        outcomes.insert((
+            head.project.record.id.clone(),
+            "no_active_commitments",
+            Some(Verdict::Incomplete),
+        ));
+    } else if active_plan && report.obligations.is_empty() {
+        outcomes.insert((head.project.record.id.clone(), "empty_selection", None));
     }
     for (subject, code, verdict) in outcomes {
         match verdict {
