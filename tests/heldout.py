@@ -8,6 +8,9 @@ own test tools run on them unmodified, then exactly three calls of the compiled 
 llvm-tools components, CrateLens on PATH, the pytest of tests/fixtures/heldout/requirements.txt
 and Go. It checks every precondition of the three calls before it writes
 DIR/work/target/heldout/record.json, so a failure there spends no Keelume call.
+
+Heldout commands discard inherited `GIT_*` and `KEELUME_DIR` settings. Run them in an
+environment approved for direct access to the pinned public repositories.
 """
 
 from contextlib import nullcontext
@@ -22,7 +25,7 @@ import sys
 import tomllib
 from xml.etree import ElementTree
 
-from test_dogfood import check_fixture, check_report, expect, isolated_environment
+from test_dogfood import check_fixture, check_report, clean_environment, expect, isolated_environment
 
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "heldout"
@@ -80,7 +83,7 @@ def git(work, *args, stdin=None):
     """Git in the composed checkout, free of the host's settings, with a fixed identity and date."""
     command = ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0",
                "-c", "commit.gpgsign=false", *args]
-    return subprocess.run(command, cwd=work, env=os.environ | GIT, input=stdin, check=True,
+    return subprocess.run(command, cwd=work, env=clean_environment() | GIT, input=stdin, check=True,
                           capture_output=True, text=True).stdout.strip()
 
 
@@ -182,13 +185,14 @@ def produce(top):
     checks = tomllib.loads((work / ".keelume/keelume.toml").read_text(encoding="utf-8"))["checks"]
     (work / OUT).mkdir(parents=True)
     runs = []
+    environment = clean_environment() | PRODUCER_ENV
 
     def run(name, check, argv, code, output):
         # A producer without `output` prints into its file through its stdout descriptor; a
         # declared `output` is renamed so that each run keeps its own bytes.
         declared = checks[check].get("output")
         with (work / output).open("xb") if declared is None else nullcontext() as sink:
-            exit_code = subprocess.run(argv, cwd=work, env=os.environ | PRODUCER_ENV,
+            exit_code = subprocess.run(argv, cwd=work, env=environment,
                                        stdout=sink).returncode
         expect(exit_code == code, f"{name}: exit {exit_code}, expected {code}")
         if declared not in (None, output):
@@ -213,7 +217,7 @@ def produce(top):
 
     versions = {}
     for tool, argv in VERSIONS.items():
-        result = subprocess.run(argv, cwd=work, env=os.environ | PRODUCER_ENV,
+        result = subprocess.run(argv, cwd=work, env=environment,
                                 capture_output=True, text=True, check=True)
         versions[tool] = (result.stdout + result.stderr).strip().splitlines()[0]
     lens = Path(shutil.which("cratelens")).resolve().parent / "manifest.json"
