@@ -279,8 +279,19 @@ changes out.
   production items as errors. With `include_tests = false`, tests cannot keep an item alive.
   Implementations of external traits, including derives, count only on reachable types. Review fields
   and enum variants manually. Keep `publish = false` in every package.
-- **Specifications.** Document only observable CLI behavior. Keep `docs/REQUIREMENTS.md` within 260 lines
-  and `docs/CORPUS.md` within 190, both at most 120 columns wide. Leave out domain stories and Rust signatures.
+- **Specifications.** Describe only observable CLI behavior. Leave out domain stories and Rust signatures.
+  Keep both files within 120 columns. Never compress unrelated requirements or acceptance cases to fit a limit.
+  The guard reports total lines, entry counts and the longest entry for review. File totals have no cap.
+  - In `docs/REQUIREMENTS.md`, allow 45 lines before the first requirement, including headings, and 15 lines
+    per requirement such as `- RUN-03`.
+  - In `docs/CORPUS.md`, allow 10 lines for the opening, 15 each for `## Fixture` and `## Heldout gate`
+    including their headings, and 10 per case. Each fixed section ends before the next level-two heading
+    or at file end. Case IDs inside it are references. Closing hashes and a trailing parenthetical note
+    on a heading do not change the section name.
+  - Start entries in column one with a dash, one or more spaces or tabs, and the ID. Follow the ID and
+    optional colon with whitespace or the end of the line. Count `- P13` and `- P13b` separately.
+    Count physical lines from the entry marker through the line before the next entry, level-two heading
+    or end of file. Blank lines count.
 - **Dogfood.** Full CI runs [the fixture](tests/fixtures/dogfood/) through the [CLI test](tests/test_dogfood.py)
   on each host. Hand-written TOML files stay within 35 lines and never repeat check lists. Keep the pinned
   `policy_digest` in sync with fixture changes. The Linux integration job uses a temporary external root,

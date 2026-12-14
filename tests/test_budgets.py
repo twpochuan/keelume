@@ -221,26 +221,92 @@ class BudgetGuardTest(GuardTree):
             f"crates/keelume-core/src/{name}: banned core vocabulary 'booking'\n"
             for name in names))
 
-    def test_rejects_long_wide_or_missing_specifications(self):
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 260)
-        self.write("docs/CORPUS.md", ("x" * 119 + "\u00e9\n") * 190)
-        summary = "docs/REQUIREMENTS.md: 260 of 260 lines.\ndocs/CORPUS.md: 190 of 190 lines.\n"
-        self.assertIn(summary, self.scan(0))
-        self.write("docs/REQUIREMENTS.md", "narrow\n" + "x" * 121 + "\n")
+    def test_specification_limits_apply_per_entry_across_sections(self):
+        # Stay within the entry limits while exceeding the former file limits.
+        requirements = "".join(f"- TEST-{i:02} Rule\n" + "  detail\n" * 14 for i in range(18))
+        cases = "".join(f"- P{i:02} Case\n" + "  detail\n" * 9 for i in range(20))
+        self.write("docs/REQUIREMENTS.md", requirements + "## More\n- RUN-03 Another rule\n")
+        self.write("docs/CORPUS.md", cases + "## More\n- P13a Case\n- P13b Another case\n")
+        output = self.scan(0)
+        self.assertIn("docs/REQUIREMENTS.md: entries=19, lines=272, max entry 15/15", output)
+        self.assertIn("docs/CORPUS.md: entries=22, lines=203, max entry 10/10", output)
+
+    def test_top_level_entries_allow_spacing_and_an_optional_colon(self):
+        for gap, suffix in (("  ", ""), ("\t", ""), (" ", ":")):
+            for extra in (0, 1):
+                with self.subTest(gap=gap, suffix=suffix, extra=extra):
+                    self.write("docs/REQUIREMENTS.md", f"## Rules\n-{gap}REVIEW-04{suffix} Rule\n"
+                               + "  detail\n" * (14 + extra))
+                    self.write("docs/CORPUS.md", f"## Cases\n-{gap}P28{suffix} Case\n"
+                               + "  - P13 nested reference\n" + "  detail\n" * (8 + extra))
+                    output = self.scan(extra)
+                    self.assertIn("docs/REQUIREMENTS.md: entries=1,", output)
+                    self.assertIn("docs/CORPUS.md: entries=1,", output)
+                    if extra:
+                        self.assertIn("docs/REQUIREMENTS.md:2: REVIEW-04 has 16 lines, limit 15", output)
+                        self.assertIn("docs/CORPUS.md:2: P28 has 11 lines, limit 10", output)
+
+    def test_rejects_long_entries_at_section_and_file_boundaries(self):
+        self.write("docs/REQUIREMENTS.md", "# Rules\n- TEST-01 Rule\n" + "  detail\n" * 14 + "\n"
+                   + "## Next\n- TEST-02 Short\n")
+        self.write("docs/CORPUS.md", "- P13 Case\n- P13b Another\n" + "  detail\n" * 9 + "  last")
+        output = self.scan(1)
+        self.assertIn("docs/REQUIREMENTS.md:2: TEST-01 has 16 lines, limit 15", output)
+        self.assertIn("docs/CORPUS.md:2: P13b has 11 lines, limit 10", output)
+
+    def test_specification_block_limits_include_their_headings(self):
+        for extra in (0, 1):
+            with self.subTest(extra=extra):
+                self.write("docs/REQUIREMENTS.md", "# Rules\n## Commands and records\n"
+                           + "format\n" * (43 + extra) + "- GEN-01 Rule\n")
+                self.write("docs/CORPUS.md", "intro\n" * (10 + extra)
+                           + "## Fixture\n- Planned: a variant\n" + "detail\n" * (13 + extra)
+                           + "## Cases\n- P01 Case\n## Heldout gate\n- H-1: original\n"
+                           + "detail\n" * (13 + extra))
+                output = self.scan(extra)
+                if extra:
+                    self.assertIn("opening has 46 lines, limit 45", output)
+                    self.assertIn("opening has 11 lines, limit 10", output)
+                    self.assertIn("Fixture has 16 lines, limit 15", output)
+                    self.assertIn("Heldout gate has 16 lines, limit 15", output)
+
+    def test_fixed_sections_count_case_references_until_the_next_heading_or_eof(self):
+        for extra in (0, 1):
+            with self.subTest(extra=extra):
+                self.write("docs/CORPUS.md", "## Fixture ##\n- P13 uses this variant\n"
+                           + "detail\n" * (13 + extra)
+                           + "## Fixture examples\n- P13 Case\n## Heldout gate (Slice 2)\n"
+                           + "detail\n" * (13 + extra) + "- P13 covers the original\n")
+                output = self.scan(extra)
+                self.assertIn("docs/CORPUS.md: entries=1,", output)
+                self.assertIn("max entry 1/10", output)
+                if extra:
+                    self.assertIn("docs/CORPUS.md:1: Fixture has 16 lines, limit 15", output)
+                    self.assertIn("docs/CORPUS.md:19: Heldout gate has 16 lines, limit 15", output)
+
+    def test_specification_width_counts_characters_including_trailing_spaces(self):
+        self.write("docs/REQUIREMENTS.md", "x" * 119 + "\u00e9\n")
+        self.write("docs/CORPUS.md", "x" * 119 + " \n")
+        self.scan(0)
+        self.write("docs/REQUIREMENTS.md", "narrow\n" + ("x" * 121 + "\n") * 2)
         self.write("docs/CORPUS.md", "x" * 118 + "   \n")
         output = self.scan(1)
-        wide = "1 lines wider than 120 columns, first at line"
-        self.assertIn(f"docs/REQUIREMENTS.md: {wide} 2", output)
-        self.assertIn(f"docs/CORPUS.md: {wide} 1", output)
-        self.write("docs/REQUIREMENTS.md", "requirement\n" * 261)
-        self.assertIn("docs/REQUIREMENTS.md: 261 lines; the cap is 260", self.scan(1))
-        self.write("docs/REQUIREMENTS.md", "narrow\n" + ("x" * 121 + "\n") * 2)
-        expected = "docs/REQUIREMENTS.md: 2 lines wider than 120 columns, first at line 2"
-        self.assertIn(expected, self.scan(1))
-        self.write("docs/CORPUS.md", "case\n" * 191)
-        self.assertIn("docs/CORPUS.md: 191 lines; the cap is 190", self.scan(1))
-        (self.root / "docs" / "CORPUS.md").unlink()
-        self.assertIn("docs/CORPUS.md: the specification is missing", self.scan(1))
+        self.assertIn("docs/REQUIREMENTS.md: 2 lines wider than 120 columns, first at line 2", output)
+        self.assertIn("docs/CORPUS.md: 1 lines wider than 120 columns, first at line 1", output)
+
+    def test_reports_each_missing_specification(self):
+        for name in ("REQUIREMENTS.md", "CORPUS.md"):
+            (self.root / "docs" / name).unlink()
+        output = self.scan(1)
+        for name in ("REQUIREMENTS.md", "CORPUS.md"):
+            self.assertIn(f"docs/{name}: the specification is missing", output)
+
+    def test_checked_in_specifications_pass(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            problems = load_guard(SOURCE).check_specifications(SOURCE.parents[1])
+        self.assertEqual(problems, [])
+        for limit in (15, 10):
+            self.assertRegex(output.getvalue(), rf"entries=[1-9]\d*, lines=\d+, max entry [1-9]\d*/{limit}\b")
 
     def test_the_caps_match_the_owner_table_and_slice_4_is_active(self):
         guard = load_guard(SOURCE)
@@ -276,8 +342,8 @@ class BudgetGuardTest(GuardTree):
                          "Budget 'reset': 1 of 450 production code lines in 1 of 12 production "
                          "files; 0 test code lines.\n"
                          "Direct dependencies: none.\n"
-                         "docs/REQUIREMENTS.md: 1 of 260 lines.\n"
-                         "docs/CORPUS.md: 1 of 190 lines.\n"
+                         "docs/REQUIREMENTS.md: entries=0, lines=1, max entry 0/15.\n"
+                         "docs/CORPUS.md: entries=0, lines=1, max entry 0/10.\n"
                          "crates/keelume-core/src/blob.bin: banned core vocabulary 'booking'\n")
 
     def test_checks_the_checkout_that_holds_the_guard_without_an_argument(self):
