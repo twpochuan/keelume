@@ -199,6 +199,10 @@ editor = ["pytest:test_save", "pytest:test_save_offline"]
 out of Git. Commit shared policy and requirements. When [adding a tool](CONTRIBUTING.md#adding-a-tool),
 keep its inputs visible. Tests can still read ignored files.
 
+If an old rule ignores all of `.keelume/`, inspect the directory for private files first.
+Replace the broad rule with the narrow exclusions below, then stage the two shared TOML files
+by name and [verify the commit](CONTRIBUTING.md#what-travels-with-a-handoff).
+
 If you copied `reports/` from an earlier example, replace it with `/reports/tests.xml`.
 Keeping both rules still hides untracked source files under directories such as `src/reports/`.
 
@@ -635,7 +639,8 @@ commit for `--head`, disables automatic receipts and rules out `--run` and expli
 | Split work across contributors | Use a Plan and scoped WPs if you need to check ownership, dependencies or reviews. |
 
 Changing only the required test list needs a matching decision. The invariant's revision can stay
-the same. If the runner needs extra setup to export a supported report, allow time to maintain it.
+the same. An existing script can [report named cases](CONTRIBUTING.md#named-cases-from-a-script)
+in one run. If that needs extra setup, allow time to maintain it.
 
 In our [handoff trial](docs/ROADMAP.md#what-the-handoff-trial-changed), incoming agents could distinguish
 a missing test from an authorized cancellation with either a one-page decision log or Keelume.
