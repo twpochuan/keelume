@@ -39,6 +39,7 @@ only when selected.
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
+| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-help](.keelume/work/WP-help.toml) | Discover commands offline and run the printed examples |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-tool-handoff](.keelume/work/WP-tool-handoff.toml) | Keep tool inputs visible and interpret saved results |
 
@@ -225,14 +226,20 @@ whole tool directory can leave a passing receipt eligible while the next run fai
 Even `--head HEAD --run --no-auto-receipts` runs in the checkout where the child can read ignored files.
 Use a fresh checkout with controlled inputs for independent verification.
 
-Check both contributors' worktrees before changing exclusions. With that rule only the cache should match.
-Use `git diff --name-status "$BASE"` as well to see committed and tracked changes since the agreed base.
+Check both contributors' worktrees before changing exclusions.
+Inspect the matching patterns. Only the cache should be ignored.
+At each worktree root, set `BASE` to the agreed commit. Use the diff to identify tracked paths
+for inspection, including both sides of renames. Check status for visible untracked files.
 
 ```sh
-git status --short --untracked-files=all
+git diff --ignore-submodules=none --no-renames --name-status "$BASE" --
+git -c status.showUntrackedFiles=normal status --short --untracked-files=all --ignore-submodules=none
 git rev-parse --path-format=absolute --git-path info/exclude
 git check-ignore -v -- .example-tool/cache/state.db .example-tool/config.toml
 ```
+
+By default, `git check-ignore` skips tracked paths. Add `--no-index` to inspect matching
+rules for them. A pattern starting with `!` can re-include a path.
 
 Linked worktrees share Git's `info/exclude` even though their attempt markers are separate. A separate
 clone has its own exclude file. Keep private scratch outside the checkout. For shared output, review a
@@ -246,12 +253,19 @@ Git can still hide untracked files even inside those paths. Add `/.keelume-local
 `.gitignore` before staging. `init` leaves it to you. A staged or tracked settings file gives exit 3
 when judging or running in the worktree.
 
-A check can read a hidden input, including a file under an unnamed done WP. Older builds could also
+Verify that each required submodule is initialized at its recorded commit and check its worktree
+and inputs separately. A clean root status can miss nested changes, ignored inputs and edits hidden
+by index flags. A check can read inputs outside the product snapshot and leave a passing receipt
+eligible after those inputs change.
+
+A local exclusion can also hide an input under an unnamed done WP. Older builds could also
 miss inputs under unselected active WPs. If this may have happened, old receipts cannot tell you
 which files a check read. Correct the exclusions and use a clean checkout with controlled inputs.
 Run `keelume check --base "$BASE" --run --no-auto-receipts` against the agreed base. Verify
 `execution.checks` and `current_run` inputs for the expected checks before relying on the result.
-This rerun cannot validate a previously committed receipt or establish what ran on another host.
+Use the fresh result. A local rerun leaves committed receipts unchanged and cannot establish what
+ran on another host. An in-repo `check --head HEAD` without `--run` can still credit an older receipt
+from that commit. Review affected closures separately.
 
 | When a file appears | Effect on verification |
 | --- | --- |
@@ -586,3 +600,32 @@ For changes to shared judgment, verify that the affected commands follow the sam
 In an isolated copy, invert one shared rule, rebuild the CLI and compare each affected command, report
 and written record with the original. Include an unaffected control. Keep the mutation out of production.
 Record the commands, outcomes and any limits in the PR.
+
+### Did the protection change?
+
+A test can keep its name after losing its assertion. An architecture check can pass after a rule
+disappears. Keelume can still match the requested evidence in both cases.
+
+Use the agreed review base and topic head for the first comparison. For the second, use the actual
+target commit and the merge candidate built from that target and the reviewed head. Verify both pairs
+against the review or build record. Recreate the candidate if either input changes.
+Run both comparisons from the repository root.
+
+```sh
+git diff --ignore-submodules=none --no-renames --name-status -z "$BASE" "$HEAD" --
+git diff --ignore-submodules=none --no-renames --name-status -z "$TARGET" "$MERGE" --
+```
+
+Read each status and path as separate NUL-delimited fields. A move to a new path shows
+a deletion and an addition. An existing destination may appear modified or unchanged.
+Inspect the patches for changed or removed rules, waivers, test registration, fixtures and assertions,
+including both sides of moves. Comparing the topic head with the merge alone can hide the topic's edits.
+
+For matching native environments and scenarios, compare the original CrateLens JSON reports for
+each pair. For example, run `cratelens diff target.json merged.json --format markdown`. Read the
+policy, waivers and scope section even if both reports say PASS. Exit zero means the diff completed.
+
+For a changed assertion, try the candidate test against a known faulty implementation in an isolated
+checkout. Confirm it fails for the expected behavior and passes on the fix. A build error does not
+demonstrate that the assertion works. If the old defect passes, show the result to the independent
+reviewer. Keep intentional changes to the commitment explicit for the owner.
