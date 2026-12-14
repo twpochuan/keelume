@@ -92,10 +92,18 @@ below shows both paths.
 ![Linux x86_64 and ARM64](https://img.shields.io/badge/Linux-x86__64%20%7C%20ARM64-FCC624?logo=linux&logoColor=black)
 ![Windows x86_64 MSVC](https://img.shields.io/badge/Windows-x86__64%20MSVC-0078D6)
 
-Download the [v2.1.0 archive](https://github.com/twpochuan/keelume/releases/tag/v2.1.0) for your platform.
-Linux requires glibc 2.35 or later. Compare the archive's SHA-256 with
-[SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v2.1.0/SHA256SUMS) before extracting.
-Put `keelume` on your PATH and run `keelume doctor` to check the binary and Git.
+**Upgrading from v2?** If you read JSON from `check`,
+[migrate your reader to schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2) first.
+Existing policies and receipts need no conversion.
+
+Choose a **v3.0.0** binary for your platform or build it from source.
+
+- **Download.** Look for v3.0.0 on the [Releases page](https://github.com/twpochuan/keelume/releases).
+  Verify the archive's SHA-256 against `SHA256SUMS` from the same release before extracting it.
+  Linux requires glibc 2.35 or later.
+- **Build.** Run `cargo build --release --locked` in this checkout. The binary is in `target/release/`.
+
+Put `keelume` on your PATH. Run `keelume --version` to confirm `keelume 3.0.0` and `keelume doctor` to check Git.
 
 <details>
 <summary><strong>Run the CSV example from scratch, entirely on your machine</strong></summary>
@@ -370,7 +378,7 @@ Other tests can fail. Keep running the full suite and reviewing the assertions.
 Use `--run` for fresh evidence. If a check runs and misses a required test, Keelume flags the gap.
 By default, a matching receipt from an earlier run can fill a gap in an imported report.
 To check the saved pytest report on its own, run this immediately after step 2 of the
-[CSV example](#try-it-locally). The option requires a build from this checkout and is unavailable in v2.1.0.
+[CSV example](#try-it-locally).
 
 ```sh
 keelume check --no-auto-receipts --evidence pytest=reports/tests.xml
@@ -382,13 +390,14 @@ Keelume reports `pytest:test_quoted_comma` as missing and exits 2 without rerunn
 Keelume only knows the requirements you record. It cannot judge whether a test proves a behavior.
 Receipts are unsigned, and names on decisions and reviews are declarations.
 
-If one job runs tests and another imports the reports, a build from this checkout can
-[check the commit and report assignments](CONTRIBUTING.md#verify-report-assignments)
-with `--evidence-map`. Keep the original map from a trusted producer. This option is unavailable in v2.1.0.
+If one job runs tests and another imports the reports, use `--evidence-map` to
+[check the commit and report assignments](CONTRIBUTING.md#verify-report-assignments).
+Keep the original map from a trusted producer.
 
-To see which checks ran and which receipts counted for each requirement, use `check --format json`.
-This checkout writes [check schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2).
-The published v2.1.0 binary writes schema 1.
+Capture the result when you run the checks. Use `keelume check --run --format json` to see which checks
+Keelume attempted and which inputs each requirement cites. Add `--report-dir DIR` to the same command
+to save `DIR/keelume-report.json`.
+A later `keelume check --format json` makes a new judgment and can reuse receipts.
 
 ## When is it worth the upkeep?
 
