@@ -36,6 +36,8 @@ mod fixture;
 mod git_cases;
 #[path = "corpus/guard.rs"]
 mod guard;
+#[path = "corpus/help.rs"]
+mod help;
 #[path = "corpus/receipts.rs"]
 mod receipts;
 #[path = "corpus/reports.rs"]

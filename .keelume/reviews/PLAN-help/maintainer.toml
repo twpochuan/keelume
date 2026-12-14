@@ -1,0 +1,15 @@
+schema_version = 1
+target = "PLAN-help"
+target_revision = 1
+target_digest = "8bdb0dfdc6d37c616bb94519f9939653bff0800a6daf27ef4d5be5509f2f6a02"
+seat = "maintainer"
+reviewer = "help-spec"
+scope = "spec"
+notes = "Independent AI spec review of 7acdf14. GEN-01 and P01a/P01b cover all seven commands, offline safety and working examples. Separate P13/P25 controls distinguish receipt credit and blocked runs. Syntax and comparison checks use the public contract and observed schema 2 results. WP-help owns the requirement and covers exactly the nine product paths."
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-help]
+requirement = "7e34272a19355752586e63dd01b6531fe9f62c84eee7ecebe90a42bcfc019af9"
+verification = "60477a00fbecc70b366e0111a49c550ad5c77c3101d5555ffb2c8b23da9ef89c"

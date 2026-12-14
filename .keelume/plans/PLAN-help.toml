@@ -1,0 +1,18 @@
+schema_version = 1
+id = "PLAN-help"
+revision = 1
+title = "Explain the CLI without changing project state"
+status = "active"
+authors = ["help-agent"]
+
+[[requirements]]
+id = "REQ-help"
+revision = 1
+summary = "Inspect commands without side effects and distinguish current evidence from saved results at handoff."
+surfaces = ["inspection", "evidence"]
+[requirements.positive_checks]
+inspection = ["tests:keelume-cli::corpus::help::p01a_help_ignores_records_and_leaves_the_checkout_untouched"]
+evidence = ["tests:keelume-cli::corpus::receipts::p13_a_receipt_that_a_run_wrote_credits_without_a_run_and_is_reused_at_h2"]
+[requirements.negative_checks]
+inspection = ["tests:keelume-cli::cli::invalid_help_forms_report_only_the_generic_error"]
+evidence = ["tests:keelume-cli::corpus::reports::p25_missing_evidence_does_not_hide_unauthorized_changes"]

@@ -2,43 +2,13 @@
 
 use keelume_core::root::{is_date, is_name};
 use keelume_model::records::{Action, Decision, Rebind, Review};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::path::PathBuf;
+use usage::is_value;
 
-pub(crate) const HELP: &str = "\
-Keelume checks project commitments, change scope and verification evidence.
-
-Usage: keelume <COMMAND>
-
-Commands:
-  init           Create the governance root with only keelume.toml
-                 [--in-repo | --governance-dir DIR]
-  status         List record digests, exception states and pending items of the root
-                 [--compact] [--role maker|verifier|owner] [--as-of DATE]
-                 [--format text|json|markdown] [--governance-dir DIR]
-  check          Judge a change against the active commitments of the root
-                 [--base REF] [--head REF|WORKTREE] [--run] [--allow-unconfigured]
-                 [--as-of DATE] [--evidence CHECK=PATH|receipt=PATH]... [--report-dir DIR]
-                 [--format text|json|markdown] [--governance-dir DIR]
-                 [--plan ID] [--wp ID]... [--no-auto-receipts] [--evidence-map FILE]
-                 Use --no-auto-receipts to count only this run and explicit evidence.
-                 Use --evidence-map with --head REF and only native reports to verify
-                 their check IDs and SHA-256 digests against a trusted producer map.
-                 Use an ignored or external report directory to keep the tree unchanged.
-  impact         Compare requirement and verification digests at BASE HEAD [--format text|json|markdown]
-  decide         amend|withdraw|exception|approve|rebind|release --target ID --by ACTOR --reason TEXT
-                 [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
-  review         Review --plan ID or --wp ID with --seat SEAT --by ACTOR
-                 --requirement-coverage pass|fail --verification-sufficiency pass|fail
-                 [--spec-only | --candidate REF] [--finding JSON]... [--notes TEXT]
-  doctor         Report the Keelume version, the native target and the Git version
-
-Options:
-  --governance-dir DIR   Select an external root for init, check, status, impact, decide or review
-  -h, --help     Print help
-  -V, --version  Print version";
+mod usage;
 
 pub(crate) enum Command {
-    Help,
+    Help(String),
     Version,
     Doctor,
     /// `init`: whether `--in-repo` is given, and the `--governance-dir`.
@@ -89,89 +59,85 @@ pub(crate) enum Format {
 }
 
 pub(crate) fn parse(args: &[&str]) -> Option<Command> {
+    let (&name, rest) = args.split_first()?;
     match args {
-        ["-h" | "--help"] => Some(Command::Help),
-        ["-V" | "--version"] => Some(Command::Version),
-        ["doctor"] => Some(Command::Doctor),
-        ["init"] => Some(Command::Init(false, None)),
-        ["init", "--in-repo"] => Some(Command::Init(true, None)),
-        ["init", "--governance-dir", dir] if is_value(dir) => {
-            Some(Command::Init(false, Some(PathBuf::from(dir))))
-        }
-        ["status", rest @ ..] => judgment(rest, "status"),
-        ["check", rest @ ..] => judgment(rest, "check"),
-        ["impact", a, b, rest @ ..] if is_value(a) && is_value(b) => {
-            let Command::Check(flags) = judgment(rest, "impact")? else {
+        ["-h" | "--help"] => return Some(Command::Help(usage::overview())),
+        ["-V" | "--version"] => return Some(Command::Version),
+        _ => (),
+    }
+    let page = usage::COMMANDS.iter().find(|p| p.name == name)?;
+    if matches!(rest, ["-h" | "--help"]) {
+        return Some(Command::Help(page.help()));
+    }
+    match (name, rest) {
+        ("doctor", []) => Some(Command::Doctor),
+        ("init", _) => match page.options(rest)?.as_slice() {
+            [] => Some(Command::Init(false, None)),
+            [("--in-repo", _)] => Some(Command::Init(true, None)),
+            [("--governance-dir", dir)] => Some(Command::Init(false, Some(PathBuf::from(dir)))),
+            _ => None,
+        },
+        ("status" | "check", _) => judgment(page.options(rest)?, name == "status"),
+        ("impact", [a, b, rest @ ..]) if is_value(a) && is_value(b) => {
+            let Command::Check(flags) = judgment(page.options(rest)?, false)? else {
                 return None;
             };
             Some(Command::Impact(a.to_string(), b.to_string(), flags))
         }
-        ["review", rest @ ..] => writer(None, rest),
-        ["decide", action, rest @ ..] => writer(Some(action), rest),
+        ("review", _) => writer(None, page.options(rest)?),
+        ("decide", [action, rest @ ..]) if usage::ACTIONS.contains(action) => {
+            writer(Some(action), page.options(rest)?)
+        }
         _ => None,
     }
 }
 
-fn is_value(value: &str) -> bool {
-    !value.is_empty() && !value.starts_with('-')
-}
-
 /// Parse once into the shared judgment, keeping the defaults for flags absent from `status`.
-fn judgment(args: &[&str], kind: &str) -> Option<Command> {
-    let status = kind == "status";
+fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
     let mut check = Check {
-        base: "HEAD".to_owned(),
+        base: usage::BASE.to_owned(),
         ..Check::default()
     };
     let mut compact = false;
-    let mut seen = BTreeSet::new();
-    let mut args = args.iter().copied();
-    while let Some(flag) = args.next() {
-        let mut value = || args.next().filter(|v| is_value(v));
+    for (flag, value) in options {
         match flag {
-            "--wp" if kind == "check" => check.wps.push(value()?.into()),
-            "--evidence" if kind == "check" => {
-                // A check name may start with a dash.
-                let (name, path) = args.next()?.split_once('=')?;
+            "--wp" => check.wps.push(value.into()),
+            "--evidence" => {
+                let (name, path) = value.split_once('=')?;
                 if name.is_empty() || path.is_empty() {
                     return None;
                 }
                 check.evidence.push((name.to_owned(), PathBuf::from(path)));
             }
-            _ if !seen.insert(flag) => return None,
-            "--governance-dir" => check.governance_dir = Some(value()?.into()),
-            "--plan" if kind == "check" => check.plan = Some(value()?.into()),
-            "--as-of" if kind != "impact" => {
-                check.as_of = Some(value().filter(|d| is_date(d))?.to_owned())
-            }
+            "--governance-dir" => check.governance_dir = Some(value.into()),
+            "--plan" => check.plan = Some(value.into()),
+            "--as-of" if is_date(value) => check.as_of = Some(value.into()),
             "--format" => {
-                check.format = match value()? {
+                check.format = match value {
                     "text" => Format::Text,
                     "json" => Format::Json,
                     "markdown" => Format::Markdown,
                     _ => return None,
                 };
             }
-            "--compact" if status => compact = true,
-            "--role" if status => match value()? {
-                role @ ("maker" | "verifier" | "owner") => check.role = role.into(),
-                _ => return None,
-            },
-            "--base" if kind == "check" => check.base = value()?.to_owned(),
-            "--head" if kind == "check" => {
-                let head = value()?;
-                check.head = (head != "WORKTREE").then(|| head.to_owned());
+            "--compact" => compact = true,
+            "--role" => check.role = value.into(),
+            "--base" => {
+                check.base_explicit = true;
+                check.base = value.to_owned();
             }
-            "--allow-unconfigured" if kind == "check" => check.allow_unconfigured = true,
-            "--run" if kind == "check" => check.run = true,
-            "--no-auto-receipts" if kind == "check" => check.no_auto_receipts = true,
-            "--evidence-map" if kind == "check" => check.evidence_map = Some(value()?.into()),
-            "--report-dir" if kind == "check" => check.report_dir = Some(value()?.into()),
+            "--head" => {
+                check.head_explicit = true;
+                check.head = (value != usage::WORKTREE).then(|| value.to_owned());
+            }
+            "--allow-unconfigured" => check.allow_unconfigured = true,
+            "--run" => check.run = true,
+            "--no-auto-receipts" => check.no_auto_receipts = true,
+            "--evidence-map" => check.evidence_map = Some(value.into()),
+            "--report-dir" => check.report_dir = Some(value.into()),
             _ => return None,
         }
     }
-    check.base_explicit = seen.contains("--base");
-    check.head_explicit = seen.contains("--head");
     if check.evidence_map.is_some() {
         if check.head.is_none()
             || check.run
@@ -189,22 +155,16 @@ fn judgment(args: &[&str], kind: &str) -> Option<Command> {
     })
 }
 
-fn writer(action: Option<&str>, args: &[&str]) -> Option<Command> {
-    let mut args = args.iter().copied();
+fn writer(action: Option<&str>, options: Vec<(&str, &str)>) -> Option<Command> {
     let mut fields = std::collections::BTreeMap::new();
     let mut findings = Vec::new();
     let mut moves = Vec::new();
-    while let Some(key) = args.next() {
-        let v = if key == "--spec-only" {
-            "spec"
-        } else {
-            args.next().filter(|v| is_value(v))?
-        };
+    for (key, v) in options {
         match key {
-            "--finding" if action.is_none() && v.trim_start().starts_with('{') => {
+            "--finding" if v.trim_start().starts_with('{') => {
                 findings.push(serde_json::from_str(v).ok()?)
             }
-            "--rebind" if action.is_some() => {
+            "--rebind" => {
                 let (from, to) = v.split_once('=')?;
                 if !is_name(from) || !is_name(to) {
                     return None;
@@ -214,8 +174,9 @@ fn writer(action: Option<&str>, args: &[&str]) -> Option<Command> {
                     to: to.into(),
                 });
             }
-            _ if fields.insert(key, v.to_string()).is_some() => return None,
-            _ => (),
+            _ => {
+                fields.insert(key, v.to_string());
+            }
         }
     }
     let dir = fields.remove("--governance-dir").map(Into::into);
@@ -252,23 +213,15 @@ fn writer(action: Option<&str>, args: &[&str]) -> Option<Command> {
         }
         let candidate = fields.remove("--candidate");
         let spec = fields.remove("--spec-only").is_some();
-        if spec && candidate.is_some() {
-            return None;
-        }
         let implementation = !spec && (wp || candidate.is_some());
-        let mut conclusion = |key| {
-            fields
-                .remove(key)
-                .filter(|s| matches!(s.as_str(), "pass" | "fail"))
-        };
         let r = Review {
             target,
             target_revision: 0,
             target_digest: String::new(),
             reviewer: by,
             findings,
-            requirement_coverage: conclusion("--requirement-coverage")?,
-            verification_sufficiency: conclusion("--verification-sufficiency")?,
+            requirement_coverage: fields.remove("--requirement-coverage")?,
+            verification_sufficiency: fields.remove("--verification-sufficiency")?,
             seat: fields.remove("--seat")?,
             notes: fields.remove("--notes"),
             scope: if implementation {

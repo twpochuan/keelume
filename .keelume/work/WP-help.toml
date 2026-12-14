@@ -1,0 +1,23 @@
+schema_version = 1
+id = "WP-help"
+revision = 1
+plan = "PLAN-help"
+title = "Share command syntax with offline help and exercise the printed examples"
+status = "done"
+authors = ["help-agent"]
+depends_on = []
+owns = ["REQ-help"]
+in_scope = ["Argument parsing", "Offline help", "CLI acceptance cases", "Architecture declarations"]
+out_of_scope = ["Verdict or receipt changes", "New commands", "Project scaffolding", "CI and release changes"]
+allowed_paths = [
+  "cratelens.toml",
+  "crates/keelume-cli/src/args.rs",
+  "crates/keelume-cli/src/args/usage.rs",
+  "crates/keelume-cli/src/lib.rs",
+  "crates/keelume-cli/tests/cli.rs",
+  "crates/keelume-cli/tests/corpus.rs",
+  "crates/keelume-cli/tests/corpus/help.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []
