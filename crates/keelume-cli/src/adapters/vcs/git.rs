@@ -402,6 +402,8 @@ pub(crate) fn hidden(top: &Path) -> Result<Vec<String>, String> {
 pub(crate) fn dirty_submodules(top: &Path) -> Result<Vec<String>, String> {
     let args = [
         "--no-optional-locks",
+        "-c",
+        "status.showUntrackedFiles=normal",
         "status",
         "--porcelain=v2",
         "-z",

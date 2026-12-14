@@ -68,6 +68,24 @@ fn submodule_edits_and_untracked_files_preclude_a_clean_receipt() {
     write(&demo.dir.join("vendor lib/file"), "original\n");
     with_run(&demo, &["--head", "HEAD"]).report(0);
     assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+
+    // Git runs status inside the submodule with its own untracked-file setting.
+    git(&[
+        "-C",
+        "vendor lib",
+        "config",
+        "status.showUntrackedFiles",
+        "no",
+    ]);
+    assert_eq!(taken(&demo), "emit.py\nemit.py\n");
+    let before = snapshot(&demo.dir.join(".git"), "index");
+    write(&demo.dir.join("vendor lib/new"), "changed\n");
+    let dirty = demo.check(&[]).report(2);
+    assert_eq!(codes(&dirty, "findings"), ["dirty_submodule vendor lib"]);
+    with_run(&demo, &["--head", "HEAD"]).config_error();
+    assert_eq!(taken(&demo), "");
+    assert_eq!(snapshot(&demo.dir.join(".git"), "index"), before);
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
 }
 
 #[test]
