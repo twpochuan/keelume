@@ -24,7 +24,7 @@ def docs_only(event_name, event, candidate_version=""):
 
     # Include the deleted source when code moves to a documentation path.
     diff = subprocess.run(
-        ["git", "diff", "--no-renames", "--name-only", "-z", *revisions, "--"],
+        ["git", "diff", "--ignore-submodules=none", "--no-renames", "--name-only", "-z", *revisions, "--"],
         stdout=subprocess.PIPE,
     )
     if diff.returncode or not diff.stdout:

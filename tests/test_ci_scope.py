@@ -70,6 +70,27 @@ class ScopeTest(unittest.TestCase):
         self.check(False, "push", dict(push, after=self.base))
         self.check(False, "workflow_dispatch", {})
 
+    def test_ignored_gitlink_still_requires_full_ci(self):
+        self.commit("lib.rs")
+        self.git("clone", "-q", ".", "../source")
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", "../source", "vendor lib")
+        self.git("config", "-f", ".gitmodules", "submodule.vendor lib.ignore", "all")
+        base = self.commit("README.md")
+        docs = self.commit("README.md")
+        self.git("-C", "vendor lib", "checkout", "-q", "--detach", "HEAD^")
+        self.git("add", "-f", "vendor lib")
+        mixed = self.commit("README.md")
+
+        self.git("clone", "-q", "--no-recurse-submodules", ".", "../ci")
+        self.repo = self.root / "ci"
+        self.assertTrue(self.git("submodule", "status").startswith("-"))
+        for head, expected in ((docs, True), (mixed, False)):
+            with self.subTest(event="pull_request", docs_only=expected):
+                pr = {"base": {"sha": base}, "head": {"sha": head}}
+                self.check(expected, "pull_request", {"action": "synchronize", "pull_request": pr})
+            with self.subTest(event="push", docs_only=expected):
+                self.check(expected, "push", {"ref": "refs/heads/main", "before": base, "after": head})
+
     def test_mixed_push_and_renamed_source(self):
         self.git("mv", "lib.rs", "README.md")
         push = {"ref": "refs/heads/main", "before": self.base, "after": self.commit("CONTRIBUTING.md")}
