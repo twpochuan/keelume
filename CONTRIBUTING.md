@@ -102,13 +102,15 @@ test and one other pass contribute three results for two tests. Read each obliga
 
 ### Migrating check reports to schema 2
 
-**Breaking change in this checkout, planned for v3.0.0.** The published v2.1.0 binary writes check
-schema 1. This checkout writes only schema 2, both on `check --format json` and in `keelume-report.json`
-under `--report-dir`, even with text or Markdown on stdout. Keep the exit status and read only files
-from this invocation. An input error can leave an older report in place.
+**Breaking change in v3.0.0.** Update readers before upgrading from v2.1.0. Keelume v3.0.0 writes only
+schema 2 for `check --format json` and for `keelume-report.json` under `--report-dir`, even with text
+or Markdown on stdout. Keep the exit status and read only files from this invocation. An input error
+can leave an older report in place.
 
-Require the integer `schema_version` 2 before reading the new fields. Keep a matching reader for old
-archives. The formats of `status`, `impact`, governance records, receipts and producer maps are unchanged.
+Require the integer `schema_version` 2 before reading the new fields. Keep a schema 1 reader for
+archived v2 reports. The formats of `status`, `impact`, governance records and receipts are unchanged.
+The `--evidence-map` input has its own schema 1. Existing policies keep their minimum version.
+Running `init` on a new project with v3.0.0 sets `min_keelume_version` to `3.0.0`.
 
 - Read `comparison.base_sha` and `head_sha` for the product commits. WORKTREE has a null `head_sha`.
   Its `receipt_reference_sha` can still identify HEAD. For external governance, `external_base_sha`
@@ -116,7 +118,8 @@ archives. The formats of `status`, `impact`, governance records, receipts and pr
 - Read `selection.mode` and `selection.targets` for the effective Plans and WPs. Active invariants
   still apply. OBSERVED has null `selection`.
 - Check `execution.run` for `not_requested`, `unconfigured`, `blocked`, `no_checks` or `attempted`.
-  Inspect `execution.checks` for each outcome. A retained output can contain failures.
+  Inspect `execution.checks` for each outcome. An attempt can fail to start the process.
+  A `not_run` result can also mean the process produced no usable report. Retained results can include failures.
 - Replace `evidence_method` with the cited inputs' `source`. A schema 1 `direct` could include a receipt.
   Schema 2 distinguishes `current_run`, `unbound_import`, `mapped_import`, `explicit_receipt` and
   `automatic_receipt`. For receipts, `receipt_relation` is `same_commit`, `other_commit` or `unknown`.
@@ -132,12 +135,14 @@ jq -e '
   | .inputs as $rows
   | [.obligations[] | {
       id, verdict,
-      cited: [.input_indices[] | $rows[.] | {check_id, source, raw_sha256}],
-      conflicts: [(.witness_input_indices // [])[] | $rows[.] | {check_id, source, raw_sha256}]
+      cited: [.input_indices[] as $i | {index: $i} + $rows[$i]],
+      witness_input_indices: (.witness_input_indices // []),
+      witnesses, overlap
     }]
 ' keelume-report.json
 ```
 
+Match witness indices to `index` in the same report. Indices can differ across reports.
 Citations cover all effective inputs for the listed checks, including inputs with gaps.
 To establish coverage without automatic history, [verify the reports alone](#independent-ci-verification).
 
@@ -212,7 +217,7 @@ To reuse existing reports with `--evidence CHECK=PATH`, verify two things before
    committed receipt. Keep the check-to-file mapping with the job. Citations identify inputs for
    each obligation, but cannot establish which individual cases needed history.
 
-With a build from this checkout, use `--no-auto-receipts` to check imported reports on their own.
+Use `--no-auto-receipts` to check imported reports on their own.
 Supply all required check IDs together. For example, if the policy requires both `dev` and `release`,
 passing either report alone leaves the other check incomplete.
 
@@ -241,9 +246,8 @@ Automatic history and eligible duplicates do not appear in this list.
 
 ### Verify report assignments
 
-A report from the test merge can pass every case while the PR head still fails. With a build from
-this checkout, use `--evidence-map` to compare imports against a trusted producer's expected files.
-The published v2.1.0 archive lacks this option.
+A report from the test merge can pass every case while the PR head still fails. Use
+`--evidence-map` to compare imports against a trusted producer's expected files.
 
 **In the job that ran the tests**, record the actual commit and hash the original bytes of each report.
 For example, in a clean checkout tested at HEAD, a trusted job that just ran the `unit` check can

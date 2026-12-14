@@ -49,20 +49,20 @@ share the Plan's checks and declare scope and dependencies. Preserve these guara
 Prefer a rule that can independently catch a concrete mistake even from a highly capable agent.
 Look for the least work that preserves that guarantee. Leave general coaching and test strategy to contributors.
 
-Two adoption trials found that receipts can fill gaps in imported reports. In this checkout,
+Two adoption trials found that receipts can fill gaps in imported reports. In v3.0.0,
 [`check --no-auto-receipts`](../CONTRIBUTING.md#independent-ci-verification) lets a contributor check
 those reports on their own without rerunning tests. Default local reuse stays unchanged.
 
 Both trials also found that a report for the wrong build could pass. A trusted producer can now
-[record the expected assignments](../CONTRIBUTING.md#verify-report-assignments) once. At import, this
-checkout checks the candidate commit, check IDs, exact report bytes and number of occurrences.
+[record the expected assignments](../CONTRIBUTING.md#verify-report-assignments) once. At import,
+Keelume checks the candidate commit, check IDs, exact report bytes and number of occurrences.
 Keep native job outcomes and provenance with the map. Each independent matrix slot needs its own ID
 or a separate comparison.
 
-A fresh run, imports and receipts could produce identical schema 1 reports. In this checkout,
+A fresh run, imports and receipts could produce identical schema 1 reports. In v3.0.0,
 [check schema 2](../CONTRIBUTING.md#migrating-check-reports-to-schema-2) records the comparison,
 selected work, execution outcomes and inputs cited by each obligation. It also explains why an explicit
-receipt was rejected. Existing readers need to migrate before adopting the planned v3.0.0 release.
+receipt was rejected. Migrate readers of check reports before upgrading from v2.
 
 ## Next decisions
 
@@ -75,7 +75,7 @@ These are proposals for owner review. The [current contract](REQUIREMENTS.md) de
    review changes and extra records against mistakes caught. Keep whole-tree matching even for
    documentation that a test might read.
 3. **Measure handoff quality.** In a parallel trial, all eleven tests passed after a fix. Only the
-   explicit check of the completed WP revealed a stale review. This checkout shows selected Plans and
+   explicit check of the completed WP revealed a stale review. Keelume shows selected Plans and
    WPs in text and Markdown and warns about empty selections and unfinished prerequisites. Test whether
    a new contributor can identify the remaining work from both reports without another suite run.
 

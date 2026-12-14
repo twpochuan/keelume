@@ -1,6 +1,6 @@
 # Working on Keelume
 
-Keelume v2 is a small, single-binary Safe Rust gate for project commitments, change impact and verification evidence. It runs locally and in CI on four native targets. `docs/REQUIREMENTS.md` is the black-box contract, `docs/CORPUS.md` holds its acceptance pairs, and `CONTRIBUTING.md` explains every check named here.
+Keelume is a small, single-binary Safe Rust gate for project commitments, change impact and verification evidence. It runs locally and in CI on four native targets. `docs/REQUIREMENTS.md` is the black-box contract, `docs/CORPUS.md` holds its acceptance pairs, and `CONTRIBUTING.md` explains every check named here.
 
 ## Protect the commitment
 
