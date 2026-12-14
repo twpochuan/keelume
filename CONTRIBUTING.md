@@ -286,6 +286,32 @@ In schema 2, `rejected_receipts` lists the reasons a well-formed explicit receip
 Its `evidence_ordinal` counts all `--evidence` arguments from one, including native reports.
 Automatic history and eligible duplicates do not appear in this list.
 
+### Named cases from a script
+
+If a script prints only a final PASS, a receiver cannot tell which cases ran. The script can emit
+JUnit XML during the same run, without a new test framework. Use an XML writer and a fresh path
+outside the checkout for each run. Record a pass only after the case succeeds. If an assertion
+stops the script, save the failure and completed cases when possible. Never generate passing rows
+from the expected list or a green job.
+
+```xml
+<testsuite name="editor">
+  <testcase classname="drafts" name="save"/>
+  <testcase classname="drafts" name="offline"><failure/></testcase>
+</testsuite>
+```
+
+Set the script's `command` and `format = "junit"` under `[checks.unit]` even for imports.
+Require both `unit:drafts::save` and `unit:drafts::offline` on the invariant's surface.
+Set `BASE` to the agreed commit and `REPORT` to the XML file from this run. Inspect that file alone with
+`keelume check --base "$BASE" --no-auto-receipts --evidence "unit=$REPORT"`.
+
+With only these cases required, the failure gives VIOLATION (1). Omitting the offline case gives
+INCOMPLETE (2), even if the script exits 0. A skip (`<skipped/>`) or error (`<error/>`) also leaves
+the case unverified. If `save` fails first and `offline` never runs, exit 2 can include both
+`failed_case` and `missing_required_id`. This import cannot prove which commit ran. Keep the native
+exit status, diagnostics and original XML for [handoff](#verify-report-assignments).
+
 ### Verify report assignments
 
 A report from the test merge can pass every case while the PR head still fails. Use
@@ -372,11 +398,20 @@ the reviewer or trusted job. Keep the same endpoints, policy, selectors, date an
 | On which date? | Check `as_of` against trusted UTC today for acceptance. Use the recorded date for historical replay. An exception valid through December 14 can leave a missing case on December 15 with identical inputs. |
 | What ran and counted? | Check `execution.run`, `execution.checks` and `notices`. Follow each obligation's `input_indices` into this report's `inputs`. Compare `source`, `receipt_relation`, `raw_sha256` and `evidence_map_sha256` where applicable. Retain native exits. |
 
-In a fresh clone, first confirm the in-repo policy exists at the candidate. If it does, `no_evidence`
-can mean a local receipt did not travel with the commit. With `--head HEAD`, in-repo automatic evidence
-comes from the commit even if a WORKTREE lookup passes locally. For a supplied receipt, check
-`rejected_receipts` for reasons such as `tree_mismatch`. Check-level citations may cover multiple cases.
-Use the matching native reports to resolve overlaps.
+For an in-repo policy, check the commit itself. For example, after committing the README's draft
+invariant, both commands should exit 0 in the checkout you intend to share.
+
+```sh
+git cat-file -e HEAD:.keelume/keelume.toml
+git cat-file -e HEAD:.keelume/invariants/INV-drafts.toml
+```
+
+If either file exists only locally, run `git check-ignore -v --` followed by its untracked path to
+look for an exclusion. A local check can read ignored policy files that a fresh clone never receives.
+With both files committed, `no_evidence` can mean a local receipt did not travel with the commit.
+With `--head HEAD`, in-repo automatic evidence comes from the commit even if a WORKTREE lookup
+passes locally. For a supplied receipt, check `rejected_receipts` for reasons such as `tree_mismatch`.
+Check-level citations may cover multiple cases. Use the matching native reports to resolve overlaps.
 
 Use the [checks](#checks) below to choose the verification report. When handing off a commitment,
 include the base, head, relevant records, outstanding IDs and next decision. At the 90% budget warning,
