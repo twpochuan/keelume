@@ -234,7 +234,8 @@ fn p18_an_input_under_an_unselected_wp_cannot_replace_a_failure_with_a_pass() {
     };
 
     // Git indexes the tracked directory's spelling on case-insensitive volumes.
-    if demo.dir.join("docs/Lib/existing").is_file() {
+    let alias = demo.dir.join("docs/Lib/existing");
+    if fs::read(alias).is_ok_and(|bytes| bytes == b"tracked\n") {
         fs::rename(demo.dir.join("docs/lib"), demo.dir.join("temp")).unwrap();
         fs::rename(demo.dir.join("temp"), demo.dir.join("docs/Lib")).unwrap();
     }
