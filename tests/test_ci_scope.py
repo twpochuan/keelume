@@ -7,6 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+if __package__:
+    from .test_dogfood import isolated_environment
+else:
+    from test_dogfood import isolated_environment
 
 
 SCOPE = Path(__file__).resolve().parents[1] / "tools" / "ci_scope.py"
@@ -17,6 +23,9 @@ class ScopeTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        environment = patch.dict(os.environ, isolated_environment(self.root), clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.repo = self.root / "repo"
         self.repo.mkdir()
         self.git("init", "-q")

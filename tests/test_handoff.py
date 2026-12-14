@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from subprocess import CompletedProcess, run
 import sys
@@ -13,6 +14,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from examples import handoff
+
+if __package__:
+    from .test_dogfood import isolated_environment
+else:
+    from test_dogfood import isolated_environment
 
 
 def git(repo, *args):
@@ -27,6 +33,9 @@ class HandoffTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.artifact = Path(tmp.name)
+        environment = patch.dict(os.environ, isolated_environment(self.artifact), clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.private = self.artifact / "private"
         self.private.mkdir()
         self.repo = self.artifact / "repo"

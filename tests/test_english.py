@@ -7,6 +7,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+if __package__:
+    from .test_dogfood import isolated_environment
+else:
+    from test_dogfood import isolated_environment
 
 
 GUARD = Path(__file__).resolve().parents[1] / "tools" / "check-english.py"
@@ -17,6 +23,9 @@ class EnglishPolicyTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name)
+        environment = patch.dict(os.environ, isolated_environment(self.repo), clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.git("init", "--quiet")
         self.git("config", "user.name", "Policy Test")
         self.git("config", "user.email", "test@example.invalid")

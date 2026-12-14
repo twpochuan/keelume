@@ -3,12 +3,15 @@
 This optional [example](handoff.py) traces several reports to reviewed commitments.
 For a single test loop the native exit and diagnostics may suffice. From this repository's root,
 use Git and Python 3.11+ to run `python3 -B -m unittest discover -s tests -p test_handoff.py`.
-To check compatibility with a compiled binary, clear `KEELUME_DIR` and run
+To check compatibility with a compiled binary, run
 `python3 -B tests/test_handoff.py "$CLI"`. This runs one mapped JUnit check.
 
 ## In each existing job
 
 Start with a clean checkout and controlled ignored inputs.
+Start each job and the receiver without Git environment overrides from another checkout.
+This example expects `target/debug/cratelens` (`cratelens.exe` on Windows) under the product
+checkout for both profiles.
 Verify that each required submodule is initialized at its recorded commit and check its worktree
 and inputs separately. A clean root status can miss nested changes, ignored inputs and edits hidden
 by index flags. Even `include_ignored=True` inspects only what that checkout reports.
