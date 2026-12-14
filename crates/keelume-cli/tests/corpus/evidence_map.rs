@@ -81,6 +81,18 @@ fn binds_each_check_on_a_shared_surface() {
         rows(extra_line, super::PASS_SHA256, "unbound_import")
     );
     assert_eq!(expected["obligations"][0]["input_indices"], json!([0, 1]));
+    let bare = demo
+        .check(
+            &[
+                &["--coverage"][..],
+                &HEAD,
+                &WITH_PASS,
+                &["--evidence", release],
+            ]
+            .concat(),
+        )
+        .report(0);
+    assert_eq!(bare["obligations"][0]["cases"], json!([]));
     expected["inputs"] = rows(super::PASS_SHA256, extra_line, "unbound_import");
     assert_eq!(plain(swapped), expected);
     expected["inputs"] = rows(extra_line, super::PASS_SHA256, "mapped_import");
@@ -128,6 +140,27 @@ fn matches_shard_multiplicity_before_deduplication() {
     let report = mapped(&demo, &[deny, OK, OK]).report(0);
     assert_eq!(report["verdict"], "PASS");
     assert_eq!(report["counts"]["passed"], 2);
+    let args = [
+        "--coverage",
+        "--evidence",
+        OK,
+        "--evidence",
+        deny,
+        "--evidence",
+        OK,
+    ];
+    let detail = demo.check(&[&HEAD[..], &MAP, &args].concat()).report(0);
+    assert_eq!(detail["inputs"], report["inputs"]);
+    let mut seen = Vec::new();
+    for item in detail["obligations"].as_array().unwrap() {
+        let matches = item["cases"][0]["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 1);
+        let i = matches[0]["input_index"].as_u64().unwrap() as usize;
+        assert_eq!(detail["inputs"][i]["source"], "mapped_import");
+        seen.push(i);
+    }
+    seen.sort_unstable();
+    assert_eq!(seen, [0, 1]);
     mapped(&demo, &[OK, deny]).config_error();
     mapped(&demo, &[OK, deny, deny]).config_error();
     mapped(&demo, &[OK, OK, deny, OK]).config_error();

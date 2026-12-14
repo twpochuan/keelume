@@ -79,6 +79,10 @@ A fresh run, imports and receipts could produce identical schema 1 reports. In v
 selected work, execution outcomes and inputs cited by each obligation. It also explains why an explicit
 receipt was rejected. Migrate readers of check reports before upgrading from v2.
 
+In this checkout, [case coverage](../CONTRIBUTING.md#which-cases-depended-on-history) shows which
+required cases matched which inputs. Compact coverage distinguishes evidence-backed passes, waived
+obligations and unresolved work. Both views are opt-in. Neither establishes producer identity.
+
 ## Next decisions
 
 These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.

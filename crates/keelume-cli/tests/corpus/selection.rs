@@ -252,6 +252,12 @@ fn an_empty_plan_reports_empty_selection_without_changing_review_outcomes() {
         query(&demo, &["status", "--compact"], 0)["pending_count"],
         0
     );
+    let counts = query(&demo, &["status", "--compact", "--coverage"], 0);
+    assert_eq!(counts["pending_count"], 0);
+    assert_eq!(
+        counts["coverage"],
+        json!({"total":0,"verified":0,"waived":0,"unresolved":0})
+    );
     assert_eq!(codes(&reviewed, "notices"), ["empty_selection demo"]);
     assert_eq!(pending["notices"], reviewed["notices"]);
 }

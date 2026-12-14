@@ -227,6 +227,15 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   an unknown check, wrong tree and host. Keep PASS and record ordinal 2 with `unknown_check`, `tree_mismatch`,
   `environment_mismatch` only. For a known changed check replace the first reason with `check_digest_mismatch`.
   Never echo rejected values. No rejection for automatic or unevaluated receipts. A malformed EV still exits 3.
+- P32 (CHECK-12, EVID-02, RUN-03) C: import just `ok` alongside a complete receipt. With `--coverage`, keep
+  three passes for two required cases. Only `ok` cites both inputs. Disabling automatic receipts leaves `deny`
+  INCOMPLETE with no matches. Repeated map shards cite only their matching effective rows. Bare checks list
+  only required IDs. N: a full import matches `deny` but a run missing it leaves its verdict INCOMPLETE.
+  In P30 show pass, null and fail for A, C and B with CONFLICT. Without the flag omit cases in every format.
+- P33 (STATUS-01) C: `status --compact --coverage` on an empty reviewed Plan, Waived and a complete run gives
+  zero pending with (total, verified, waived, unresolved) of (0,0,0,0), (2,0,2,0) and (2,2,0,0) respectively.
+  N: revoke the waiver without evidence. Three pending items include two unresolved obligations and one finding.
+  Without `--compact`, `status --coverage` exits 3.
 ## Heldout gate
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written

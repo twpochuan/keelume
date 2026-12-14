@@ -7,8 +7,6 @@ mod inputs;
 mod roots;
 
 use adapters::{
-    evidence::formats,
-    exec::child,
     render::report::{self, CheckReport},
     store::{decode, files},
     vcs::git,
@@ -16,10 +14,10 @@ use adapters::{
 use args::{Command, Format};
 use keelume_core::{
     check,
-    evidence::{Evidence, Input, Source, add_receipts},
+    evidence::{Evidence, Source, add_receipts},
     root::{Root, civil_date},
 };
-use keelume_model::records::{CaseResult, Check, ExecutionEnv, Outcome, Receipt};
+use keelume_model::records::{CaseResult, ExecutionEnv, Receipt};
 use keelume_model::report::{
     Attempt, Comparison, Execution, Notice, Report, SelectedWork, Verdict,
 };
@@ -92,7 +90,7 @@ fn doctor() -> Result<String, String> {
 }
 
 fn check(args: args::Check) -> Result<(String, u8), String> {
-    let (report, _) = judgment(&args)?;
+    let (report, _) = judgment(&args, args.coverage)?;
     let code = match report.data.verdict {
         Verdict::Observed | Verdict::Pass => 0,
         Verdict::Violation => 1,
@@ -109,24 +107,28 @@ fn check(args: args::Check) -> Result<(String, u8), String> {
 /// `status`: the judgment of `check` with its defaults, viewed whole or compact; it exits 0
 /// whatever the verdict (STATUS-01).
 fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
-    let (report, head) = judgment(&args)?;
+    let (report, head) = judgment(&args, false)?;
     let head = head.expect("a judgment that allows no unconfigured checkout has a root");
-    let view = check::status(&head, &report.data);
-    let text = match (compact, args.format) {
-        (true, Format::Json) => report::json(&check::compact(&view, &args.role)),
-        (true, Format::Text | Format::Markdown) => {
-            report::compact(&check::compact(&view, &args.role))
+    let text = if compact {
+        let brief = keelume_core::status::compact(&report.data, &args.role, args.coverage);
+        match args.format {
+            Format::Json => report::json(&brief),
+            _ => report::compact(&brief),
         }
-        (false, Format::Json) => report::json(&view),
-        (false, Format::Text) => report::status(&view, false),
-        (false, Format::Markdown) => report::status(&view, true),
+    } else {
+        let view = keelume_core::status::full(&head, &report.data);
+        match args.format {
+            Format::Json => report::json(&view),
+            Format::Text => report::status(&view, false),
+            Format::Markdown => report::status(&view, true),
+        }
     };
     Ok((text, 0))
 }
 
 /// Read the same facts for check and status. A run holds the work tree lock from validation
 /// through publication. Independent work trees take the root lock only to publish receipts.
-fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
+fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<Root>), String> {
     let repo = git::worktree(Path::new("."))?;
     let top = &repo.top;
     let _run = args
@@ -242,7 +244,11 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         .transpose()?;
     let automatic = stored.into_iter().flatten();
     add_receipts(&mut inputs, head, data, &env, automatic, receipts);
-    let mut evidence = Evidence { inputs, runs };
+    let mut evidence = Evidence {
+        inputs,
+        runs,
+        coverage,
+    };
 
     // Recheck each boundary before another check could undo a change.
     let stable = || {
@@ -392,7 +398,7 @@ fn execute(
         let mut incomplete = |code| {
             outcomes.insert((name.to_owned(), code, Some(Verdict::Incomplete)));
         };
-        attempt.outcome = match run_check(top, name, &checks[name]) {
+        attempt.outcome = match inputs::run_check(top, name, &checks[name]) {
             Ok(input) => {
                 evidence.inputs.push(input);
                 "retained"
@@ -420,26 +426,6 @@ fn execute(
         }
     }
     Ok((outcomes, attempts))
-}
-
-/// Runs a check at the work tree `top` (RUN-01): its input, else its RUN-02 code. A nonzero
-/// exit is `command_failed` unless the evidence holds a failed case, and an exit 0 without
-/// evidence in the check's format `not_run`.
-fn run_check(top: &Path, name: &str, check: &Check) -> Result<Input, &'static str> {
-    let (success, evidence) = child::run(top, check)?;
-    // Empty evidence is none, though a `go-test` output without a line decodes.
-    let results = formats::cases(&check.format, &evidence).filter(|_| !evidence.is_empty());
-    let failed = results.iter().flatten().any(|r| r.outcome == Outcome::Fail);
-    match results {
-        _ if !success && !failed => Err("command_failed"),
-        Some(results) => Ok(Input {
-            check: name.to_owned(),
-            raw_sha256: decode::sha256_hex(&evidence),
-            results,
-            source: Source::Run,
-        }),
-        None => Err("not_run"),
-    }
 }
 
 /// Today in UTC, the default `--as-of`.

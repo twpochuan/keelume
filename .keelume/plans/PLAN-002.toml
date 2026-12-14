@@ -1,9 +1,9 @@
 schema_version = 1
 id = "PLAN-002"
-revision = 2
+revision = 3
 title = "Make check results clear at handoff"
 status = "active"
-authors = ["slice4-agent"]
+authors = ["slice4-agent", "coverage-agent"]
 
 [[requirements]]
 id = "REQ-03"
@@ -38,3 +38,15 @@ inputs = ["tests:equal_digests_keep_distinct_check_citations"]
 context = ["tests:worktree_receipts_keep_their_reference_or_report_unknown"]
 execution = ["tests:a_changed_tree_voids_usable_runs_but_keeps_timeouts_and_imports"]
 inputs = ["tests:only_unambiguous_inputs_witness_conflicts"]
+
+[[requirements]]
+id = "REQ-coverage"
+revision = 1
+summary = "Trace each required case to matching inputs and separate verified, waived and unresolved obligations on request."
+surfaces = ["cases", "status"]
+[requirements.positive_checks]
+cases = ["tests:coverage_traces_overlapping_results_without_counting_them_as_unique_cases"]
+status = ["tests:compact_coverage_distinguishes_waivers_from_verification_and_pending_work"]
+[requirements.negative_checks]
+cases = ["tests:coverage_keeps_a_requested_run_gap_even_with_a_passed_import", "tests:only_unambiguous_inputs_witness_conflicts"]
+status = ["tests:an_empty_plan_reports_empty_selection_without_changing_review_outcomes"]

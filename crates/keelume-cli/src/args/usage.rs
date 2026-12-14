@@ -25,6 +25,7 @@ struct Group(Count, &'static [(&'static str, &'static str)]);
 
 const ROOT: Group = Group(Optional, &[("--governance-dir", "DIR")]);
 const FORMAT: Group = Group(Optional, &[("--format", "text|json|markdown")]);
+const COVERAGE: Group = Group(Optional, &[("--coverage", "")]);
 const DATE: Group = Group(Optional, &[("--as-of", "DATE")]);
 const BY: Group = Group(Required, &[("--by", "ACTOR")]);
 
@@ -50,6 +51,7 @@ pub(super) const COMMANDS: &[Page] = &[
         summary: "Inspect records, exceptions, deferred issues and pending work.",
         options: &[
             Group(Optional, &[("--compact", "")]),
+            COVERAGE,
             Group(Optional, &[("--role", "maker|verifier|owner")]),
             DATE,
             FORMAT,
@@ -69,6 +71,7 @@ pub(super) const COMMANDS: &[Page] = &[
             Group(Repeated, &[("--evidence", "CHECK=PATH|receipt=PATH")]),
             Group(Optional, &[("--evidence-map", "FILE")]),
             Group(Optional, &[("--no-auto-receipts", "")]),
+            COVERAGE,
             Group(Optional, &[("--allow-unconfigured", "")]),
             DATE,
             Group(Optional, &[("--report-dir", "DIR")]),
@@ -316,6 +319,8 @@ A native import alone has no binding to the candidate. A map requires
 
 Output and policy
   --format FORMAT          Default text. JSON uses check schema 2.
+  --coverage               Show each required case, verdict and matching input
+                           indices. A null outcome means an ambiguous match.
   --report-dir DIR         Write or replace JSON and Markdown reports.
                            Use a fresh directory outside the worktree for
                            each attempt. Visible reports affect later checks.
@@ -335,6 +340,8 @@ Examples
   keelume check --no-auto-receipts --evidence unit=reports/tests.xml"#;
 
 const STATUS: &str = r#"  --compact             Summarize pending work and up to ten blocker IDs.
+  --coverage            With --compact, count total, verified, waived and
+                        unresolved obligations. Findings stay in pending_count.
   --role ROLE           Select the actions shown by compact status.
   --as-of DATE          YYYY-MM-DD. Default today in UTC.
   --format FORMAT       Default text.

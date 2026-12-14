@@ -435,7 +435,9 @@ blockers: ["INV-drafts/editor"]
 
 The ID points you back to the draft invariant and its tests. After the fix, the count returns to zero.
 A successful `status` exits 0 even when work remains. Zero pending can also mean there were
-no obligations or all were waived. Read the original `check` report to see what ran.
+no obligations or all were waived. With a build from this checkout, `keelume status --compact --coverage`
+separates verified, waived and unresolved obligations. Verified includes reused results.
+Read the original `check` report to see what ran.
 A fresh clone has the shared requirements and decisions, but it may need fresh evidence.
 
 | Question | Command |
@@ -553,9 +555,11 @@ supplied a result in this run. Keep rows separate even when their hashes match.
 | `explicit_receipt` | A saved result you supplied explicitly |
 | `automatic_receipt` | A saved result Keelume selected automatically |
 
-Several inputs can cover the same test. Citations identify the inputs for a check, so you cannot
-always attribute an individual case to one source. An attempt alone cannot prove that a process
-started. Inspect the outcome and the inputs together.
+One report might cover saving while only a receipt covers offline saving.
+With a build from this checkout, run `keelume check --base editor-v1 --coverage --format json`.
+Each required case lists the matching input indices. Follow them to `inputs` to see the sources.
+A missing match leaves an empty list. Read the case verdict too. A passing import cannot fill
+a gap in a requested run. Both forms of `--coverage` are unavailable in v3.0.0.
 
 </details>
 

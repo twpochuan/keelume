@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0021"
+action = "approve"
+target = "WP-coverage"
+target_revision = 1
+target_digest = "16f246a91513cf7e55a022b6e7f5fb985d8c3a7d0c50d59b71827e7e7c24d69c"
+by = "coverage-agent"
+reason = "Limit the handoff improvement to optional reporting and its acceptance checks. Independent review and CI precede integration."

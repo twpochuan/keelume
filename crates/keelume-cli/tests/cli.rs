@@ -191,6 +191,10 @@ fn invalid_help_forms_report_only_the_generic_error() {
         &["impact", "HEAD", "HEAD", "-h"],
         &["status", "--help", "--format", "json"],
         &["doctor", "-h", "extra-canary"],
+        &["check", "--coverage", "--coverage"],
+        &["status", "--coverage"],
+        &["status", "--compact", "--coverage", "--coverage"],
+        &["impact", "HEAD", "HEAD", "--coverage"],
     ];
     for args in invocations {
         let expected = (3, String::new(), INVALID_ARGUMENTS.to_owned());

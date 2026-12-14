@@ -145,9 +145,9 @@ pub(crate) fn status(view: &StatusView, markdown: bool) -> String {
     lines.join("\n")
 }
 
-/// The six keys of `status --compact` as `key: value` lines, alike in text and markdown.
+/// Compact fields as `key: value` lines, alike in text and markdown.
 pub(crate) fn compact(view: &CompactStatus) -> String {
-    let lines = [
+    let mut lines = vec![
         field("policy_digest", &view.policy_digest),
         field("pending_count", &view.pending_count),
         field("blockers", &view.blockers),
@@ -155,6 +155,9 @@ pub(crate) fn compact(view: &CompactStatus) -> String {
         field("next_permitted", &view.next_permitted),
         field("next", &view.next),
     ];
+    if let Some(counts) = &view.coverage {
+        lines.push(field("coverage", counts));
+    }
     lines.join("\n")
 }
 

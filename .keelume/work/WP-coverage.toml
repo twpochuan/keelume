@@ -1,0 +1,36 @@
+schema_version = 1
+id = "WP-coverage"
+revision = 1
+plan = "PLAN-002"
+title = "Show which required cases matched each source"
+status = "done"
+authors = ["coverage-agent"]
+depends_on = []
+owns = ["REQ-coverage"]
+in_scope = ["Optional case matches and verdicts", "Compact coverage", "Reporting and CLI tests"]
+out_of_scope = ["Eligibility or verdict changes", "New evidence formats", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "README.md",
+  "cratelens.toml",
+  "crates/keelume-cli/src/adapters/render/report.rs",
+  "crates/keelume-cli/src/args.rs",
+  "crates/keelume-cli/src/args/usage.rs",
+  "crates/keelume-cli/src/inputs.rs",
+  "crates/keelume-cli/src/lib.rs",
+  "crates/keelume-cli/tests/cli.rs",
+  "crates/keelume-cli/tests/corpus.rs",
+  "crates/keelume-cli/tests/corpus/coverage.rs",
+  "crates/keelume-cli/tests/corpus/evidence_map.rs",
+  "crates/keelume-cli/tests/corpus/schema.rs",
+  "crates/keelume-cli/tests/corpus/selection.rs",
+  "crates/keelume-core/src/check.rs",
+  "crates/keelume-core/src/evidence.rs",
+  "crates/keelume-core/src/lib.rs",
+  "crates/keelume-core/src/status.rs",
+  "crates/keelume-model/src/report.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+  "docs/ROADMAP.md",
+]
+risk_tags = []
