@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0016"
+action = "approve"
+target = "PLAN-help"
+target_revision = 1
+target_digest = "8bdb0dfdc6d37c616bb94519f9939653bff0800a6daf27ef4d5be5509f2f6a02"
+by = "help-agent"
+reason = "Record the authorized offline help scope and its independent checks. Owner review of the PR remains pending."

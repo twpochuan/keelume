@@ -45,7 +45,7 @@ pub fn run() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let result = match args.as_deref().and_then(args::parse) {
-        Some(Command::Help) => Ok((args::HELP.to_owned(), 0)),
+        Some(Command::Help(text)) => Ok((text, 0)),
         Some(Command::Version) => Ok((format!("keelume {VERSION}"), 0)),
         Some(Command::Doctor) => doctor().map(|text| (text, 0)),
         Some(Command::Init(in_repo, governance_dir)) => roots::init(in_repo, governance_dir),
