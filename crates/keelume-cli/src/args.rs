@@ -19,8 +19,10 @@ Commands:
                  [--base REF] [--head REF|WORKTREE] [--run] [--allow-unconfigured]
                  [--as-of DATE] [--evidence CHECK=PATH|receipt=PATH]... [--report-dir DIR]
                  [--format text|json|markdown] [--governance-dir DIR]
-                 [--plan ID] [--wp ID]... [--no-auto-receipts]
+                 [--plan ID] [--wp ID]... [--no-auto-receipts] [--evidence-map FILE]
                  Use --no-auto-receipts to count only this run and explicit evidence.
+                 Use --evidence-map with --head REF and only native reports to verify
+                 their check IDs and SHA-256 digests against a trusted producer map.
                  Use an ignored or external report directory to keep the tree unchanged.
   impact         Compare requirement and verification digests at BASE HEAD [--format text|json|markdown]
   decide         amend|withdraw|exception|approve|rebind|release --target ID --by ACTOR --reason TEXT
@@ -71,6 +73,7 @@ pub(crate) struct Check {
     /// Whether `--run` runs the checks that the judgment names (RUN-01).
     pub(crate) run: bool,
     pub(crate) no_auto_receipts: bool,
+    pub(crate) evidence_map: Option<PathBuf>,
     /// The `--report-dir`, which receives the report too (RUN-02).
     pub(crate) report_dir: Option<PathBuf>,
 }
@@ -160,9 +163,20 @@ fn judgment(args: &[&str], kind: &str) -> Option<Command> {
             "--allow-unconfigured" if kind == "check" => check.allow_unconfigured = true,
             "--run" if kind == "check" => check.run = true,
             "--no-auto-receipts" if kind == "check" => check.no_auto_receipts = true,
+            "--evidence-map" if kind == "check" => check.evidence_map = Some(value()?.into()),
             "--report-dir" if kind == "check" => check.report_dir = Some(value()?.into()),
             _ => return None,
         }
+    }
+    if check.evidence_map.is_some() {
+        if check.head.is_none()
+            || check.run
+            || check.evidence.is_empty()
+            || check.evidence.iter().any(|(id, _)| id == "receipt")
+        {
+            return None;
+        }
+        check.no_auto_receipts = true;
     }
     Some(if status {
         Command::Status(check, compact)

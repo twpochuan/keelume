@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0012"
+action = "approve"
+target = "WP-evidence-map"
+target_revision = 1
+target_digest = "a92b04664d2922dfac8c899f410ef840776276fd04234774b4b2fb895cb840bf"
+by = "evidence-agent"
+reason = "Limit this local change to producer assignments, CLI checks and guidance. Owner acceptance is pending."

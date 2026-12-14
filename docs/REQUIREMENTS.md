@@ -8,7 +8,7 @@ keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
 keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--evidence SPEC]...
-  [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
+  [--evidence-map FILE] [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
 keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
@@ -140,7 +140,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `check_id`, `check_digest` (`[checks.<name>]`), `execution_env`; a check's inputs equal in `raw_sha256` and results
   count once. `evidence_method`: `none` without credit, `reused` if all is from other commits' receipts, else `direct`.
   An explicit evidence file over 4 MiB exits 3 with `keelume: an evidence input exceeds 4 MiB`, without a path.
-  A direct input need not be a fresh run. A native report has no binding to the product tree.
+  A direct input need not be a fresh run. A native report alone has no binding to the product tree.
   Stored and supplied receipts require `EV-` plus 12 lowercase hex digits, 64 for each SHA-256, 40 or 64 for each Git
   object ID and counts matching results. These checks establish consistency only. Receipts are unsigned.
 - RUN-03 A check run now takes no automatic history. Explicit inputs still expose conflicts and cannot
@@ -167,6 +167,15 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   (case `<Package>`) are `not_executed`. An entry `E` names each case whose ID is `E` or ends in `::E`.
   `cratelens-v2` output is one case (`:<case>` entries exit 3),
   passed on `schema_version = 2`, `gating = true`, `verdict = "PASS"`, failed on `"VIOLATION"`, else `not_executed`.
+- EVID-04 `check --evidence-map FILE` requires `--head REF` resolving to a commit and at least one native
+  `--evidence CHECK=PATH`. It implies `--no-auto-receipts` (also allowed explicitly). Reject `WORKTREE`, `--run`
+  and `receipt=PATH`. FILE holds at most 4 MiB of JSON with one or more `inputs` rows, as in
+  `{"schema_version":1,"commit_sha":"<full head ID>","inputs":[{"check_id":"unit","raw_sha256":"<digest>"}]}`.
+  Require exactly the fields shown, each once with the type shown. Reject positional arrays in place of objects.
+  Match integer version 1 and the full resolved head ID. Pair each native argument's check ID with the lowercase
+  hex SHA-256 of the exact report bytes. Before deduplication, match all pairs and their counts to the map in any order.
+  Invalid usage, map errors or mismatches exit 3 without echo, reports or receipts. Otherwise judge as usual.
+  Trust depends on an independent map producer. Keelume does not authenticate the producer.
 ## Authorization, scope and decisions
 - GUARD-01 A modified `keelume.toml` needs a live `amend` of the project ID with its new digest, a modified
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
@@ -246,6 +255,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Follow with the remaining GEN-05 fields in order, including full obligations, findings and notices. In Markdown,
   render quoted subjects, obligation IDs and detail records as inline code to preserve literal paths.
   Saved Markdown matches Markdown stdout. The opening adds no fields to JSON v1.
-- CHECK-06 When the root has Plans or WPs, append `selection: default [IDs]` to the text and Markdown opening
-  after `evidence_inputs`. Use `explicit` for any `--plan` or `--wp`. Show the actual selected Plan and WP IDs
-  once each in byte order as a compact JSON array, in a code span in Markdown. An empty set reads `[]`.
+- CHECK-06 In text and Markdown, immediately after `evidence_inputs` show `evidence_map_sha256: <digest>` only
+  with `--evidence-map`. Use bare lowercase hex SHA-256 of the exact map bytes. When the root has Plans or WPs,
+  end the opening with `selection: default [IDs]` (`explicit` for any `--plan` or `--wp`). Show selected Plan and WP
+  IDs once each in byte order as a compact JSON array, in a code span in Markdown. An empty set reads `[]`.

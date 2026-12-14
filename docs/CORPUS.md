@@ -87,6 +87,14 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   C: explicitly supply that EV too -> 0, `direct`, one import and one receipt. Waived without inputs -> 0, `none`,
   null counts. Keep P22's EV valid for closure, with current evidence still due. A later default check reuses the EV.
   N: a blocked `--run` with the flag cannot use history. Repeating the flag or passing it to `status` -> 3.
+- P13c (EVID-04, EVID-01, CHECK-06) Planned, `check --head H --evidence-map out/map --report-dir out/r`.
+  C: assign distinct passing reports to `unit` and a second JUnit check `extra`. Map H and both pairs in reverse order
+  -> 0 with or without `--no-auto-receipts`. Text and Markdown show the bare map hash after `evidence_inputs`, before
+  `selection`. JSON v1 matches the same check without a map. Match `pass` twice for `unit` and once for `extra` -> 0.
+  N: swap distinct files, add or omit an occurrence, edit one byte, use B's ID, omit `--head` or use `--head WORKTREE`,
+  `--run` or `receipt=PATH` -> 3, no echo, reports or EV. Same for bad JSON, version, hash or type, empty `inputs`,
+  duplicate, missing or unknown fields, arrays replacing either object or a map over 4 MiB (valid at the limit).
+  With P13b's EV committed at H, map only the partial import -> 2 INCOMPLETE `missing_required_id`.
 - P14a (GEN-03, EVID-02) C: a named suffix still matches a producer case whose prefix holds a canary, even on reuse.
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or

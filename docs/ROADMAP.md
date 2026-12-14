@@ -53,14 +53,20 @@ Two adoption trials found that receipts can fill gaps in imported reports. In th
 [`check --no-auto-receipts`](../CONTRIBUTING.md#independent-ci-verification) lets a contributor check
 those reports on their own without rerunning tests. Default local reuse and JSON v1 stay unchanged.
 
+Both trials also found that a report for the wrong build could pass. A trusted producer can now
+[record the expected assignments](../CONTRIBUTING.md#verify-report-assignments) once. At import, this
+checkout checks the candidate commit, check IDs, exact report bytes and number of occurrences.
+Keep native job outcomes and provenance with the map. Each independent matrix slot needs its own ID
+or a separate comparison.
+
 ## Next decisions
 
 These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.
 
 1. **Make the comparison reproducible.** Evaluate a compact machine report for the resolved
    product and governance baselines, selected work and whether execution was requested or blocked.
-   Keep check IDs paired with report digests. Swapping two build profiles can leave JSON v1 unchanged.
-   A trusted producer must still establish the candidate, host, profile and artifact origin.
+   First test whether the producer map and its digest in Markdown answer the receiver's questions.
+   JSON v1 alone still cannot recover the assignments or establish the origin of an artifact.
 2. **Explain avoidable work.** Start with a supplied receipt that no longer matches the tree, check or host.
    Explain why a WP restricts a path. Measure repeated executions, review changes and extra records against
    mistakes caught. Keep whole-tree matching even for documentation that a test might read.

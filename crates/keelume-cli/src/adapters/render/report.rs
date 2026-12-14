@@ -18,6 +18,7 @@ pub(crate) struct CheckReport {
     /// For an external root, whether its HEAD supplied a policy.
     pub external_base: Option<bool>,
     pub inputs: InputCounts,
+    pub evidence_map_sha256: Option<String>,
     /// Selection mode and judged IDs, including an empty list when all work is done.
     pub selection: Option<(&'static str, Vec<String>)>,
 }
@@ -78,6 +79,9 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
          same_commit_receipt={} other_commit_receipt={}",
         inputs.run, inputs.native, inputs.receipt, inputs.reused
     ));
+    if let Some(digest) = &view.evidence_map_sha256 {
+        lines.push(format!("{bullet}evidence_map_sha256: {digest}"));
+    }
     if let Some((mode, ids)) = &view.selection {
         lines.push(format!(
             "{bullet}selection: {mode} {}",

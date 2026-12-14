@@ -33,6 +33,7 @@ only when selected.
 | [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
+| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 
 At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
@@ -192,6 +193,45 @@ satisfy an invariant without execution. Check the expected case list and native 
 A native import lasts one invocation. It creates no receipt. An explicit receipt needs a matching product
 tree, check ID, check definition and OS/architecture. A different commit alone is fine. A well-formed
 receipt that fails those checks can look like no input at all.
+
+### Verify report assignments
+
+A report from the test merge can pass every case while the PR head still fails. With a build from
+this checkout, use `--evidence-map` to compare imports against a trusted producer's expected files.
+The published v2.1.0 archive lacks this option.
+
+**In the job that ran the tests**, record the actual commit and hash the original bytes of each report.
+For example, in a clean checkout tested at HEAD, a trusted job that just ran the `unit` check can
+save this map alongside its report. Use an output directory outside the product tree.
+
+```sh
+python3 - "$REPORT" > "$OUTPUT/map.json" <<'PY'
+import hashlib, json, pathlib, subprocess, sys
+commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+digest = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()
+print(json.dumps({"schema_version": 1, "commit_sha": commit,
+                  "inputs": [{"check_id": "unit", "raw_sha256": digest}]}))
+PY
+```
+
+**At handoff**, get the expected map from the trusted job and the candidate ID from the change under
+review. Generating the map from the files you received would preserve any mix-up. Run the following in the product checkout.
+
+```sh
+keelume check --base "$BASE" --head "$CANDIDATE" --evidence-map "$OUTPUT/map.json" \
+  --evidence "unit=$REPORT" --report-dir "$OUTPUT/review"
+```
+
+Supply one row per native argument. Order may change. A wrong commit, swapped checks, missing file or
+unexpected repetition exits 3 before writing reports. A matching delivery that omits a required case
+still gives INCOMPLETE (2). The option excludes automatic receipt credit and rejects `--run`, explicit
+receipts and WORKTREE. Keep the exact map with the Markdown report and compare its raw SHA-256 with
+`evidence_map_sha256`. JSON v1 has no mapping field. Ignore stale reports after any input error.
+
+For a matrix, confirm the expected jobs, check definitions, hosts, profiles and artifact sources before
+combining their rows. Give independent slots distinct check IDs or verify them separately. Swapping two
+inputs under the same ID preserves the set of pairs. Two jobs can also produce identical bytes.
+The map cannot authenticate the producer, prove both jobs ran or identify an external policy revision.
 
 ### External governance
 

@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-evidence"
-target_revision = 1
-target_digest = "62d54129062558f34874f84cb778a7ad84c122a8bdbe4dd88ddf03fa037fcbc2"
+target_revision = 2
+target_digest = "912bc7ff4b078c0be10fc9cf77afc40c0994436d486962b5e1a465e123b44748"
 seat = "maintainer"
-reviewer = "spec-size"
+reviewer = "map-review"
 scope = "spec"
-notes = "Independent AI review of c152d8d confirmed the five unique test locators, requirement ownership and decision bindings. The flag controls automatic coverage while preserving explicit evidence and closure proof."
+notes = "Independent AI review of 863667a found 13 unique test locators across both requirements. Impact adds only REQ-map. Both new surfaces have paired checks and one owner. Producer authentication stays external."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -13,3 +13,7 @@ findings = []
 [obligation_digests.REQ-explicit-evidence]
 requirement = "a5594bc2aadcecd64c57cc4ecfb9939b0c890e9d7d521e950645679af11a4d04"
 verification = "0e4699413bca6caddb529b96147acb8209128e59ddcd23e83307c0e5d3830b3e"
+
+[obligation_digests.REQ-map]
+requirement = "bc06804847d7f066943c61eac01eac4c4ec566859614e99bdee195230f4f7548"
+verification = "74e482b9591b29c2e120b9befcf0643d5862eaa6fe5f43911566093b6bb2b02c"

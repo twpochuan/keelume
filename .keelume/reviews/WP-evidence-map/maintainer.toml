@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-evidence-map"
+target_revision = 1
+target_digest = "a92b04664d2922dfac8c899f410ef840776276fd04234774b4b2fb895cb840bf"
+seat = "maintainer"
+reviewer = "map19"
+scope = "implementation"
+notes = "Independent AI map19 reviewed f7a03ea after #19. All 12 product paths match WP scope. Eight map tests cover commit identity, exact check and digest counts before deduplication, receipt exclusion, private errors and JSON v1 compatibility. Matrix guidance preserves the producer trust boundary."
+reviewed_tree_sha = "8b989970a9c37ee137332f46de6dddca65fba4e6"
+reviewed_scope_digest = "9f683a85ecde6f097564455290abcc3c41923dbb56ecf12a4353278e17ba509d"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-map]
+requirement = "bc06804847d7f066943c61eac01eac4c4ec566859614e99bdee195230f4f7548"
+verification = "74e482b9591b29c2e120b9befcf0643d5862eaa6fe5f43911566093b6bb2b02c"
