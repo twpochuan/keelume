@@ -31,6 +31,7 @@ pub(crate) struct Check {
     pub role: String,
     pub coverage: bool,
     pub plan: Option<String>,
+    pub all_plans: bool,
     pub wps: Vec<String>,
     pub(crate) base: String,
     pub(crate) base_explicit: bool,
@@ -112,6 +113,7 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
             }
             "--governance-dir" => check.governance_dir = Some(value.into()),
             "--plan" => check.plan = Some(value.into()),
+            "--all-plans" => check.all_plans = true,
             "--as-of" if is_date(value) => check.as_of = Some(value.into()),
             "--format" => {
                 check.format = match value {
@@ -141,6 +143,9 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
         }
     }
     if status && check.coverage && !compact {
+        return None;
+    }
+    if check.all_plans && check.wps.is_empty() {
         return None;
     }
     if check.evidence_map.is_some() {

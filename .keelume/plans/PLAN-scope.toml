@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-scope"
-revision = 2
+revision = 3
 title = "Make the scope of a check clear at handoff"
 status = "active"
 authors = ["scope-agent"]
@@ -44,3 +44,20 @@ receipt-location = [
   "tests:no_auto_receipts_keeps_import_gaps_visible",
 ]
 gitlinks = ["tests:p18c_ignored_gitlink_updates_outside_the_wp_block_execution"]
+
+[[requirements]]
+id = "REQ-parallel"
+revision = 1
+summary = "Keep shared requirements, grant paths only to named WPs and block PASS on edits shared with omitted active WPs."
+surfaces = ["commitments", "authority", "interface"]
+[requirements.positive_checks]
+commitments = ["tests:p34_all_plans_keeps_the_other_plans_checks_and_coverage"]
+authority = ["tests:p34b_shared_changes_require_the_omitted_wp_but_allow_execution"]
+interface = ["tests:p34e_a_move_shows_each_omitted_owner_in_the_opening_and_saved_reports"]
+[requirements.negative_checks]
+commitments = [
+  "tests:p34a_an_active_owner_keeps_only_its_work_under_an_inactive_plan",
+  "tests:p34f_historical_requirements_do_not_replace_active_commitments",
+]
+authority = ["tests:p34c_omission_limits_wp_issues_and_dependencies_but_keeps_guards_and_blockers"]
+interface = ["tests:p34d_all_plans_rejects_missing_roots_and_unknown_or_withdrawn_wps_before_run"]

@@ -92,6 +92,26 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
             work.mode,
             literal(&work.targets, markdown)
         ));
+        if report.notices.iter().any(|n| n.code == "all_plans") {
+            let omitted: Vec<_> = report
+                .notices
+                .iter()
+                .filter(|n| n.code == "omitted_active_wp")
+                .map(|n| &n.subject)
+                .collect();
+            let overlaps: Vec<_> = report
+                .findings
+                .iter()
+                .filter(|f| f.code == "unselected_overlap")
+                .map(|f| &f.subject)
+                .collect();
+            for (code, ids) in [
+                ("omitted_active_wp", omitted),
+                ("unselected_overlap", overlaps),
+            ] {
+                lines.push(format!("{bullet}{code}: {}", literal(&ids, markdown)));
+            }
+        }
     }
     lines.push(String::new());
     lines.extend([

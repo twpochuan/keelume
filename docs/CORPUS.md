@@ -170,6 +170,38 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   2 `stale_review`, refresh the review -> 0. N: outside WP scope, the update with `pass` -> 1 `out_of_scope`,
   unstaged, staged or committed, including a clone without the submodule checkout. Without proof -> 2 with
   the same finding. A blocked run starts no child and leaves the real index and receipts unchanged.
+- P34 (WORK-04, CHECK-07, CHECK-12, RUN-01) Planned with another active Plan and WP requiring a distinct case.
+  C: `check --all-plans --wp WP-001 --coverage` with complete inputs -> 0, both Plans, both REQs and all active
+  INVs checked. Repeating WP-001 changes nothing. N: omit the other Plan's case -> 2 `missing_required_id`,
+  empty matches as in default selection. WP-001 alone or PLAN-001 alone -> 0. A missing second Plan review
+  gives `missing_seat`. With `--run` schedule both Plans' checks even when only WP-001 grants paths.
+  With a done owner or no owner on the other active Plan, still check its REQ. Missing its distinct case -> 2
+  `missing_required_id` with empty matches. Supply the case -> 0 with a done owner. Without an owner -> 2
+  `unowned_requirement` even when the obligation passes. WP-001 alone still omits the other REQ.
+- P34a (WORK-04, REVIEW-02) P34 with the second Plan done or withdrawn, its WP active, a sibling WP done.
+  C: omit both of these WPs -> 0, keeping the active WP's REQ alone from that Plan. N: a shared edit -> 2
+  `unselected_overlap`. Name both active WPs under `--all-plans` -> 3 with a withdrawn parent. With a done parent
+  -> 2 until its Plan and WP reviews are current, then 0, checking both siblings. Plain `--wp` remains valid.
+- P34b (WORK-04, WORK-03, RUN-01) WP-001, WP-002 and WP-003 share two files. Select only WP-001 with `--all-plans`.
+  C: change just its own file -> 0. N: commit edits to both shared files. Comparing with B -> 2, one
+  `unselected_overlap` per omitted WP, `--run` collects evidence. Comparing to HEAD misses the edits.
+  Add reviewed WP-002 -> 2, two `collision` notices, one overlap. A WP-003-only edit under local ignore adds
+  `out_of_scope`, blocking execution even on exit 2. Alone with evidence it blocks on exit 1. Remove it and
+  select all three -> 2 `missing_seat` until WP-003 is reviewed, then 0.
+- P34c (WORK-04, WORK-02, GUARD-02, REVIEW-03, ISSUE-01) C: omit an active WP with an open issue and unfinished
+  dependency -> 0. A selected WP's done prerequisite with an active dependency still gives `unfinished_prerequisite`.
+  N: name the omitted WP too -> 1 `open_issue`, `unmet_dependency`. Even omitted, its blocking finding and issues
+  on its checked REQ, Plan and active INV prevent PASS. Its unauthorized edit still blocks execution.
+- P34d (WORK-04, GEN-01, CHECK-02) C: P03 without a root, `--allow-unconfigured --wp WP-absent` -> 0 OBSERVED.
+  N: add `--all-plans` -> 3. With a root, using `--all-plans` twice, with `--plan`, without `--wp` or with an unknown
+  or withdrawn WP -> 3. No child, report, receipt, attempt change or index edit.
+- P34e (WORK-04, CHECK-06) C: name all relevant WPs with `--all-plans` -> 0, both lists after selection empty.
+  N: move a file between paths covered by the named WP and two distinct omitted WPs respectively -> 2.
+  Show both omitted IDs in both lists in text and saved Markdown. Count a changed gitlink as in P18c.
+- P34f (CHECK-02, WORK-01, WORK-04, STATUS-01) Planned without INVs, WP done. Check with `--wp WP-001`, also with
+  `--plan PLAN-001` or `--all-plans`. C: active Plan, passing run and receipt rereads -> 0. N: done Plan -> 2
+  `no_active_commitments` even though the REQ passes. With the WP active under that done Plan, after the run
+  `status --compact --coverage` -> 0, one verified obligation and one pending project blocker.
 ## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:

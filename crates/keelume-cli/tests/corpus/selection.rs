@@ -6,6 +6,9 @@ use super::{WITH_PASS, codes, receipts, reported, taken, with_run};
 use serde_json::{Value, json};
 use std::fs;
 
+#[path = "parallel.rs"]
+mod parallel;
+
 fn query(demo: &Demo, args: &[&str], exit: i32) -> Value {
     let index = demo.dir.join(".git/index");
     let before = fs::read(&index).unwrap();
@@ -291,6 +294,47 @@ fn no_active_commitments_does_not_also_report_empty_selection() {
     let report = demo.check(&[]).report(2);
     assert_eq!(codes(&report, "findings"), ["no_active_commitments demo"]);
     assert_eq!(report["notices"], json!([]));
+}
+
+#[test]
+fn p34f_historical_requirements_do_not_replace_active_commitments() {
+    let wp = ["--wp", "WP-001"];
+    let both = ["--plan", "PLAN-001", "--wp", "WP-001"];
+    let all = ["--all-plans", "--wp", "WP-001"];
+    for (plan, owner) in [("active", "done"), ("done", "done"), ("done", "active")] {
+        let demo = setup(&format!("p34f-{plan}-{owner}"), |files| {
+            files.remove(INV);
+            edit(PLAN, "active", plan)(files);
+            edit(WP, "active", owner)(files);
+        });
+        let exit = if plan == "active" { 0 } else { 2 };
+        let run = with_run(&demo, &all).report(exit);
+        assert_eq!(taken(&demo), "emit.py\n");
+        assert_eq!(run["obligations"][0]["id"], "REQ-01/api");
+        assert_eq!(run["obligations"][0]["verdict"], "PASS");
+        assert_eq!(codes(&run, "notices"), ["all_plans demo"]);
+        let findings = codes(&run, "findings");
+        if plan == "active" {
+            assert!(findings.is_empty());
+        } else {
+            assert_eq!(findings, ["no_active_commitments demo"]);
+        }
+        for selector in [&wp[..], &both] {
+            let read = demo.check(selector).report(exit);
+            assert_eq!(read["inputs"][0]["source"], "automatic_receipt");
+            assert_eq!(codes(&read, "findings"), findings);
+            assert_eq!(read["obligations"], run["obligations"]);
+        }
+        if owner == "active" {
+            let pending = query(&demo, &["status", "--compact", "--coverage"], 0);
+            assert_eq!(pending["pending_count"], 1);
+            assert_eq!(pending["blockers"], json!(["demo"]));
+            assert_eq!(
+                pending["coverage"],
+                json!({"total":1,"verified":1,"waived":0,"unresolved":0})
+            );
+        }
+    }
 }
 
 #[test]

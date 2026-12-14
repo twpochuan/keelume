@@ -125,6 +125,27 @@ fn a_revision_rises_with_any_change_but_to_check_lists_and_exceptions() {
 }
 
 #[test]
+fn an_overlap_allows_execution_unless_a_violation_also_blocks_it() {
+    let head = root(vec![]);
+    let selected = Default::default();
+    let schedule =
+        |outcomes: &super::Outcomes| super::runs(&head, "2027-01-15", outcomes, true, &selected);
+    let mut outcomes = super::Outcomes::new();
+    outcomes.insert((
+        "WP-B".into(),
+        "unselected_overlap",
+        Some(Verdict::Incomplete),
+    ));
+    let (state, checks) = schedule(&outcomes);
+    assert_eq!(state, "attempted");
+    assert!(checks.contains("unit"));
+    outcomes.insert(("docs/only".into(), "out_of_scope", Some(Verdict::Violation)));
+    let (state, checks) = schedule(&outcomes);
+    assert_eq!(state, "blocked");
+    assert!(checks.is_empty());
+}
+
+#[test]
 fn overlapping_exceptions_are_reported_from_every_conflicting_scope() {
     let root = root(vec![
         waiver(1, "beta", "beta", "2027-01-01", "2027-01-20"),

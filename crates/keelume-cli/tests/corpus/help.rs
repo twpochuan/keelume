@@ -1,7 +1,7 @@
 //! Exercise offline help and its examples in real Git checkouts.
 
 use super::fixture::{AS_OF, Demo, INV, PROJECT, Run, SECRET_CANARY, emit, put, status};
-use super::planned::{planned, setup};
+use super::planned::{planned, second_wp, setup};
 use super::{codes, files_under, gaps, owed, reported, taken};
 use serde_json::{Value, json};
 use std::fs;
@@ -147,6 +147,10 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         "--base REF Baseline commit. Default HEAD.",
         "--head REF|WORKTREE Candidate. Default WORKTREE.",
         "The default selection includes active Plans and WPs.",
+        "Requires a policy and at least one --wp. Excludes --plan.",
+        "Keelume does not search other branches.",
+        "unselected_overlap (exit 2). This alone allows checks to run.",
+        "A change outside all named WPs gives out_of_scope and blocks --run.",
         "in-repo policy and automatic receipts come from that commit",
         "External governance reads both from disk, even with --head HEAD.",
         "--no-auto-receipts flag leaves governance changes visible.",
@@ -203,6 +207,23 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         gaps(&alone)[1],
         owed("INCOMPLETE", &["missing_required_id unit:demo::deny"])
     );
+
+    let parallel = setup("p01b-parallel", second_wp);
+    let git = |args: &[&str]| parallel.scratch.git(&parallel.dir, args);
+    git(&["checkout", "-q", "-b", "topic"]);
+    git(&["branch", "-f", "main", "B"]);
+    let args = example(&help, "check --base main --head HEAD --all-plans ");
+    let result = page(parallel.keelume(&args));
+    assert!(result.contains("verdict: PASS"));
+    assert!(result.contains(r#"omitted_active_wp: ["WP-002"]"#));
+    assert!(result.contains("REQ-02/api"));
+    assert_eq!(taken(&parallel), "emit.py\n");
+    let conflict = [&args[..], &["--plan", "PLAN-001"]].concat();
+    assert_eq!(
+        parallel.keelume(&conflict).config_error(),
+        "invalid arguments; see 'keelume --help'"
+    );
+    assert_eq!(taken(&parallel), "");
 }
 
 #[test]

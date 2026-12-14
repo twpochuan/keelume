@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0025"
+action = "amend"
+target = "PLAN-scope"
+target_revision = 3
+target_digest = "51273732a6272a2df29f72d2ea0f5eaf3ca9ae1119bf1d07cc4f9bfd04a05754"
+by = "parallel-agent"
+reason = "Retain shared requirements without treating other active work as permission. Require visible overlap and distinct execution behavior for out-of-scope changes."

@@ -9,8 +9,9 @@ keelume <COMMAND> (-h|--help)
 keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--coverage] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
-keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID] [--run] [--coverage] [--evidence SPEC]...
-  [--evidence-map FILE] [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE] [--report-dir DIR] [--format F]
+keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID | --all-plans] [--run] [--coverage]
+  [--evidence SPEC]... [--evidence-map FILE] [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE]
+  [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
 keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
@@ -112,8 +113,11 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   When judging or running in the work tree, tracked or staged `.keelume-local.toml` exits 3. Submodules with modified
   or untracked files are INCOMPLETE `dirty_submodule`; a gitlink records only a commit.
 - CHECK-02 Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
-  `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured`, inert with a root; `.keelume/` on the base side
-  alone exits 3. Without an active INV: INCOMPLETE `no_active_commitments`. Each active INV surface is an obligation
+  `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured` unless using `--all-plans`.
+  With a root, `--allow-unconfigured` is inert. A root on the base side alone exits 3.
+  With a configured root, if the head has neither an active INV nor an active Plan, add INCOMPLETE
+  `no_active_commitments` on the project ID, regardless of selection. Still judge every selected obligation
+  (WORK-01). Each active INV surface is an obligation
   `<INV>/<surface>`, PASS without a `missing` gap, else as its worst (EVID-02; `no_evidence`: a check without input).
 - CHECK-03 An exception's `decision` must exist (else exit 3) and be a live `exception` on its INV with equal
   `scope`, dates, current `target_revision` and STORE-03 `target_digest` (else VIOLATION `unauthorized_exception`).
@@ -199,10 +203,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
   bound to the base INV's revision and STORE-03 digest, else VIOLATION `unauthorized_change`. Altered DECs and EVs
   are VIOLATION `decision_changed` and `evidence_changed`.
-- WORK-01 `--plan` and `--wp` select Plans and WPs (default all active; a Plan brings its active WPs); take
-  their union by ID. Keep INVs. Active Plans avert `no_active_commitments`. Each selected requirement surface is
-  an obligation `<REQ>/<surface>` over its positive and negative entries. INCOMPLETE: no active or done owner
-  (`unowned_requirement`); no positive or negative entry, or a surface without one (`unpaired_requirement`).
+- WORK-01 By default select all active Plans and WPs. Otherwise take the union by ID of `--plan` (the Plan and its
+  active WPs) and `--wp` (the WP). WORK-04 defines the selection with `--all-plans`. Check the requirements of
+  selected Plans and those owned by selected WPs. Keep INVs. Active Plans avert `no_active_commitments`.
+  Each selected requirement surface is an obligation `<REQ>/<surface>` over its positive and negative entries.
+  INCOMPLETE: no active or done owner (`unowned_requirement`), no positive or negative entry, or a surface
+  without one (`unpaired_requirement`).
   With an active Plan but zero selected obligations, add notice `empty_selection` on the project ID.
   An obligation without evidence or covered by a waiver still counts.
 - WORK-02 Exit 3: a requirement owned twice, no entries at all, a surface outside `surfaces`, an entry in
@@ -217,6 +223,15 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   under the `allowed_paths` of any active WP or any WP named by `--wp`. Git's own ignores still apply.
   Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
   the same content there changes neither `tree_sha` nor review freshness. CHECK-01 still protects the real index.
+- WORK-04 `check --all-plans` requires a configured root and at least one `--wp`. Reject `--plan`, an unknown
+  or withdrawn WP or a named WP with a withdrawn parent (exit 3). Select all active Plans, each named WP's
+  parent (including done) and only the named WPs, once each. Also keep the requirements owned by every active
+  WP even under a done or withdrawn parent. Ownership alone adds no WP, parent or sibling requirements.
+  Judge seats, open issues and dependencies for the resulting selection (REVIEW-02, ISSUE-01, WORK-02).
+  Keep global guards, blocking findings and WORK-03 visibility. Only named WPs grant paths and count for collisions.
+  Add notice `all_plans` on the project ID and one `omitted_active_wp` on each omitted active WP.
+  For each such WP covering any changed path also covered by a named WP, add one INCOMPLETE `unselected_overlap`
+  on that WP. This allows execution. Changes outside the named WPs still give `out_of_scope` and block execution.
 - GUARD-02 STORE-05 and GUARD-01 cover PLAN and WP files. New Plans and WPs need a live unscoped
   `approve` for the current revision and digest. STORE-05 also covers issues. Issue changes follow ISSUE-01.
 - IMPACT-01 `impact` reads the root at `BASE` and `HEAD` of its repository (bad ref: exit 3), printing per INV
@@ -275,8 +290,10 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   nonzero. Use bullets for this opening in Markdown.
 - CHECK-06 In text and Markdown, immediately after `evidence_inputs` show `evidence_map_sha256: <digest>` only
   with `--evidence-map`. Use bare lowercase hex SHA-256 of the exact map bytes. When the root has Plans or WPs,
-  end the opening with `selection: default [IDs]` (`explicit` for any `--plan` or `--wp`). Show selected Plan and WP
+  show `selection: default [IDs]` (`explicit` for any `--plan` or `--wp`). Show selected Plan and WP
   IDs once each in byte order as a compact JSON array, in a code span in Markdown. An empty set reads `[]`.
+  Only with `--all-plans`, end the opening after selection with `omitted_active_wp: [IDs]` then
+  `unselected_overlap: [IDs]`, listing the respective WORK-04 subjects in the same array format and order.
   After one blank line show schema version, trust tier, base and head explicit flags, base policy presence,
   external base SHA for an external root and receipt reference SHA for WORKTREE (including nulls). Then show
   governance changes, policy digest, counts, tree and date, followed by sections for execution, inputs,
@@ -288,7 +305,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   report flag presence, including explicit defaults. `external_base_sha` is the full external HEAD, even when
   it lacks a policy, else null for an unborn or in-repo baseline. `base_policy_present` means the base had a root.
   `selection` is null only on OBSERVED. Otherwise give `mode` and `targets` as in CHECK-06, including implicit WPs
-  and an empty array even when no work exists. Selecting only a WP does not select its Plan.
+  and an empty array even when no work exists. A WP alone omits its Plan. With `--all-plans` include the WORK-04
+  Plans and named WPs as `explicit` targets. Read `obligations` for the full set of checked requirements.
 - CHECK-08 `execution.run` is the first applicable state in order. Without `--run` use `not_requested`, on OBSERVED
   `unconfigured`, on RUN-01 refusal `blocked`, without unwaived checks `no_checks`, otherwise `attempted`.
   `auto_receipts_enabled` reflects the effective option, false with a map, regardless of actual reuse.

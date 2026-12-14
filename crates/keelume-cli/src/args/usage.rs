@@ -66,7 +66,7 @@ pub(super) const COMMANDS: &[Page] = &[
             Group(Optional, &[("--base", "REF")]),
             Group(Optional, &[("--head", "REF|WORKTREE")]),
             Group(Repeated, &[("--wp", "ID")]),
-            Group(Optional, &[("--plan", "ID")]),
+            Group(Optional, &[("--plan", "ID"), ("--all-plans", "")]),
             Group(Optional, &[("--run", "")]),
             Group(Repeated, &[("--evidence", "CHECK=PATH|receipt=PATH")]),
             Group(Optional, &[("--evidence-map", "FILE")]),
@@ -287,6 +287,7 @@ const CHECK: &str = r#"Comparison
   --head REF|WORKTREE      Candidate. Default {worktree}.
   --plan ID                Select the Plan, its requirements and active WPs.
   --wp ID                  Select a work package and its requirements. Repeatable.
+  --all-plans              Requires a policy and at least one --wp. Excludes --plan.
   --governance-dir DIR     External records use their own HEAD and working files.
 
 WORKTREE includes staged, unstaged and visible untracked files. For changes
@@ -296,6 +297,17 @@ replace that set. A WP alone omits its Plan. Active invariants still apply.
 With WPs selected, changes must fit their combined allowed_paths.
 For out_of_scope, compare the path in findings with the WPs in selection.targets.
 An in-scope edit can still require a new review (stale_review).
+
+Selection uses the Plans and WPs loaded for this check.
+Keelume does not search other branches.
+Use the agreed base to include committed changes.
+
+With --all-plans, check every active Plan and each named WP's parent.
+Withdrawn WPs and parents cannot be named. Keep all active WPs' requirements.
+Only named WPs grant paths and need implementation reviews. See omitted_active_wp.
+A changed path shared by a named WP and an omitted active WP
+gives unselected_overlap (exit 2). This alone allows checks to run.
+A change outside all named WPs gives out_of_scope and blocks --run.
 
 Evidence
   --run                    Request execution of the selected, unwaived checks.
@@ -341,6 +353,7 @@ Read the current exit first. On exit 3, an earlier PASS may still be on disk.
 
 Examples
   keelume check --base main --head HEAD --run
+  keelume check --base main --head HEAD --all-plans --wp WP-001 --run
   keelume check --no-auto-receipts --evidence unit=reports/tests.xml"#;
 
 const STATUS: &str = r#"  --compact             Summarize pending work and up to ten blocker IDs.

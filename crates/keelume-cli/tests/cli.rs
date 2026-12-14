@@ -73,6 +73,7 @@ fn help_lists_the_implemented_commands() {
     for flag in [
         "[--run]",
         "[--report-dir DIR]",
+        "[--plan ID | --all-plans]",
         "[--no-auto-receipts]",
         "[--evidence-map FILE]",
     ] {
@@ -192,6 +193,9 @@ fn invalid_help_forms_report_only_the_generic_error() {
         &["status", "--help", "--format", "json"],
         &["doctor", "-h", "extra-canary"],
         &["check", "--coverage", "--coverage"],
+        &["check", "--all-plans"],
+        &["check", "--all-plans", "--all-plans", "--wp", "WP-001"],
+        &["status", "--all-plans"],
         &["status", "--coverage"],
         &["status", "--compact", "--coverage", "--coverage"],
         &["impact", "HEAD", "HEAD", "--coverage"],

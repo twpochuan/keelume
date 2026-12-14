@@ -109,7 +109,8 @@ pub(super) fn load(
         None => on_disk(top, named, true)?,
     };
     let Some(head_files) = head_files else {
-        return match (base_files.is_some(), args.allow_unconfigured) {
+        let observe = args.allow_unconfigured && !args.all_plans;
+        return match (base_files.is_some(), observe) {
             (true, _) => Err("the head side has no governance root".to_owned()),
             (false, false) => Err("there is no governance root; run 'keelume init'".to_owned()),
             (false, true) => Ok(None),

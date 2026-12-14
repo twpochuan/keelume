@@ -39,6 +39,16 @@ pub fn preflight(
         outcomes.insert((subject, code, violation.clone()));
     }
     if !selected.packages.is_empty() {
+        let mut omitted = Vec::new();
+        if selected.all_plans {
+            outcomes.insert((head.project.record.id.clone(), "all_plans", None));
+            for wp in &selected.visible {
+                if !selected.targets.contains(wp.id.as_str()) {
+                    outcomes.insert((wp.id.clone(), "omitted_active_wp", None));
+                    omitted.push(*wp);
+                }
+            }
+        }
         for path in changed {
             match selected
                 .packages
@@ -48,11 +58,19 @@ pub fn preflight(
             {
                 0 => {
                     outcomes.insert((path.clone(), "out_of_scope", violation.clone()));
+                    continue;
                 }
                 1 => (),
                 _ => {
                     outcomes.insert((path.clone(), "collision", None));
                 }
+            }
+            for wp in omitted.iter().filter(|wp| work::covers(wp, path)) {
+                outcomes.insert((
+                    wp.id.clone(),
+                    "unselected_overlap",
+                    Some(Verdict::Incomplete),
+                ));
             }
         }
     }
@@ -163,13 +181,15 @@ pub fn judge(
             add(&i.id, "open_issue", Verdict::Violation)
         }
     }
-    if report.obligations.is_empty() {
-        let subject = head.project.record.id.clone();
-        if head.plans.iter().any(|e| e.record.status == "active") {
-            outcomes.insert((subject, "empty_selection", None));
-        } else {
-            outcomes.insert((subject, "no_active_commitments", Some(Verdict::Incomplete)));
-        }
+    let active_plan = head.plans.iter().any(|e| e.record.status == "active");
+    if !active_plan && active(head).next().is_none() {
+        outcomes.insert((
+            head.project.record.id.clone(),
+            "no_active_commitments",
+            Some(Verdict::Incomplete),
+        ));
+    } else if active_plan && report.obligations.is_empty() {
+        outcomes.insert((head.project.record.id.clone(), "empty_selection", None));
     }
     for (subject, code, verdict) in outcomes {
         match verdict {
