@@ -138,7 +138,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   unselected (`receipt_mismatch` notice). Neither notice alters the run verdict. A different commit alone is fine.
   `--report-dir DIR` writes `DIR/keelume-report.json` and `.md`. Before execution and again before writing, exit 3 for
   a directory in either file's place, a non-directory parent, unresolved `..` or a destination in the governance root.
-  Compare names as in STORE-02 even when the root is absent. An ignored or external DIR keeps the tree unchanged.
+  Compare names as in STORE-02 even when the root is absent. Writing reports leaves the product tree unchanged
+  when the files are outside the work tree or both untracked and ignored by Git.
 ## Evidence, receipts and case matching
 - EVID-01 `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
   for a receipt. Head-side receipts count automatically under RUN-03 unless `check --no-auto-receipts` is set.

@@ -25,7 +25,8 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: `help`, `help check`, `--help check`, `nosuch -h`, `review -h -h`, `check --help --run`, `init --in-repo -h`
   and `decide amend --help` -> 3 with GEN-01's line, empty stdout and no side effects.
 - P01b (GEN-01, INIT-01, CHECK-01, EVID-02, RUN-03) C: in a fresh project with HEAD, apply the `init` help
-  example. With just its named case passing in a JUnit report, import without automatic receipts -> 0.
+  example. Git ignores `reports/tests.xml` but leaves `reports/summary.py` and `src/reports/search.py` visible.
+  With just the named case passing in a JUnit report, import without automatic receipts -> 0.
   N: replace it with a different passing case -> 2 `missing_required_id` for the example's required case.
   Restore the original input -> 0. With HEAD distinct from the target branch, compare the defaults in `check` help
   to the actual report. Check reuse against explicit inputs alone, and a blocked run with a known violation (P25).
