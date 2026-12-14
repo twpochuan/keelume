@@ -35,8 +35,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   Ignore only `/.example-tool/cache/` for this tool. Run -> 0, add cache, lookup -> 0, same tree, automatic receipt.
   Two runs with separate external report directories -> 0 each. Waived: confirm zero pending with no execution.
   N: add `.example-tool/config.toml` disabling the case. Run -> 2, `out_of_scope`, blocked. Hide it with local
-  `ignore`, run with `--head HEAD --no-auto-receipts` -> 1 on the original tree. Separately, save reports in a
-  visible directory outside WP scope -> 0, next run -> 2, blocked on both reports. Check the help warnings.
+  `ignore`. Lookup -> 0 with the earlier receipt, then `--head HEAD --run --no-auto-receipts` -> 1 on the same tree.
+  Separately, save reports in a visible directory outside WP scope -> 0, next run -> 2, blocked on both reports.
+  Check the help warnings.
 - P02 (GEN-03, DOCTOR-01) C: on each target, offline outside Git, `doctor` -> 0 with exactly its three lines. N: no
   `git` on `PATH` -> 3, stderr `keelume: Git is unavailable`.
 ## Setup, records, waivers and status

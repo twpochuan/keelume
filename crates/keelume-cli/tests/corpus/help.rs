@@ -256,6 +256,11 @@ shutil.copy("out/pass.xml" if enabled else "out/fail.xml", "out/unit.xml")
         ".keelume-local.toml",
         "ignore = [\".example-tool/config.toml\"]\n",
     );
+    let hidden = demo.check(&[]).report(0);
+    assert_eq!(hidden["tree_sha"], clean["tree_sha"]);
+    assert_eq!(hidden["inputs"], cached["inputs"]);
+    assert_eq!(taken(&demo), "");
+
     let fresh = demo
         .check(&["--head", "HEAD", "--run", "--no-auto-receipts"])
         .report(1);
