@@ -198,10 +198,13 @@ editor = ["pytest:test_save", "pytest:test_save_offline"]
 Add these entries to `.gitignore` so generated files stay out of the product snapshot.
 Keep the shared policy and requirements in Git.
 
+If you copied `reports/` from an earlier example, replace it with `/reports/tests.xml`.
+Keeping both rules still hides untracked source files under directories such as `src/reports/`.
+
 ```gitignore
 __pycache__/
 .pytest_cache/
-reports/
+/reports/tests.xml
 .keelume/evidence/
 .keelume/.keelume.lock
 ```
@@ -227,7 +230,7 @@ keelume init --in-repo
 cat > .gitignore <<'EOF'
 __pycache__/
 .pytest_cache/
-reports/
+/reports/
 .keelume/evidence/
 .keelume/.keelume.lock
 EOF
