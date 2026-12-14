@@ -16,18 +16,22 @@ by index flags. Even `include_ignored=True` inspects only what that checkout rep
 Set `PYTHONDONTWRITEBYTECODE=1`
 before the first Python invocation in each job, including earlier tests, the producer and receiver.
 Alternatively use `-B` on every Python invocation. It cannot remove earlier caches.
+Keep native Python assertions enabled. Make the reviewed helper importable by each driver.
 
 Use trusted run, attempt and numeric job IDs. GitHub's `GITHUB_JOB` is a workflow key shared
 by matrix entries. Get the actual IDs from protected job records. Allocate fresh restricted
 directories outside the checkout for the native reports (`artifact`) and diagnostics (`private`)
 of each job attempt. Keep stdout, stderr, arguments and indexes private by default. Check existing
-artifact directories for stderr copies. Review summaries and exceptions too. List the exact files
-safe to upload.
+artifact directories for stderr copies.
+
+Before running the renderers, direct the Markdown summary and tracebacks to private storage.
+Native assertions can include raw stdout and stderr. Report failures publicly with a short message
+and preserve the nonzero exit status. Upload only explicitly reviewed files.
 
 For each CrateLens profile (`dev`, `release`), index only the product and the deliberate violation
 fixture. Leave the clean and incomplete fixtures alone. Use absolute paths. Keep the native
 `destination` under `artifact`, adding `release/` for that profile and then `negative-controls/`
-for the control. Keep the product's Markdown `summary` and driver bootstrap.
+for the control. Keep the product's Markdown `summary` private and preserve driver bootstrap.
 
 Start a private `handoff_errors = []` once per job. Pass missing metadata as `None`.
 At the two calls that save reports, take the checkout identity just before the first renderer.
@@ -138,7 +142,8 @@ See [report assignments](../CONTRIBUTING.md#verify-report-assignments) for those
 
 For a single [JUnit script](../CONTRIBUTING.md#named-cases-from-a-script), keep the protected
 [single-file map](../CONTRIBUTING.md#verify-report-assignments) and original XML. Use the same
-current check with the reviewed unit obligation. Set `expected = (run_id, attempt, tested_commit, "unit")`.
-Pass `expected_jobs=[expected]` and `exits=[(actual_job, exit_code)]` to `accept`. Read the actual
-four-part identity and exit together from the independent job record. Never label an old exit
-with the expected identity. Teardown can fail after the script has written identical passing XML.
+current check with the reviewed unit obligation. Set `expected = (run_id, attempt, head, "unit")`.
+Use the independently pinned head passed to `accept`. Read the actual job identity and exit together
+from the protected job record. Pass `expected_jobs=[expected]` and `exits=[(actual_job, exit_code)]`
+to `accept`. Never label an old exit with the expected identity. Teardown can fail after the script
+has written identical passing XML.

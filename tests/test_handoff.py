@@ -258,6 +258,7 @@ if len(sys.argv) > 1:
         mapping = handoff.issue(self.matrix(), **self.expected)
         report, expected = self.passing_report(mapping, {"INV-a/dev": "linux_dev", "INV-a/release": "linux_release"})
         rows, citations = report["inputs"], report["obligations"]
+        counts = rows[1]["counts"]
 
         def receive(code=0, exits=((9, 0),), expected_jobs=(9,), **edits):
             result = CompletedProcess(["keelume"], code, stdout=json.dumps(dict(report, **edits)).encode())
@@ -269,6 +270,11 @@ if len(sys.argv) > 1:
                 receive(exits=exits, expected_jobs=jobs)
         for edits in (dict(exits=[]), dict(exits=[(9, 0), (9, 0)]), dict(exits=[(8, 0)]), dict(exits=[(9, 1)]),
                       dict(code=3), dict(code=2), dict(code=1), dict(schema_version=2.0), dict(verdict="OBSERVED"),
+                      dict(notices=[dict(code="collision", subject="shared")]),
+                      dict(governance_changes=[dict(id="EV-123456789012", change="added")]),
+                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, skipped=1))]),
+                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, failed=1))]),
+                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, passed=0))]),
                       dict(comparison=dict(report["comparison"], base_sha=self.sha)), dict(as_of="2026-01-11"),
                       dict(comparison=dict(report["comparison"], head_sha=None)),
                       dict(comparison=dict(report["comparison"], external_base_sha=None)),
