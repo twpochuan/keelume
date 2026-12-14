@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-help"
-target_revision = 1
-target_digest = "8bdb0dfdc6d37c616bb94519f9939653bff0800a6daf27ef4d5be5509f2f6a02"
+target_revision = 2
+target_digest = "d64de62b2115d552e2b0aa27ea1bc8c80b858d127be9fd382c9098e663de8b4e"
 seat = "maintainer"
-reviewer = "help-spec"
+reviewer = "fresh-tools-review"
 scope = "spec"
-notes = "Independent AI spec review of 7acdf14. GEN-01 and P01a/P01b cover all seven commands, offline safety and working examples. Separate P13/P25 controls distinguish receipt credit and blocked runs. Syntax and comparison checks use the public contract and observed schema 2 results. WP-help owns the requirement and covers exactly the nine product paths."
+notes = "Independent AI review through 3c47cdb. GEN-01 and P01a through P01c cover offline discovery, safe examples and evidence limits. The paired checks distinguish a cache from a real input, a reused pass from a failing run, and a waived selection from measured coverage."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -13,3 +13,7 @@ findings = []
 [obligation_digests.REQ-help]
 requirement = "7e34272a19355752586e63dd01b6531fe9f62c84eee7ecebe90a42bcfc019af9"
 verification = "60477a00fbecc70b366e0111a49c550ad5c77c3101d5555ffb2c8b23da9ef89c"
+
+[obligation_digests.REQ-tool-handoff]
+requirement = "e3b0a0052264e6815c1a544b4189409b5b6f499bdaad51384932d52721301a08"
+verification = "cea60617bda730ebda8fe6e9b8a8a1116c09d3377b9c9c59d403821b3c39426f"
