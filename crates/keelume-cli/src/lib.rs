@@ -16,11 +16,13 @@ use adapters::{
 use args::{Command, Format};
 use keelume_core::{
     check,
-    evidence::{Evidence, Input, Source, credited},
+    evidence::{Evidence, Input, Source, add_receipts},
     root::{Root, civil_date},
 };
 use keelume_model::records::{CaseResult, Check, ExecutionEnv, Outcome, Receipt};
-use keelume_model::report::{Notice, Report, Verdict};
+use keelume_model::report::{
+    Attempt, Comparison, Execution, Notice, Report, SelectedWork, Verdict,
+};
 use std::{
     env,
     io::{self, Write},
@@ -147,12 +149,15 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
     let worktree = commit.is_none();
     let at_commit = args.run && !worktree;
     let roots = roots::load(top, named.as_deref(), &base, commit.as_deref(), args)?;
-    let head = roots.as_ref().map(|(_, head)| head);
+    let head = roots.as_ref().map(|r| &r.head);
     let mut selected = head
         .map(|h| h.select(args.plan.as_deref(), &args.wps))
         .transpose()?
         .unwrap_or_default();
-    let (inputs, receipts) = inputs::explicit(&args.evidence, head)?;
+    let inputs::Explicit {
+        native: mut inputs,
+        receipts,
+    } = inputs::explicit(&args.evidence, head)?;
     let evidence_map_sha256 = args
         .evidence_map
         .as_deref()
@@ -178,7 +183,26 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         return Err(UNCLEAN.to_owned());
     }
     let data = Report {
-        schema_version: 1,
+        schema_version: 2,
+        comparison: Comparison {
+            receipt_reference_sha: commit.as_ref().or(checked_out.as_ref()).cloned(),
+            base_sha: base,
+            head_sha: commit,
+            base_explicit: args.base_explicit,
+            head_explicit: args.head_explicit,
+            external_base_sha: roots.as_ref().and_then(|r| r.external_base_sha.clone()),
+            base_policy_present: roots.as_ref().is_some_and(|r| r.base.is_some()),
+        },
+        execution: Execution {
+            run: if args.run {
+                "unconfigured"
+            } else {
+                "not_requested"
+            },
+            auto_receipts_enabled: !args.no_auto_receipts,
+            checks: Vec::new(),
+        },
+        evidence_map_sha256,
         trust_tier: if named.is_some() {
             "external-governance-dir"
         } else {
@@ -191,24 +215,19 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
     };
     let mut report = CheckReport {
         data,
-        base,
         from_head: args.base == "HEAD",
-        candidate: commit,
-        inputs: Default::default(),
-        selection: None,
-        evidence_map_sha256,
-        external_base: named.as_ref().map(|_| matches!(roots, Some((Some(_), _)))),
+        show_selection: head.is_some_and(|h| !h.plans.is_empty() || !h.packages.is_empty()),
     };
-    let Some((old, head)) = &roots else {
+    let Some(roots::Loaded { base, head, .. }) = &roots else {
         write_report(&root, dir, &report, Vec::new())?;
         return Ok((report, None));
     };
 
-    let old = old.as_ref();
+    let old = base.as_ref();
     let data = &mut report.data;
     let outcomes = check::preflight(old, head, &changed, hidden, dirty, &selected);
-    let runs = check::runs(head, &data.as_of, &outcomes, args.run, &selected);
-    let mut evidence = Evidence { inputs, runs };
+    let (state, runs) = check::runs(head, &data.as_of, &outcomes, args.run, &selected);
+    data.execution.run = state;
     let env = environment();
     // The worktree's private Git directory moves with it. Only external roots need a path key.
     let identity = named.as_deref().map(files::identity);
@@ -216,13 +235,14 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
-    let current = report.candidate.as_deref().or(checked_out.as_deref());
-    let credit = |r: &Receipt| credited(r, head, &tree_sha, &env, current);
-    if !args.no_auto_receipts {
-        let stored = inputs::history(head, &evidence.runs, worktree.then_some(marker))?;
-        evidence.inputs.extend(stored.filter_map(credit));
-    }
-    evidence.inputs.extend(receipts.iter().filter_map(credit));
+    let stored = data
+        .execution
+        .auto_receipts_enabled
+        .then(|| inputs::history(head, &runs, worktree.then_some(marker)))
+        .transpose()?;
+    let automatic = stored.into_iter().flatten();
+    add_receipts(&mut inputs, head, data, &env, automatic, receipts);
+    let mut evidence = Evidence { inputs, runs };
 
     // Recheck each boundary before another check could undo a change.
     let stable = || {
@@ -232,31 +252,24 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         let policy = !on_disk || roots::stable(top, named.as_deref(), head);
         (tree, policy)
     };
-    let outcomes = execute(top, head, has_head, marker, stable, &mut evidence, outcomes)?;
+    let (outcomes, attempts) =
+        execute(top, head, has_head, marker, stable, &mut evidence, outcomes)?;
+    data.execution.checks = attempts;
     let normalize = decode::case_ids(head);
     for input in &mut evidence.inputs {
-        let stored = matches!(input.source, Source::Receipt | Source::Reused);
+        let stored = matches!(input.source, Source::Receipt(_) | Source::Reused(_));
         normalize(&input.check, &mut input.results, stored);
     }
     check::judge(old, head, data, &mut evidence, outcomes, &selected, &env);
 
-    if !head.plans.is_empty() || !head.packages.is_empty() {
-        let mode = if args.plan.is_some() || !args.wps.is_empty() {
+    data.selection = Some(SelectedWork {
+        mode: if args.plan.is_some() || !args.wps.is_empty() {
             "explicit"
         } else {
             "default"
-        };
-        let ids = selected.targets.into_iter().map(str::to_owned).collect();
-        report.selection = Some((mode, ids));
-    }
-    for input in &evidence.inputs {
-        match input.source {
-            Source::Run => report.inputs.run += 1,
-            Source::Native => report.inputs.native += 1,
-            Source::Receipt => report.inputs.receipt += 1,
-            Source::Reused => report.inputs.reused += 1,
-        }
-    }
+        },
+        targets: selected.targets.into_iter().map(str::to_owned).collect(),
+    });
     let mut ran = evidence
         .inputs
         .into_iter()
@@ -278,7 +291,7 @@ fn judgment(args: &args::Check) -> Result<(CheckReport, Option<Root>), String> {
         write_report(&root, dir, &report, Vec::new())?;
         drop(normalize);
     }
-    Ok((report, roots.map(|(_, head)| head)))
+    Ok((report, roots.map(|r| r.head)))
 }
 
 /// Hold the root lock from the first bounded receipt until all files are published.
@@ -348,7 +361,7 @@ fn execute(
     stable: impl Fn() -> (bool, bool),
     evidence: &mut Evidence,
     mut outcomes: check::Outcomes,
-) -> Result<check::Outcomes, String> {
+) -> Result<(check::Outcomes, Vec<Attempt>), String> {
     let checks = &head.project.record.checks;
     let validate = |name: &str| {
         if let Some(path) = &checks[name].output
@@ -364,16 +377,31 @@ fn execute(
     for name in evidence.runs.iter().skip(1) {
         validate(name)?;
     }
-    for &name in &evidence.runs {
+    let mut attempts: Vec<_> = evidence
+        .runs
+        .iter()
+        .map(|name| Attempt {
+            check_id: (*name).to_owned(),
+            outcome: "not_attempted",
+        })
+        .collect();
+    for attempt in &mut attempts {
+        let name = attempt.check_id.as_str();
         validate(name)?;
         files::write(&[(marker(name), String::new())])?;
         let mut incomplete = |code| {
             outcomes.insert((name.to_owned(), code, Some(Verdict::Incomplete)));
         };
-        match run_check(top, name, &checks[name]) {
-            Ok(input) => evidence.inputs.push(input),
-            Err(code) => incomplete(code),
-        }
+        attempt.outcome = match run_check(top, name, &checks[name]) {
+            Ok(input) => {
+                evidence.inputs.push(input);
+                "retained"
+            }
+            Err(code) => {
+                incomplete(code);
+                code
+            }
+        };
         let (tree, policy) = stable();
         if !tree {
             incomplete("tree_changed");
@@ -383,10 +411,15 @@ fn execute(
         }
         if !tree || !policy {
             evidence.inputs.retain(|input| input.source != Source::Run);
+            for a in &mut attempts {
+                if a.outcome == "retained" {
+                    a.outcome = "voided";
+                }
+            }
             break;
         }
     }
-    Ok(outcomes)
+    Ok((outcomes, attempts))
 }
 
 /// Runs a check at the work tree `top` (RUN-01): its input, else its RUN-02 code. A nonzero

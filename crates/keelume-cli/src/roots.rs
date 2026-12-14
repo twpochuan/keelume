@@ -81,13 +81,19 @@ pub(super) fn workspace(top: &Path, has_head: bool) -> Result<Workspace, String>
     ))
 }
 
+pub(super) struct Loaded {
+    pub base: Option<Root>,
+    pub head: Root,
+    pub external_base_sha: Option<String>,
+}
+
 pub(super) fn load(
     top: &Path,
     named: Option<&Path>,
     base: &str,
     commit: Option<&str>,
     args: &args::Check,
-) -> Result<Option<(Option<Root>, Root)>, String> {
+) -> Result<Option<Loaded>, String> {
     // An external root's base side is its own repository's `HEAD`, absent before its first
     // commit, and its head side is on disk. The in-repo root is read at both commits, or on
     // disk for `WORKTREE` under its exact name, as Git reads it.
@@ -96,7 +102,8 @@ pub(super) fn load(
         None => (top, ".keelume/", Some(base.to_owned()), commit),
     };
     let at = |commit: &str| git::files(dir, commit, prefix, decode::is_record);
-    let base_files = base.map(|commit| at(&commit)).transpose()?.flatten();
+    let base_files = base.as_deref().map(at).transpose()?.flatten();
+    let external_base_sha = if named.is_some() { base } else { None };
     let head_files = match head {
         Some(commit) => at(commit)?,
         None => on_disk(top, named, true)?,
@@ -117,7 +124,11 @@ pub(super) fn load(
         head.outputs(),
         head.packages.iter().map(|wp| &wp.record),
     )?;
-    Ok(Some((base, head)))
+    Ok(Some(Loaded {
+        base,
+        head,
+        external_base_sha,
+    }))
 }
 
 /// A commit supplies its own links. A run also uses the paths on disk.

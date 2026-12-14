@@ -31,7 +31,7 @@ surfaces = ["assignments", "coverage"]
 assignments = [
   "tests:binds_each_check_on_a_shared_surface",
   "tests:matches_shard_multiplicity_before_deduplication",
-  "tests:shows_the_raw_map_digest_without_changing_json_v1",
+  "tests:reports_the_map_digest_and_mapped_assignments",
 ]
 coverage = ["tests:preserves_failures_and_conflicts"]
 [requirements.negative_checks]

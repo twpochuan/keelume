@@ -8,7 +8,9 @@ const EV: &str = "EV-0123456789ab";
 fn p22_no_auto_receipts_keeps_closure_proof_and_record_guards() {
     let demo = opened("p22-no-auto", &blocking());
     let flag = "--no-auto-receipts";
-    expect(&demo.check(&[flag, "--run"]).report(1), "open_finding");
+    let initial = demo.check(&[flag, "--run"]).report(1);
+    expect(&initial, "open_finding");
+    assert_eq!(initial["execution"]["run"], "attempted");
     let names = receipts(&demo.dir.join(".keelume"));
     let id = names[0].strip_suffix(".json").unwrap();
     rebase_demo(&demo); // The base has the receipt and an open blocker.
@@ -19,6 +21,8 @@ fn p22_no_auto_receipts_keeps_closure_proof_and_record_guards() {
     let missing = demo.check(&[flag]).report(2);
     assert_eq!(missing["findings"], json!([]));
     assert!(missing["counts"].is_null());
+    assert_eq!(missing["inputs"], json!([]));
+    assert_eq!(missing["rejected_receipts"], json!([]));
     for obligation in missing["obligations"].as_array().unwrap() {
         assert_eq!(obligation["missing"][0]["code"], "no_evidence");
     }

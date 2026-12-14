@@ -91,7 +91,14 @@ fn no_auto_receipts_cannot_fall_back_to_history_when_execution_is_blocked() {
     let blocked = with_run(&demo, &["--no-auto-receipts"]).report(2);
     assert_eq!(codes(&blocked, "findings"), ["unauthorized_change INV-001"]);
     assert_eq!(blocked["counts"], Value::Null);
-    assert_eq!(with_run(&demo, &[]).report(1)["counts"]["passed"], 2);
+    let enabled = with_run(&demo, &[]).report(1);
+    assert_eq!(enabled["counts"]["passed"], 2);
+    for (report, auto) in [(blocked, false), (enabled, true)] {
+        assert_eq!(
+            report["execution"],
+            json!({"run": "blocked", "auto_receipts_enabled": auto, "checks": []})
+        );
+    }
     assert_eq!(taken(&demo), "emit.py\n");
 }
 
@@ -109,7 +116,9 @@ fn a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree() {
     demo.scratch
         .git(&demo.dir, &["commit", "-qm", "H2", "--allow-empty"]);
     let reused = demo.check(&[]).report(0);
-    assert_eq!(reused["obligations"][0]["evidence_method"], "reused");
+    assert_eq!(reused["obligations"][0]["input_indices"], json!([0]));
+    assert_eq!(reused["inputs"][0]["source"], "automatic_receipt");
+    assert_eq!(reused["inputs"][0]["receipt_relation"], "other_commit");
     write(&demo.dir.join("out/slow"), "");
     let report = with_run(&demo, &[]).report(2);
     assert_eq!(codes(&report, "findings"), ["timeout unit"]);

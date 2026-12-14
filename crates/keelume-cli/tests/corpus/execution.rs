@@ -148,6 +148,7 @@ fn p11_nothing_runs_for_another_head_or_a_protected_path() {
         codes(&report, "findings"),
         ["protected_path src/.Keelume/x"]
     );
+    assert_eq!(report["execution"]["run"], "blocked");
     let owed_both = [
         owed("INCOMPLETE", &["no_evidence unit:demo::ok"]),
         owed("INCOMPLETE", &["no_evidence unit:demo::deny"]),
@@ -192,6 +193,7 @@ current_binding = "REQ-01"
         let outside = demo.dir.join("src-old");
         write(&outside, "outside the work package");
         let blocked = with_run(&demo, &request).report(2);
+        assert_eq!(blocked["execution"]["run"], "blocked");
         let findings = codes(&blocked, "findings");
         assert!(findings.iter().any(|f| f == "out_of_scope src-old"));
         assert!(findings.iter().any(|f| f == expected));
@@ -200,6 +202,7 @@ current_binding = "REQ-01"
         fs::remove_file(outside).unwrap();
         let run = with_run(&demo, &request).report(1);
         assert_eq!(codes(&run, "findings"), [expected]);
+        assert_eq!(run["execution"], super::unit_run("retained"));
         assert_eq!(run["counts"]["passed"], 2);
         assert_eq!(taken(&demo), "emit.py\n");
         assert_eq!(receipts(&root).len(), 1);

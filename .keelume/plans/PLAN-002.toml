@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-002"
-revision = 1
+revision = 2
 title = "Make check results clear at handoff"
 status = "active"
 authors = ["slice4-agent"]
@@ -17,10 +17,24 @@ comparison = ["tests:p24_external_policy_has_its_own_baseline"]
 
 [[requirements]]
 id = "REQ-04"
-revision = 1
-summary = "Surface known violations alongside incomplete evidence without changing the judgment or JSON v1."
+revision = 2
+summary = "Keep known violations visible under INCOMPLETE or CONFLICT without changing the judgment."
 surfaces = ["summary"]
 [requirements.positive_checks]
 summary = ["tests:p25_missing_evidence_does_not_hide_unauthorized_changes", "tests:p04_a_waived_invariant_passes_alike_in_every_format"]
 [requirements.negative_checks]
 summary = ["tests:p25_a_failed_case_survives_an_incomplete_obligation"]
+
+[[requirements]]
+id = "REQ-report"
+revision = 1
+summary = "Identify the comparison, selected work, attempted checks and cited evidence in each check report."
+surfaces = ["context", "execution", "inputs"]
+[requirements.positive_checks]
+context = ["tests:selection_distinguishes_a_done_wp_from_its_plan"]
+execution = ["tests:p11_run_runs_each_named_check_once_and_writes_the_reports"]
+inputs = ["tests:equal_digests_keep_distinct_check_citations"]
+[requirements.negative_checks]
+context = ["tests:worktree_receipts_keep_their_reference_or_report_unknown"]
+execution = ["tests:a_changed_tree_voids_usable_runs_but_keeps_timeouts_and_imports"]
+inputs = ["tests:only_unambiguous_inputs_witness_conflicts"]

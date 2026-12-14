@@ -1,6 +1,6 @@
 # Contributing to Keelume
 
-Keelume v2 is a small command line tool that checks a change against a project's commitments, scope and verification evidence. [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) states what the binary must do and [docs/CORPUS.md](docs/CORPUS.md) lists the paired cases that accept it. Start from the requirement your change delivers.
+Keelume is a small command line tool that checks a change against a project's commitments, scope and verification evidence. [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) states what the binary must do and [docs/CORPUS.md](docs/CORPUS.md) lists the paired cases that accept it. Start from the requirement your change delivers.
 
 Keep file names, code, fixtures, commit messages and pull requests in English. Use synthetic public examples in fixtures.
 
@@ -32,6 +32,7 @@ only when selected.
 | --- | --- | --- |
 | [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
+| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report](.keelume/work/WP-report.toml) | Check report context, execution and evidence sources |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
@@ -90,13 +91,55 @@ can still see an older committed pass. Required CI separately tests the merge ca
 In the text and Markdown summaries, `evidence_inputs` counts distinct inputs across checks. A run with a
 failing test contributes to `current_run` if it produced usable results. A timeout contributes no such input.
 `imported_report` counts native reports. Receipts are grouped by whether their recorded commit matches
-the candidate (HEAD for WORKTREE). The CLI prints `counts: null` when there are no measured results,
+the candidate (HEAD for WORKTREE). When the reference is unavailable, `unknown_commit_receipt`
+counts receipts separately and appears only when nonzero.
+The CLI prints `counts: null` when there are no measured results,
 including when all obligations are waived and no inputs count. The GitHub advisory summary displays
 `No measured results` in that case.
 
 Case totals count results across those inputs. A report with one passing test and a receipt with that
-test and one other pass contribute three results for two tests. In JSON v1, `direct` can include a
-same-commit receipt or a mix of imports and receipts. Read each obligation for gaps.
+test and one other pass contribute three results for two tests. Read each obligation for gaps.
+
+### Migrating check reports to schema 2
+
+**Breaking change in this checkout, planned for v3.0.0.** The published v2.1.0 binary writes check
+schema 1. This checkout writes only schema 2, both on `check --format json` and in `keelume-report.json`
+under `--report-dir`, even with text or Markdown on stdout. Keep the exit status and read only files
+from this invocation. An input error can leave an older report in place.
+
+Require the integer `schema_version` 2 before reading the new fields. Keep a matching reader for old
+archives. The formats of `status`, `impact`, governance records, receipts and producer maps are unchanged.
+
+- Read `comparison.base_sha` and `head_sha` for the product commits. WORKTREE has a null `head_sha`.
+  Its `receipt_reference_sha` can still identify HEAD. For external governance, `external_base_sha`
+  identifies the policy checkout's base when available. Its working files can differ from that commit.
+- Read `selection.mode` and `selection.targets` for the effective Plans and WPs. Active invariants
+  still apply. OBSERVED has null `selection`.
+- Check `execution.run` for `not_requested`, `unconfigured`, `blocked`, `no_checks` or `attempted`.
+  Inspect `execution.checks` for each outcome. A retained output can contain failures.
+- Replace `evidence_method` with the cited inputs' `source`. A schema 1 `direct` could include a receipt.
+  Schema 2 distinguishes `current_run`, `unbound_import`, `mapped_import`, `explicit_receipt` and
+  `automatic_receipt`. For receipts, `receipt_relation` is `same_commit`, `other_commit` or `unknown`.
+  Enabling automatic receipts alone says nothing about which inputs counted.
+
+Replace each obligation's `evidence` digests with zero-based `input_indices` into this report's `inputs`.
+Keep rows separate even when they share a digest. Only conflicting evidence adds `witness_input_indices`,
+a subset of those indices. The `witnesses` list now holds exception decision chains only.
+
+```sh
+jq -e '
+  if .schema_version != 2 then error("Expected Keelume check schema 2") else . end
+  | .inputs as $rows
+  | [.obligations[] | {
+      id, verdict,
+      cited: [.input_indices[] | $rows[.] | {check_id, source, raw_sha256}],
+      conflicts: [(.witness_input_indices // [])[] | $rows[.] | {check_id, source, raw_sha256}]
+    }]
+' keelume-report.json
+```
+
+Citations cover all effective inputs for the listed checks, including inputs with gaps.
+To establish coverage without automatic history, [verify the reports alone](#independent-ci-verification).
 
 ### Parallel pull requests
 
@@ -119,9 +162,9 @@ with the Plan and WP together, for example `--plan PLAN-csv --wp WP-csv-cli`. In
 needed to cover the PR. The Plan alone omits the done WP. The WP alone omits the Plan review.
 Both checks can use the same eligible evidence. Later unrelated PRs need no such extra check.
 
-Keep both exits and the Markdown reports. With a build from this checkout, read the `selection` line to
-verify which Plans and WPs were included. Active invariants still apply. A completed WP can own a checked
-requirement while its own implementation review is outside the selection. JSON v1 omits the selection.
+Keep both exits and reports. Read `selection` to verify which Plans and WPs were included.
+Active invariants still apply. A completed WP can own a checked requirement while its own
+implementation review is outside the selection.
 A zero pending count in `status --compact` describes the default judgment only.
 
 Read `empty_selection` as zero obligations, even if the verdict is PASS. For `unfinished_prerequisite`
@@ -156,8 +199,8 @@ keelume check --base "$BASE" --head "$CANDIDATE" --run --report-dir "$RUNNER_TEM
 ```
 
 Save both commit IDs, the requested operation, the exit code and the reports even on failure. A preflight
-violation can prevent execution. JSON v1 alone cannot distinguish a blocked run from a check that never
-requested one. Read findings and obligation gaps even on exit 2. Keep the full suite's own exit status.
+violation can prevent execution. Check `execution.run` in [schema 2](#migrating-check-reports-to-schema-2).
+Read findings and obligation gaps even on exit 2. Keep the full suite's own exit status.
 
 To reuse existing reports with `--evidence CHECK=PATH`, verify two things before relying on them.
 
@@ -166,8 +209,8 @@ To reuse existing reports with `--evidence CHECK=PATH`, verify two things before
    A merge candidate can differ from the PR head. A file name, a check label or two distinct digests
    cannot establish that the files were assigned correctly.
 2. Check coverage from those reports alone. By default, even an empty report can combine with a
-   committed receipt. Keep the check-to-file mapping with the job. JSON v1 and the text input totals
-   cannot establish which cases needed history.
+   committed receipt. Keep the check-to-file mapping with the job. Citations identify inputs for
+   each obligation, but cannot establish which individual cases needed history.
 
 With a build from this checkout, use `--no-auto-receipts` to check imported reports on their own.
 Supply all required check IDs together. For example, if the policy requires both `dev` and `release`,
@@ -191,8 +234,10 @@ requested. Stored receipts still undergo validation and can support review closu
 satisfy an invariant without execution. Check the expected case list and native suite status separately.
 
 A native import lasts one invocation. It creates no receipt. An explicit receipt needs a matching product
-tree, check ID, check definition and OS/architecture. A different commit alone is fine. A well-formed
-receipt that fails those checks can look like no input at all.
+tree, check ID, check definition and OS/architecture. A different commit alone is fine.
+In schema 2, `rejected_receipts` lists the reasons a well-formed explicit receipt was ineligible.
+Its `evidence_ordinal` counts all `--evidence` arguments from one, including native reports.
+Automatic history and eligible duplicates do not appear in this list.
 
 ### Verify report assignments
 
@@ -225,8 +270,8 @@ keelume check --base "$BASE" --head "$CANDIDATE" --evidence-map "$OUTPUT/map.jso
 Supply one row per native argument. Order may change. A wrong commit, swapped checks, missing file or
 unexpected repetition exits 3 before writing reports. A matching delivery that omits a required case
 still gives INCOMPLETE (2). The option excludes automatic receipt credit and rejects `--run`, explicit
-receipts and WORKTREE. Keep the exact map with the Markdown report and compare its raw SHA-256 with
-`evidence_map_sha256`. JSON v1 has no mapping field. Ignore stale reports after any input error.
+receipts and WORKTREE. Keep the exact map and compare its raw SHA-256 with `evidence_map_sha256`
+in the Markdown or schema 2 JSON report. Ignore stale reports after any input error.
 
 For a matrix, confirm the expected jobs, check definitions, hosts, profiles and artifact sources before
 combining their rows. Give independent slots distinct check IDs or verify them separately. Swapping two

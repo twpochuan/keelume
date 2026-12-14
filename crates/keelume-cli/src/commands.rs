@@ -71,8 +71,9 @@ pub fn write(
     let root = roots::locate(&repo.top, named.as_deref(), false)?;
     let _lock = files::lock(&root, true)?;
     let head = git::commit(&repo.top, "HEAD")?;
-    let (base, side) =
-        roots::load(&repo.top, named.as_deref(), &head, None, &Check::default())?.unwrap();
+    let roots::Loaded {
+        base, head: side, ..
+    } = roots::load(&repo.top, named.as_deref(), &head, None, &Check::default())?.unwrap();
     match record {
         Record::Decision(d) => {
             let d = side.authorize(d)?;

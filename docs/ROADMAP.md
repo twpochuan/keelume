@@ -1,4 +1,4 @@
-# Keelume v2 roadmap
+# Keelume roadmap
 
 A maintainer should be able to change the implementation, switch agents or return months later and still
 answer three questions. What did we promise? Who authorized a change? What evidence supports this version?
@@ -51,7 +51,7 @@ Look for the least work that preserves that guarantee. Leave general coaching an
 
 Two adoption trials found that receipts can fill gaps in imported reports. In this checkout,
 [`check --no-auto-receipts`](../CONTRIBUTING.md#independent-ci-verification) lets a contributor check
-those reports on their own without rerunning tests. Default local reuse and JSON v1 stay unchanged.
+those reports on their own without rerunning tests. Default local reuse stays unchanged.
 
 Both trials also found that a report for the wrong build could pass. A trusted producer can now
 [record the expected assignments](../CONTRIBUTING.md#verify-report-assignments) once. At import, this
@@ -59,17 +59,21 @@ checkout checks the candidate commit, check IDs, exact report bytes and number o
 Keep native job outcomes and provenance with the map. Each independent matrix slot needs its own ID
 or a separate comparison.
 
+A fresh run, imports and receipts could produce identical schema 1 reports. In this checkout,
+[check schema 2](../CONTRIBUTING.md#migrating-check-reports-to-schema-2) records the comparison,
+selected work, execution outcomes and inputs cited by each obligation. It also explains why an explicit
+receipt was rejected. Existing readers need to migrate before adopting the planned v3.0.0 release.
+
 ## Next decisions
 
 These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.
 
-1. **Make the comparison reproducible.** Evaluate a compact machine report for the resolved
-   product and governance baselines, selected work and whether execution was requested or blocked.
-   First test whether the producer map and its digest in Markdown answer the receiver's questions.
-   JSON v1 alone still cannot recover the assignments or establish the origin of an artifact.
-2. **Explain avoidable work.** Start with a supplied receipt that no longer matches the tree, check or host.
-   Explain why a WP restricts a path. Measure repeated executions, review changes and extra records against
-   mistakes caught. Keep whole-tree matching even for documentation that a test might read.
+1. **Test report handoffs.** Give contributors saved reports without the original conversation.
+   Can they distinguish a new run, a mapped import and a receipt lookup? Can they identify which
+   producer assignments still need independent verification?
+2. **Explain avoidable work.** Explain why a WP restricts a path. Measure repeated executions,
+   review changes and extra records against mistakes caught. Keep whole-tree matching even for
+   documentation that a test might read.
 3. **Measure handoff quality.** In a parallel trial, all eleven tests passed after a fix. Only the
    explicit check of the completed WP revealed a stale review. This checkout shows selected Plans and
    WPs in text and Markdown and warns about empty selections and unfinished prerequisites. Test whether

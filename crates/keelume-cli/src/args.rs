@@ -62,6 +62,8 @@ pub(crate) struct Check {
     pub plan: Option<String>,
     pub wps: Vec<String>,
     pub(crate) base: String,
+    pub(crate) base_explicit: bool,
+    pub(crate) head_explicit: bool,
     /// The head ref, or `None` for `WORKTREE`.
     pub(crate) head: Option<String>,
     pub(crate) allow_unconfigured: bool,
@@ -168,6 +170,8 @@ fn judgment(args: &[&str], kind: &str) -> Option<Command> {
             _ => return None,
         }
     }
+    check.base_explicit = seen.contains("--base");
+    check.head_explicit = seen.contains("--head");
     if check.evidence_map.is_some() {
         if check.head.is_none()
             || check.run

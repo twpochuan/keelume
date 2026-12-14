@@ -1,9 +1,6 @@
-//! Report publication, evidence sources, comparison endpoints and visible violations.
+//! Report publication, evidence sources and visible violations.
 
-use super::fixture::{
-    AS_OF, CHECK, Demo, INV, SECRET_CANARY, USER_CANARY, demo_files, edit, init_text, put, status,
-    write,
-};
+use super::fixture::{AS_OF, CHECK, Demo, INV, demo_files, edit, put, status, write};
 use super::planned::{commit, decide, planned};
 use super::{PASS_SHA256, UNCLEAN, UNWRITTEN, WITH_PASS, receipts, reported, taken, with_run};
 use serde_json::json;
@@ -27,14 +24,22 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     let run = with_run(&demo, &["--report-dir", "out/r"]);
     let report = run.report(0);
     assert_eq!(taken(&demo), "emit.py\n");
-    assert_eq!(run.stdout, supplied.stdout);
+    let mut expected = supplied.report(0);
+    assert_eq!(
+        expected["execution"],
+        json!({"run": "not_requested", "auto_receipts_enabled": true, "checks": []})
+    );
+    assert_eq!(expected["inputs"][0]["source"], "unbound_import");
+    expected["execution"] = super::unit_run("retained");
+    expected["inputs"][0]["source"] = json!("current_run");
+    assert_eq!(report, expected);
+    assert_eq!(report["inputs"][0]["raw_sha256"], PASS_SHA256);
     assert_eq!(
         report["counts"],
         json!({"passed": 2, "failed": 0, "skipped": 0})
     );
     for obligation in report["obligations"].as_array().unwrap() {
-        assert_eq!(obligation["evidence_method"], "direct");
-        assert_eq!(obligation["evidence"], json!([PASS_SHA256]));
+        assert_eq!(obligation["input_indices"], json!([0]));
     }
     // R2.13: the `--format json` and `--format markdown` texts, in a directory created.
     let dir = demo.dir.join("out/r");
@@ -42,9 +47,18 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     let imported = "current_run=0 imported_report=1";
     let executed = "current_run=1 imported_report=0";
     assert!(markdown.contains(imported));
+    let saved = reported(&dir, "keelume-report.md");
+    assert!(saved.contains("- `[0] {\"check_id\":\"unit\""));
     assert_eq!(
-        reported(&dir, "keelume-report.md"),
-        markdown.replace(imported, executed)
+        saved,
+        markdown
+            .replace(imported, executed)
+            .replace("unbound_import", "current_run")
+            .replace("not_requested", "attempted")
+            .replace(
+                r#""checks":[]"#,
+                r#""checks":[{"check_id":"unit","outcome":"retained"}]"#
+            )
     );
     // From now on the head side holds the run's receipt, of those bytes.
     assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
@@ -60,10 +74,11 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     ]
     .concat();
     let from_src = demo.scratch.keelume(&demo.dir.join("src"), &args, &[]);
-    assert_eq!(from_src.stdout, supplied.stdout);
+    expected["governance_changes"] = supplied.report(0)["governance_changes"].clone();
+    assert_eq!(from_src.report(0), expected);
     assert_eq!(taken(&demo), "emit.py\n");
     let dir = demo.dir.join("out/t1b/nested");
-    assert_eq!(reported(&dir, "keelume-report.json"), supplied.stdout);
+    assert_eq!(reported(&dir, "keelume-report.json"), from_src.stdout);
 
     // Without `--run`, stdout follows `--format` and the files do not.
     let more = ["--report-dir", "out/r"];
@@ -78,6 +93,10 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     let text = demo.keelume(&args);
     assert_eq!((text.code, text.stderr.as_str()), (0, ""), "{text:?}");
     assert!(!text.stdout.starts_with('{') && text.stdout != markdown);
+    assert!(
+        text.stdout
+            .contains("\ninputs:\n  [0] {\"check_id\":\"unit\"")
+    );
     let dir = demo.dir.join("out/r");
     assert_eq!(reported(&dir, "keelume-report.json"), supplied.stdout);
     assert_eq!(reported(&dir, "keelume-report.md"), markdown);
@@ -96,14 +115,20 @@ fn p11_run_runs_each_named_check_once_and_writes_the_reports() {
     let report = with_run(&waived, &["--report-dir", "out/r"]).report(0);
     let saved = reported(&waived.dir.join("out/r"), "keelume-report.md");
     assert!(saved.contains("evidence_inputs: current_run=0 imported_report=0"));
+    assert_eq!(
+        report["execution"],
+        json!({"run": "no_checks", "auto_receipts_enabled": true, "checks": []})
+    );
+    assert_eq!(report["inputs"], json!([]));
+    assert!(report["counts"].is_null());
     for obligation in report["obligations"].as_array().unwrap() {
-        assert_eq!(obligation["evidence_method"], "none");
+        assert_eq!(obligation["input_indices"], json!([]));
     }
     assert_eq!(taken(&waived), "");
 }
 
 #[test]
-fn p26_report_counts_distinct_inputs_by_source_even_when_the_method_is_direct() {
+fn p26_report_counts_each_effective_input_once_by_source() {
     let demo = Demo::new("input-sources", false, |_| {});
     let check = |more: &[&str], exit, [run, native, same, other]: [usize; 4]| {
         let args = [&CHECK[..3], &AS_OF, more].concat();
@@ -261,66 +286,6 @@ fn checks_at_once_leave_whole_report_files() {
 }
 
 #[test]
-fn p24_comparison_identifies_resolved_endpoints() {
-    let demo = Demo::new("p24", false, |_| {});
-    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
-    let head = git(&["rev-parse", "HEAD"]).trim().to_owned();
-    let base = git(&["rev-parse", "B"]).trim().to_owned();
-    let local = demo.keelume(&["check"]);
-    assert_eq!(local.code, 2);
-    let expected = format!("comparison: HEAD ({head}) -> WORKTREE\n");
-    assert!(local.stdout.starts_with(&expected));
-
-    git(&["tag", SECRET_CANARY, "B"]);
-    git(&["tag", USER_CANARY, "HEAD"]);
-    let refs = ["check", "--base", SECRET_CANARY, "--head", USER_CANARY];
-    let save = ["--format", "markdown", "--report-dir", "out/r"];
-    let pinned = demo.keelume(&[&refs[..], &AS_OF, &save].concat());
-    assert_eq!(pinned.code, 2);
-    let expected = format!("- comparison: {base} -> {head}\n");
-    assert!(pinned.stdout.starts_with(&expected));
-    let dir = demo.dir.join("out/r");
-    assert_eq!(reported(&dir, "keelume-report.md"), pinned.stdout);
-    assert_eq!(
-        reported(&dir, "keelume-report.json"),
-        demo.check(&[&AS_OF[..], &["--head", "HEAD"]].concat())
-            .stdout
-    );
-}
-
-#[test]
-fn p24_external_policy_has_its_own_baseline() {
-    let demo = Demo::new("p24-external", false, |_| {});
-    let root = demo.scratch.repo("governance");
-    write(&root.join("keelume.toml"), &init_text());
-    let args = ["check", "--base", "B", "--head", "HEAD"];
-    let check = || {
-        let run = demo
-            .scratch
-            .keelume(&demo.dir, &args, &[("KEELUME_DIR", &root)]);
-        assert_eq!(run.code, 2);
-        run.stdout
-    };
-    assert_eq!(
-        check().lines().nth(1),
-        Some("governance: no external base -> WORKTREE")
-    );
-    demo.scratch.git(
-        &root,
-        &["commit", "--allow-empty", "-qm", "Before adoption"],
-    );
-    assert_eq!(
-        check().lines().nth(1),
-        Some("governance: no external base -> WORKTREE")
-    );
-    demo.scratch.commit(&root, &Default::default(), "Adopt");
-    assert_eq!(
-        check().lines().nth(1),
-        Some("governance: external HEAD -> WORKTREE")
-    );
-}
-
-#[test]
 fn p25_missing_evidence_does_not_hide_unauthorized_changes() {
     let demo = Demo::new("p25", false, |_| {});
     let plain = demo.keelume(&CHECK[..3]);
@@ -340,7 +305,11 @@ fn p25_missing_evidence_does_not_hide_unauthorized_changes() {
     let mixed = demo.keelume(&CHECK[..3]);
     assert_eq!(mixed.code, 2);
     let blocked = demo.keelume(&[&CHECK[..3], &["--run"]].concat());
-    assert_eq!(blocked.stdout, mixed.stdout);
+    assert!(mixed.stdout.contains("not_requested"));
+    assert_eq!(
+        blocked.stdout,
+        mixed.stdout.replace("not_requested", "blocked")
+    );
     assert!(blocked.stdout.contains("evidence_inputs: current_run=0"));
     assert_eq!(taken(&demo), "");
     assert!(mixed.stdout.lines().skip(1).take(4).eq([

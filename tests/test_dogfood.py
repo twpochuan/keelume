@@ -38,6 +38,18 @@ def expect(holds, message):
         raise AssertionError(message)
 
 
+def check_report(text):
+    """Read only schema 2 check output. Neither fixture has conflicting witnesses."""
+    report = json.loads(text)
+    version = report.get("schema_version")
+    expect(type(version) is int and version == 2, "Expected Keelume check schema 2")
+    for item in report["obligations"]:
+        expect(all(type(i) is int for i in item["input_indices"]), "Expected integer input indices")
+        expect(item["witnesses"] == [] and "witness_input_indices" not in item,
+               f"Unexpected witnesses for {item['id']}")
+    return report
+
+
 def check_fixture(fixture=FIXTURE):
     """Check the hand-written line cap and require one line per unique INV or REQ list."""
     headers = {"surface_checks": "[surface_checks]",
@@ -105,7 +117,7 @@ def invoke(executable, checkout, environment, expected_code, *args):
     stdout, stderr = result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
     print(f"$ keelume {' '.join(args)}\n{stdout}{stderr}exit {result.returncode}\n")
     if result.returncode == 2 and "--run" in args:
-        show_runs(json.loads(stdout), environment)
+        show_runs(check_report(stdout), environment)
     expect(result.returncode == expected_code and not stderr,
            f"keelume {args[0]} exited {result.returncode}, not {expected_code}")
     return stdout
@@ -157,9 +169,14 @@ def verify(executable):
 
         fields, sections = parse_status(keelume(0, "status"))
         compact = json.loads(keelume(0, "status", "--compact", "--format", "json"))
-        report = json.loads(keelume(2, "check", "--format", "json"))
-        committed = json.loads(keelume(2, "check", "--base", "HEAD^", "--head", "HEAD",
-                                      "--plan", "PLAN-001", "--wp", "WP-001", "--format", "json"))
+        report = check_report(keelume(2, "check", "--format", "json"))
+        committed = check_report(keelume(2, "check", "--base", "HEAD^", "--head", "HEAD",
+                                         "--plan", "PLAN-001", "--wp", "WP-001", "--format", "json"))
+        for mode, result in [("default", report), ("explicit", committed)]:
+            expect(result["selection"] == {"mode": mode, "targets": ["PLAN-001", "WP-001"]},
+                   f"Unexpected selection for {mode}")
+            expect(result["inputs"] == [] and result["counts"] is None,
+                   f"Unexpected evidence for {mode}")
         expect(not committed["findings"] and committed["obligations"] == report["obligations"],
                f"committed approvals, seats or selection differ: {committed}")
 
@@ -180,11 +197,11 @@ def verify(executable):
            f"status --compact prints {compact}")
 
     expect(report["verdict"] == "INCOMPLETE", f"check gives {report['verdict']}")
-    obligations = {item["id"]: (item["verdict"], item["evidence_method"],
+    obligations = {item["id"]: (item["verdict"], item["input_indices"],
                                 [gap["code"] for gap in item["missing"]])
                    for item in report["obligations"]}
-    expected = {item: ("INCOMPLETE", "none", ["no_evidence"]) for item in PENDING}
-    expected["REQ-01/receipts"] = ("INCOMPLETE", "none", ["no_evidence", "no_evidence"])
+    expected = {item: ("INCOMPLETE", [], ["no_evidence"]) for item in PENDING}
+    expected["REQ-01/receipts"] = ("INCOMPLETE", [], ["no_evidence", "no_evidence"])
     expect(obligations == expected, f"check judges {obligations}")
     for key in ["governance_changes", "findings", "notices"]:
         expect(report[key] == [], f"check reports {key} {report[key]}")
@@ -228,27 +245,48 @@ def run_checks(executable):
         subprocess.run(["git", "init", "-q"], cwd=root, env=environment, check=True)
         keelume = partial(invoke, executable, REPOSITORY, environment)
         approve_and_review(keelume, root)
-        reports = [json.loads(keelume(0, "check", "--run", "--format", "json")),
-                   json.loads(keelume(0, "check", "--format", "json"))]
+        fresh = check_report(keelume(0, "check", "--run", "--format", "json"))
+        reused = check_report(keelume(0, "check", "--format", "json"))
         compact = json.loads(keelume(0, "status", "--compact", "--format", "json"))
-        receipts = sorted(path.name for path in (root / "evidence").iterdir())
-    for report in reports:
-        obligations = {item["id"]: (item["verdict"], item["evidence_method"], item["missing"])
+        paths = sorted((root / "evidence").iterdir())
+        expect(len(paths) == 2 and all(p.match("EV-*.json") for p in paths), "Expected two receipts")
+        receipts = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    receipts.sort(key=lambda row: row["check_id"])
+    checks = ["architecture", "tests"]
+    expect([row["check_id"] for row in receipts] == checks and
+           all(row["schema_version"] == 1 for row in receipts), "Expected both schema 1 receipts")
+    attempts = [{"check_id": check, "outcome": "retained"} for check in checks]
+    for report, run, scheduled, source, relation in [
+            (fresh, "attempted", attempts, "current_run", None),
+            (reused, "not_requested", [], "automatic_receipt", "same_commit")]:
+        expect(report["execution"] == {"run": run, "auto_receipts_enabled": True, "checks": scheduled},
+               f"Unexpected execution for {source}")
+        expected = [{"check_id": row["check_id"], "raw_sha256": row["raw_sha256"],
+                     "counts": row["counts"], "source": source, "receipt_relation": relation}
+                    for row in receipts]
+        expect(report["inputs"] == expected, f"Unexpected inputs for {source}")
+        obligations = {item["id"]: (item["verdict"], item["input_indices"], item["missing"])
                        for item in report["obligations"]}
         # Require the full suite to pass, including cases outside the selected obligations.
         expect(report["policy_digest"] == POLICY_DIGEST and report["verdict"] == "PASS"
                and report["findings"] == [] and report["notices"] == []
                and report["counts"]["failed"] == 0
-               and obligations == {item: ("PASS", "direct", []) for item in PENDING},
+               and obligations == {item: ("PASS", [0] if item == "INV-002/crates" else [1], [])
+                                   for item in PENDING},
                f"check judges {report['verdict']}, {report['findings']}, {report['counts']} "
                f"and {obligations}")
-    expect(len(receipts) == 2 and all(name.startswith("EV-") and name.endswith(".json")
-                                      for name in receipts), f"the runs left {receipts}")
     expect(compact["pending_count"] == 0, f"status --compact prints {compact}")
     print("Dogfood run passed.")
 
 
 class FixtureRules(unittest.TestCase):
+    def test_check_reader_requires_schema_two(self):
+        report = {"schema_version": 2, "obligations": []}
+        self.assertEqual(check_report(json.dumps(report)), report)
+        for invalid in [{}, *({"schema_version": v} for v in [1, 3, "2", 2.0])]:
+            with self.assertRaisesRegex(AssertionError, "Expected Keelume check schema 2"):
+                check_report(json.dumps(invalid))
+
     def test_interrupted_run_preserves_the_real_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             checkout = Path(temporary)

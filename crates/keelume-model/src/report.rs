@@ -1,4 +1,4 @@
-//! The `keelume-report` v1 object (GEN-05). Fields serialize in report order.
+//! The `keelume-report` v2 object (GEN-05). Fields serialize in report order.
 
 use crate::records::Counts;
 use serde::Serialize;
@@ -21,16 +21,68 @@ pub enum Verdict {
 pub struct Report {
     pub schema_version: u32,
     pub trust_tier: &'static str,
+    pub comparison: Comparison,
     pub governance_changes: Vec<Change>,
     pub policy_digest: Option<String>,
-    /// The cases of every credited input, `null` without one.
-    pub counts: Option<Counts>,
     pub tree_sha: String,
     pub as_of: String,
+    pub selection: Option<SelectedWork>,
+    pub execution: Execution,
+    pub evidence_map_sha256: Option<String>,
+    pub inputs: Vec<ReportInput>,
+    pub rejected_receipts: Vec<RejectedReceipt>,
+    /// The cases of every credited input, null without one.
+    pub counts: Option<Counts>,
     pub verdict: Verdict,
     pub obligations: Vec<Obligation>,
     pub findings: Vec<Finding>,
     pub notices: Vec<Notice>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Comparison {
+    pub base_sha: String,
+    pub head_sha: Option<String>,
+    pub receipt_reference_sha: Option<String>,
+    pub base_explicit: bool,
+    pub head_explicit: bool,
+    pub external_base_sha: Option<String>,
+    pub base_policy_present: bool,
+}
+
+#[derive(Serialize)]
+pub struct SelectedWork {
+    pub mode: &'static str,
+    pub targets: Vec<String>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Execution {
+    pub run: &'static str,
+    pub auto_receipts_enabled: bool,
+    pub checks: Vec<Attempt>,
+}
+
+#[derive(Serialize)]
+pub struct Attempt {
+    pub check_id: String,
+    pub outcome: &'static str,
+}
+
+/// One effective input, in the order used by obligation and witness indices.
+#[derive(Serialize)]
+pub struct ReportInput {
+    pub check_id: String,
+    pub raw_sha256: String,
+    pub source: &'static str,
+    pub receipt_relation: Option<&'static str>,
+    pub counts: Counts,
+}
+
+#[derive(Serialize)]
+pub struct RejectedReceipt {
+    pub evidence_ordinal: usize,
+    pub reasons: Vec<&'static str>,
 }
 
 /// A record `added`, `modified` or `deleted` since the base side.
@@ -45,8 +97,9 @@ pub struct Change {
 pub struct Obligation {
     pub id: String,
     pub verdict: Verdict,
-    pub evidence_method: &'static str,
-    pub evidence: Vec<String>,
+    pub input_indices: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub witness_input_indices: Vec<usize>,
     pub missing: Vec<Gap>,
     pub witnesses: Vec<String>,
     pub overlap: Vec<String>,

@@ -57,7 +57,11 @@ jobs:
           json="$reports/keelume-report.json"
           markdown="$reports/keelume-report.md"
           if (( check >= 3 )) || [[ ! -s "$markdown" || ! -s "$json" ]] ||
-             ! jq -e '.schema_version == 1 and .verdict and .as_of and .obligations and .findings and .notices' "$json" >/dev/null; then
+             ! jq -e '
+               if .schema_version != 2 then error("Expected Keelume check schema 2") else . end
+               | .comparison.base_sha == env.BASE and .comparison.head_sha == env.CANDIDATE
+                 and .execution.run and .inputs and .verdict and .as_of and .obligations and .findings and .notices
+             ' "$json" >/dev/null; then
             echo "- Report unavailable for $BASE -> $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::Keelume report unavailable. Check exited $check."
             exit 0
@@ -68,6 +72,7 @@ jobs:
             sed '/^$/q' "$markdown"
             jq -r '
               "- As of \(.as_of)",
+              "- Run: \(.execution.run)",
               (if .counts == null then "- No measured results" else
                 .counts | "- \(.passed) passed, \(.failed) failed, \(.skipped) skipped" end),
               ([.findings[] | select(.verdict != "VIOLATION") | .code] | unique[] | "- Finding: \(.)"),

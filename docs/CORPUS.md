@@ -1,4 +1,4 @@
-# Keelume v2 acceptance corpus
+# Keelume acceptance corpus
 These pairs test [REQUIREMENTS.md](REQUIREMENTS.md) using the compiled `keelume` in fresh Git checkouts.
 Run the control `C` and each negative `N` separately. `-> n` is the exit code. Report any code that follows it.
 Repeat with a canary checkout path, root path, user name and environment value. No output or written file may
@@ -25,7 +25,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P03 (INIT-01, GEN-04, CHECK-02) In `demo` lacking `.keelume/`, `check` -> 3, with `--allow-unconfigured` 0 `OBSERVED`.
   C: `init --in-repo` -> 0 writing only `.keelume/keelume.toml`, rerun bytes kept; `check` -> 2 `no_active_commitments`,
   flag or not. N: outside Git, `--governance-dir src/gov`, a missing `KEELUME_DIR`, or `.keelume/` only in `B` -> 3.
-- P04 (GEN-05, CHECK-02) C: Waived -> 0 with GEN-05 key order, `advisory-in-repo`, `counts` `null`, PASS via `none`,
+- P04 (GEN-05, CHECK-02) C: Waived -> 0 with GEN-05 key order, `advisory-in-repo`, `counts` `null`, PASS citing `[]`,
   JSON alike on all targets, verdicts in all formats; default `as_of` today (UTC). N: no Waived -> 2 `no_evidence`.
 - P05 (CHECK-03, GEN-02) C: Waived at 2027-01-02 and 2027-01-31 -> 0. N: 2027-01-01 -> 2 `upcoming`; 2027-02-01 -> 2
   `expired`. A withdrawn `DEC-0001` or a different `expires_on` -> 2 with `unauthorized_exception` (1 with `pass`).
@@ -48,16 +48,17 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
   unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3; a `.Keelume/` root -> 3 on any host.
 ## Execution, evidence and authorization
-- P11 (RUN-01, RUN-02, STORE-04) C: `check --run --report-dir out/r` -> 0, `emit.py` run once, writing one receipt named
-  per STORE-04, kept as it is by a rerun, and `out/r/keelume-report.json`, `.md`; Waived, nothing runs. N:
+- P11 (RUN-01, RUN-02, STORE-04, CHECK-08) C: `check --run --report-dir out/r` -> 0, `attempted`, `emit.py` once,
+  `retained`, one receipt per STORE-04 unchanged on rerun and `out/r/keelume-report.json`, `.md` matching stdout in
+  each format. Waived -> `no_checks`, nothing runs. N:
   `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping `protected_path`, nothing run; `out` a link to `.git`
   -> 3, nothing deleted; the root's lock held 15 s elsewhere -> 3 after 10 s, no receipt.
 - P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run` even with 5 MiB of logs alongside a valid file. N, each
   -> 2, no EV: sleeping 60 s (`timeout`, in 10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`),
   5 MiB of file or stdout evidence (`output_truncated`), leaving a child on stdout (`unreaped`), or
   `command = ["nosuch"]` (`not_run`). `timeout_seconds = 3601` -> 3.
-- P13 (EVID-01) C: with `pass` -> 0 citing `raw_sha256`, no path, `pass` twice counting once; P11's receipt read at
-  `H2`, another commit of `H`'s tree -> 0 `reused`. N: `--evidence nope=out/pass.xml`, a missing file or
+- P13 (EVID-01) C: with `pass` -> 0 citing row 0, raw digest, no path, `pass` twice counted once; P11's receipt read at
+  `H2`, another commit of `H`'s tree -> 0 `other_commit`. N: `--evidence nope=out/pass.xml`, a missing file or
   `receipt=out/pass.xml` -> 3; that receipt alone but with another `check_digest` or `os` -> 2 `no_evidence`.
   C: supply a valid report or receipt padded to exactly 4 MiB -> 0. N: one more byte -> 3 naming the limit.
   C: rename `unit` to `-unit`, then `--evidence -unit=out/pass.xml` -> 0.
@@ -84,13 +85,14 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   even with an explicit pass. Timeout then plain check -> 2, no old pass. Explicit failure plus pass -> 2 CONFLICT.
 - P13b (EVID-01, RUN-03, CHECK-05, REVIEW-03) Import only `demo::ok` with P11's stored pass. C: default -> 0.
   N: add `--no-auto-receipts` -> 2 `missing_required_id` for `unit:demo::deny`, one import, no receipt credited.
-  C: explicitly supply that EV too -> 0, `direct`, one import and one receipt. Waived without inputs -> 0, `none`,
+  C: explicitly supply that EV too -> 0 with `unbound_import` and `explicit_receipt`. Waived without inputs -> 0,
   null counts. Keep P22's EV valid for closure, with current evidence still due. A later default check reuses the EV.
   N: a blocked `--run` with the flag cannot use history. Repeating the flag or passing it to `status` -> 3.
 - P13c (EVID-04, EVID-01, CHECK-06) Planned, `check --head H --evidence-map out/map --report-dir out/r`.
   C: assign distinct passing reports to `unit` and a second JUnit check `extra`. Map H and both pairs in reverse order
   -> 0 with or without `--no-auto-receipts`. Text and Markdown show the bare map hash after `evidence_inputs`, before
-  `selection`. JSON v1 matches the same check without a map. Match `pass` twice for `unit` and once for `extra` -> 0.
+  `selection`. JSON shows the digest, `mapped_import` rows and auto credit off. Without a map, swapping files changes
+  the unbound check-to-hash pairs. Match `pass` twice for `unit` and once for `extra` -> 0, two rows.
   N: swap distinct files, add or omit an occurrence, edit one byte, use B's ID, omit `--head` or use `--head WORKTREE`,
   `--run` or `receipt=PATH` -> 3, no echo, reports or EV. Same for bad JSON, version, hash or type, empty `inputs`,
   duplicate, missing or unknown fields, arrays replacing either object or a map over 4 MiB (valid at the limit).
@@ -164,13 +166,14 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   shown by `status`; `H` rebinding it with a live `rebind` -> 0. N: `open` on `REQ-01` -> 1 `open_issue`; `H` editing
   `origin_ref` or rebinding unbacked -> 1 `issue_changed`; no `reason` -> 3.
 ## Comparison and evidence summaries
-- P24 (CHECK-04, GEN-03) C: default text shows `HEAD (<H commit ID>) -> WORKTREE`. Pin B and H by canary tags
+- P24 (CHECK-04, CHECK-07, GEN-03) C: default text shows `HEAD (<H commit ID>) -> WORKTREE`. Pin B and H by canary tags
   in Markdown and save both reports. The opening gives both resolved IDs. Saved Markdown matches stdout and JSON
   matches the same check with ordinary refs. N: no tag or directory leaks. External governance shows its own
   HEAD to work tree comparison even for a pinned product, or no external base on an unborn branch or empty commit.
   Change external INV-001 without an amend. With `pass` -> 1 `unauthorized_change`. With product `GIT_DIR` set
   or the external HEAD commit object missing -> 3 with `pass` or `--run`. No child, receipt or report.
-  Restore the commit object and clear the override -> 1 with `pass` again.
+  Restore the commit object and clear the override -> 1 with `pass` again. On an empty external commit JSON
+  retains its SHA, null on the unborn branch. Both give `base_policy_present` false, as does first adoption.
 - P25 (CHECK-05, GEN-02, GEN-05) C: without input -> 2 INCOMPLETE, zero violations, two incomplete obligations.
   N: commit a revision increase of INV-001 without an amend. Comparing to B still gives 2 INCOMPLETE but opens
   with one `unauthorized_change` on INV-001 in text and Markdown. With `pass` -> 1 VIOLATION. Add a live matching
@@ -179,19 +182,39 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   remains visible even though the missing case makes it INCOMPLETE. Two failures on one obligation count once.
   In Markdown, `scripts/__init__.py` and `scripts/init.py` stay distinct in both the summary and findings.
   Link syntax and embedded backticks in paths remain literal in the saved report and on stdout.
-- P26 (CHECK-05, EVID-01) C: supply `pass` twice for one imported report. Add `--run` for one current input instead.
+- P26 (CHECK-05, CHECK-09, EVID-01) C: supply `pass` twice for one import. Add `--run` for one current input instead.
   Read the same receipt at H and then at H2 with an identical tree. It moves from same- to other-commit inputs.
   N: import `fail` beside the success at H -> 2 CONFLICT, both sources counted. A failing run gives one current input.
-  Waived, blocked, timed out or voided runs contribute none. Saved Markdown equals stdout. JSON v1 stays unchanged.
-- P27 (CHECK-06) C: active Plan with a done WP, default shows only the Plan. Select both and repeat the WP
-  -> both IDs once in text and saved Markdown. N: WP alone omits the Plan. JSON v1 has no selection field.
+  Waived, blocked, timed out or voided runs add none. Saved Markdown matches stdout. Duplicates prefer a same-commit
+  automatic receipt over an explicit other-commit one, and explicit over automatic at equal tier in either order.
+- P27 (CHECK-06, CHECK-07) C: active Plan with a done WP, default shows only the Plan. Select both and repeat the WP
+  -> both IDs once in text, JSON and saved Markdown. N: WP alone omits the Plan. Configured with no active work,
+  JSON gives default and `[]`. Text and Markdown show that line for done work, omit it for an INV-only root.
+- P28 (CHECK-07, CHECK-09, CHECK-05) C: explicitly name HEAD and WORKTREE. Only explicit flags differ from defaults.
+  Keep B fixed, change checked-out HEAD without changing the tree. The WORKTREE head stays null, its receipt
+  reference changes. With a commit candidate the reference equals that commit. N: with explicit B but no HEAD,
+  a matching EV contributes only to `unknown_commit_receipt=1`, relation `unknown`. Without B -> 3.
+- P29 (CHECK-08, RUN-01, RUN-02) C: P03 OBSERVED, null selection, `not_requested`, or `unconfigured` with `--run`.
+  P11 protected path -> `blocked`, no checks. P12 attempt errors retain their codes. A usable failure is `retained`.
+  N: time out, change the tree during a usable run, then leave a third check pending. Expect `timeout`, `voided`,
+  `not_attempted`, `tree_changed` on the second, no new EV, supplied pass still counted, three incomplete obligations.
+  Repeat with a policy change after a usable run. All usable runs are void, even before the triggering check.
+- P30 (CHECK-09, CHECK-10, EVID-02) C: identical XML for alpha and beta, in either order. Cite `[0]`, `[1]`, `[0,1]`
+  for alpha, beta and both. Waived cites `[]`. Empty measured input gives zero counts, even if uncited.
+  N: only `unit:a` declared. Three receipts claim one digest. A passes a and fails b, B fails a and passes b,
+  C passes and fails a. In either argument order all three count in A, C, B order. Cite `[0,1,2]`, only `[0,2]`
+  witness the conflict. Keep ambiguity and empty `witnesses`. Exception conflicts retain chains and no input witnesses.
+- P31 (CHECK-11) C: native pass then eligible explicit duplicates -> 0, no rejection. N: instead supply an EV for
+  an unknown check, wrong tree and host. Keep PASS and record ordinal 2 with `unknown_check`, `tree_mismatch`,
+  `environment_mismatch` only. For a known changed check replace the first reason with `check_digest_mismatch`.
+  Never echo rejected values. No rejection for automatic or unevaluated receipts. A malformed EV still exits 3.
 ## Heldout gate
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written
 root declares a check per producer and an INV per ecosystem citing real test and rule IDs. Raw outputs reach
 `check --evidence CHECK=PATH` unmodified. Record first the upstream commits, producer commands and versions, and each
 output's SHA-256, which reports echo as `raw_sha256`. Exactly three calls:
-- H-1: as pinned -> 0, every obligation PASS and `direct`, the live CrateLens one included.
+- H-1: as pinned -> 0, every obligation PASS citing `unbound_import` rows, including live CrateLens.
 - H-2: a real defect injected into the Go project -> 1 `failed_case` naming that test; the rest stay PASS.
 - H-3: an upstream-skipped pytest test required, another `--deselect`ed, a Go rerun without `-count=1` giving `(cached)`
   -> 2 with `not_executed`, `missing_required_id` and `not_executed`; Rust and CrateLens stay PASS.

@@ -20,9 +20,8 @@ fn selection_distinguishes_a_done_wp_from_its_plan() {
     let plan = ["--plan", "PLAN-001"];
     let wp = ["--wp", "WP-001"];
     let both = [plan, wp].concat();
-    // All four judgments have the same obligations and identical JSON v1.
-    let json = demo.check(&[&AS_OF[..], &WITH_PASS].concat());
-    assert!(json.report(0).get("selection").is_none());
+    // All four judgments have identical obligations but different selection metadata.
+    let mut expected = demo.check(&[&AS_OF[..], &WITH_PASS].concat()).report(0);
     for (selectors, mode, ids) in [
         (&[][..], "default", r#"["PLAN-001"]"#),
         (&plan, "explicit", r#"["PLAN-001"]"#),
@@ -35,14 +34,18 @@ fn selection_distinguishes_a_done_wp_from_its_plan() {
         assert_eq!((text.code, md.code), (0, 0));
         let dir = demo.dir.join("out/r");
         assert_eq!(reported(&dir, "keelume-report.md"), md.stdout);
-        assert_eq!(reported(&dir, "keelume-report.json"), json.stdout);
+        let targets: Value = serde_json::from_str(ids).unwrap();
+        expected["selection"] = json!({"mode": mode, "targets": targets});
+        let run = demo.check(&[&AS_OF[..], &WITH_PASS, selectors].concat());
+        assert_eq!(run.report(0), expected);
+        assert_eq!(reported(&dir, "keelume-report.json"), run.stdout);
         for (report, line) in [
             (&text.stdout, format!("selection: {mode} {ids}")),
             (&md.stdout, format!("- selection: {mode} `{ids}`")),
         ] {
             assert_eq!(report.matches("selection: ").count(), 1, "{report}");
             assert!(report.contains(&format!(
-                "other_commit_receipt=0\n{line}\n\nschema_version: 1\n"
+                "other_commit_receipt=0\n{line}\n\nschema_version: 2\n"
             )));
         }
     }
@@ -58,6 +61,11 @@ fn selection_lists_implicit_and_repeated_packages_once_in_id_order() {
     for selectors in [&plan[..], &combined] {
         let run = demo.keelume(&[&CHECK[..3], &WITH_PASS, selectors].concat());
         assert_eq!(run.code, 0, "{run:?}");
+        let report = demo.check(&[&WITH_PASS[..], selectors].concat()).report(0);
+        assert_eq!(
+            report["selection"],
+            json!({"mode": "explicit", "targets": ["PLAN-001", "WP-001", "WP-002"]})
+        );
         let expected = r#"selection: explicit ["PLAN-001","WP-001","WP-002"]"#;
         assert!(run.stdout.lines().any(|line| line == expected), "{run:?}");
     }
@@ -73,6 +81,20 @@ fn selection_shows_an_empty_set_only_when_work_exists() {
     let observed = Demo::new("selection-observed", false, |files| {
         files.retain(|path, _| !path.starts_with(".keelume/"));
     });
+    for demo in [&done, &inv] {
+        let report = demo.check(&WITH_PASS).report(0);
+        assert_eq!(
+            report["selection"],
+            json!({"mode": "default", "targets": []})
+        );
+    }
+    let unconfigured = with_run(&observed, &["--allow-unconfigured"]).report(0);
+    assert_eq!(unconfigured.get("selection"), Some(&Value::Null));
+    assert_eq!(unconfigured["comparison"]["base_policy_present"], false);
+    assert_eq!(
+        unconfigured["execution"],
+        json!({"run": "unconfigured", "auto_receipts_enabled": true, "checks": []})
+    );
     for (format, empty) in [
         ("text", "selection: default []"),
         ("markdown", "- selection: default `[]`"),
@@ -224,6 +246,7 @@ fn an_empty_plan_reports_empty_selection_without_changing_review_outcomes() {
     let reviewed = with_run(&demo, &["--plan", "PLAN-001"]).report(0);
     assert_eq!(reviewed["verdict"], "PASS");
     assert_eq!(reviewed["obligations"], json!([]));
+    assert_eq!(reviewed["execution"]["run"], "no_checks");
     assert_eq!(taken(&demo), "");
     assert_eq!(
         query(&demo, &["status", "--compact"], 0)["pending_count"],
