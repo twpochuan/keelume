@@ -165,6 +165,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: `--wp WP-001 --run` -> 2 `out_of_scope`, blocked, or 1 with `pass`. Add `--head HEAD` -> 3. No child, new EV or
   attempt change. Remove the file -> 1 on automatic lookup and fresh run. If the child adds a file there -> 2
   `tree_changed`, no EV. A done WP alone overrides local ignore only when named with `--wp`.
+- P18c (WORK-03, RUN-01, REVIEW-02) Planned, `vendor lib` pins a clean submodule with `ignore = all` in
+  `.gitmodules` or local Git config. C: unchanged -> 0. Allow that path, change its pinned commit ->
+  2 `stale_review`, refresh the review -> 0. N: outside WP scope, the update with `pass` -> 1 `out_of_scope`,
+  unstaged, staged or committed, including a clone without the submodule checkout. Without proof -> 2 with
+  the same finding. A blocked run starts no child and leaves the real index and receipts unchanged.
 ## Impact, decisions, reviews and issues
 - P19 (IMPACT-01) Planned. C: `impact B H`, `H` editing only INV-001's check lists -> 0, `verification_only_changed`,
   both digests per side; a new title, or another requirement plus PLAN-001's `revision`, leaves `REQ-01` `unchanged`. N:

@@ -368,6 +368,7 @@ fn changed(top: &Path, base: &str, tree: &str, env: &Env) -> Result<Vec<String>,
     let args = [
         "diff-tree",
         "-r",
+        "--ignore-submodules=none",
         "--no-renames",
         "--name-only",
         "-z",

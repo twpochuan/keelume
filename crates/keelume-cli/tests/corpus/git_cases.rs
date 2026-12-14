@@ -24,10 +24,10 @@ fn the_local_ignore_file_must_stay_untracked() {
     demo.check(&WITH_PASS).config_error();
 }
 
-#[test]
-fn submodule_edits_and_untracked_files_preclude_a_clean_receipt() {
-    let demo = Demo::new("submodule", false, |_| {});
+fn add_dependency(demo: &Demo) {
     let source = demo.scratch.repo("source");
+    demo.scratch
+        .commit(&source, &BTreeMap::new(), "Empty dependency");
     let files = BTreeMap::from([("file", "original\n".to_owned())]);
     demo.scratch.commit(&source, &files, "Initial content");
     let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
@@ -40,6 +40,13 @@ fn submodule_edits_and_untracked_files_preclude_a_clean_receipt() {
         "vendor lib",
     ]);
     git(&["commit", "-qm", "Add dependency"]);
+}
+
+#[test]
+fn submodule_edits_and_untracked_files_preclude_a_clean_receipt() {
+    let demo = Demo::new("submodule", false, |_| {});
+    add_dependency(&demo);
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
     git(&["config", "submodule.vendor lib.ignore", "all"]);
     let clean = demo.check(&WITH_PASS).report(0);
     let before = snapshot(&demo.dir.join(".git"), "index");
@@ -346,4 +353,77 @@ else:
         assert!(receipts(&demo.dir.join(".keelume")).is_empty());
         fs::remove_file(demo.dir.join("docs/generated")).unwrap();
     }
+}
+
+fn planned_gitlink(name: &str, allowed: bool) -> Demo {
+    let demo = setup(name, |files| {
+        if allowed {
+            edit(WP, "\"src\"", "\"vendor lib\"")(files);
+        }
+    });
+    add_dependency(&demo);
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    git(&[
+        "config",
+        "-f",
+        ".gitmodules",
+        "submodule.vendor lib.ignore",
+        "all",
+    ]);
+    rebase_demo(&demo);
+    if allowed {
+        pass_review(&demo, "WP-001");
+        rebase_demo(&demo);
+    }
+    let clean = demo.check(&WITH_PASS).report(0);
+    git(&["-C", "vendor lib", "checkout", "-q", "--detach", "HEAD^"]);
+    let changed = demo.check(&WITH_PASS).report(if allowed { 2 } else { 1 });
+    assert_ne!(changed["tree_sha"], clean["tree_sha"]);
+    demo
+}
+
+#[test]
+fn p18c_ignored_gitlink_updates_outside_the_wp_block_execution() {
+    let demo = planned_gitlink("p18c-outside", false);
+    let git = |args: &[&str]| demo.scratch.git(&demo.dir, args);
+    let blocked = |dir: &std::path::Path, extra: &[&str]| {
+        let args = [&CHECK[..], &AS_OF, &["--run"], &WITH_PASS, extra].concat();
+        let index = dir.join(".git/index");
+        let before = fs::read(&index).unwrap();
+        let report = demo.scratch.keelume(dir, &args, &[]).report(1);
+        assert_eq!(codes(&report, "findings"), ["out_of_scope vendor lib"]);
+        assert_eq!(report["execution"]["run"], "blocked");
+        assert_eq!(fs::read(&index).unwrap(), before);
+        assert!(receipts(&dir.join(".keelume")).is_empty());
+        report["tree_sha"].clone()
+    };
+    git(&["config", "submodule.vendor lib.ignore", "all"]);
+    let tree = blocked(&demo.dir, &[]);
+    git(&["add", "vendor lib"]);
+    assert_eq!(blocked(&demo.dir, &[]), tree);
+    git(&["commit", "-qm", "Change the pinned commit"]);
+    let pin = ["--head", "HEAD"];
+    assert_eq!(blocked(&demo.dir, &pin), tree);
+    let missing = with_run(&demo, &pin).report(2);
+    assert_eq!(codes(&missing, "findings"), ["out_of_scope vendor lib"]);
+    assert_eq!(missing["execution"]["run"], "blocked");
+    assert_eq!(taken(&demo), "");
+
+    // A clean clone uses the committed ignore setting without a submodule checkout.
+    git(&["clone", "-q", "--no-recurse-submodules", ".", "../reader"]);
+    let reader = demo.scratch.0.join("reader");
+    write(&reader.join("out/pass.xml"), &junit(""));
+    assert_eq!(blocked(&reader, &pin), tree);
+}
+
+#[test]
+fn p18c_an_authorized_gitlink_update_needs_a_current_review() {
+    let demo = planned_gitlink("p18c-inside", true);
+    demo.scratch.git(&demo.dir, &["add", "vendor lib"]);
+    demo.scratch
+        .git(&demo.dir, &["commit", "-qm", "Update the dependency"]);
+    let stale = demo.check(&WITH_PASS).report(2);
+    assert_eq!(codes(&stale, "findings"), ["stale_review WP-001/review"]);
+    pass_review(&demo, "WP-001");
+    demo.check(&WITH_PASS).report(0);
 }

@@ -212,6 +212,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   whose status is not done, add one `unfinished_prerequisite` notice on `B -> C`. Keep the original selection.
 - WORK-03 With WPs selected, changed product paths (both rename sides) must lie by whole components in their
   combined `allowed_paths`, else VIOLATION `out_of_scope`. A path in two selected WPs gives notice `collision`.
+  A change to a tracked submodule commit counts even when Git is configured to ignore the submodule.
   In every WORKTREE snapshot, including clean and stability checks, local `ignore` cannot hide Git-visible files
   under the `allowed_paths` of any active WP or any WP named by `--wp`. Git's own ignores still apply.
   Match the spelling Git indexes, including for untracked files under a directory renamed only in case. Staging
