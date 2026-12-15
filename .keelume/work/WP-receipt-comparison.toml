@@ -1,0 +1,32 @@
+schema_version = 1
+id = "WP-receipt-comparison"
+revision = 1
+plan = "PLAN-evidence"
+title = "Explain one receipt without supplying it as evidence"
+status = "done"
+authors = ["receipt-agent"]
+depends_on = []
+owns = ["REQ-receipt-comparison"]
+in_scope = ["Static receipt comparison", "Product path counts", "Reporting and regression tests"]
+out_of_scope = ["Cross-tree receipt credit", "Finding or authenticating a receipt", "Changes to review closure", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "README.md",
+  "crates/keelume-cli/src/adapters/render/report.rs",
+  "crates/keelume-cli/src/adapters/vcs/git.rs",
+  "crates/keelume-cli/src/args.rs",
+  "crates/keelume-cli/src/args/usage.rs",
+  "crates/keelume-cli/src/lib.rs",
+  "crates/keelume-cli/src/roots.rs",
+  "crates/keelume-cli/tests/cli.rs",
+  "crates/keelume-cli/tests/corpus.rs",
+  "crates/keelume-cli/tests/corpus/closure_history.rs",
+  "crates/keelume-cli/tests/corpus/git_cases.rs",
+  "crates/keelume-cli/tests/corpus/help.rs",
+  "crates/keelume-cli/tests/corpus/receipt_comparison.rs",
+  "crates/keelume-core/src/evidence.rs",
+  "crates/keelume-model/src/report.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []

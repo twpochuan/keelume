@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-evidence"
-revision = 2
+revision = 3
 title = "Check the coverage of supplied evidence independently"
 status = "active"
 authors = ["evidence-agent"]
@@ -42,4 +42,29 @@ assignments = [
 coverage = [
   "tests:excludes_a_committed_receipt_that_would_fill_a_gap",
   "tests:evidence_map_requires_native_reports_and_a_commit",
+]
+
+[[requirements]]
+id = "REQ-receipt-comparison"
+revision = 1
+summary = "Explain one receipt's identity and comparable product changes without changing evidence, state or the verdict."
+surfaces = ["identity", "changes"]
+[requirements.positive_checks]
+identity = [
+  "tests:p35_reports_only_public_identity_in_rejection_order",
+  "tests:p35_only_native_arguments_participate_in_the_map",
+]
+changes = [
+  "tests:p35a_counts_both_rename_sides_deletions_and_visible_peer_files",
+  "tests:p35a_counts_depend_on_the_selected_product_base_even_without_an_external_head",
+]
+[requirements.negative_checks]
+identity = [
+  "tests:p35_explaining_a_pass_preserves_the_latest_attempt_and_conflicts",
+  "tests:p35_requires_one_readable_bounded_receipt_and_a_policy",
+  "tests:p22_no_auto_receipts_keeps_closure_proof_and_record_guards",
+]
+changes = [
+  "tests:p35a_counts_gitlink_updates_but_leaves_dirty_submodules_unknown",
+  "tests:p35a_historical_reserved_names_do_not_inflate_the_product_delta",
 ]
