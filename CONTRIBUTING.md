@@ -132,6 +132,68 @@ A bare check without required IDs and a waived obligation both have empty case l
 Read the obligation verdict, citations and gaps as well. Compact `coverage` counts obligations.
 Its `verified` includes eligible receipts, and `unresolved` excludes separate findings in `pending_count`.
 
+**Start with the saved result.** Check the [original exit and comparison](#what-travels-with-a-handoff)
+and the native job's final status. Disregard old files on exit 3. To see what happened, read the report
+from that attempt. For a new judgment, check again with eligible receipts or verified native reports.
+A run on edited product files can pass without leaving a receipt. Rerun the necessary checks when
+inputs change or you cannot establish that the evidence applies.
+
+<details>
+<summary>Find a common gap and trace a case in the same report with jq</summary>
+
+Use the advisory artifact's `check.json` or substitute the path to that attempt's `keelume-report.json`.
+These optional queries help you read a [schema 2 report](#migrating-check-reports-to-schema-2).
+Keep the original verdict, findings and native results. Neither query decides acceptance.
+
+**Which check needs attention?** Group gaps by check and reason. A single missing report can
+leave thousands of entries. An unpaired requirement has no check. A conflict can have no gaps.
+
+```sh
+jq '
+  if .schema_version != 2 or (.obligations | type) != "array" or
+     any(.obligations[]; (.input_indices | type) != "array")
+    then error("Expected a schema 2 check") else . end
+  | {verdict, execution, counts, findings, notices, rejected_receipts, total: (.obligations | length),
+     waived: ([.obligations[] | select(.verdict == "PASS" and .input_indices == [])] | length),
+     unresolved: ([.obligations[] | select(.verdict != "PASS")] | length),
+     gaps: ([.obligations[] as $o | $o.missing[]
+       | {check: (if .code == "unpaired_requirement" then null else .id | split(":")[0] end),
+          code, obligation: $o.id, id}]
+       | group_by(.check, .code)
+       | map({check: .[0].check, code: .[0].code, entries: length,
+              obligations: (map(.obligation) | unique | length), first: .[0].id}))}
+' check.json
+```
+
+Subtract `waived` and `unresolved` from `total` to count verified obligations. If the total is zero,
+check the policy and selection. Even an uncited input contributes to `counts`.
+
+**Where did a result come from?** Use a report collected with `check --coverage`.
+Replace `tests` with a check ID or a full declared locator such as `pytest:test_save_offline`.
+
+```sh
+jq -c --arg id 'tests' '
+  if .schema_version != 2 or (.obligations | type) != "array" or
+     any(.obligations[]; (.cases | type) != "array")
+    then error("Expected a schema 2 check with case detail") else . end
+  | . as $r | .obligations[] as $o | $o.cases[]
+  | .matches |= map(. + {source: $r.inputs[.input_index].source})
+  | select(if $id != "" then .id == $id or (.id | split(":")[0]) == $id
+           else .verdict == "PASS" and (.matches | length) > 0 and
+             all(.matches[]; .outcome == "pass" and
+               (.source == "automatic_receipt" or .source == "explicit_receipt")) end)
+  | {overall: $r.verdict, obligation: $o.id, state: $o.verdict, id, verdict, matches,
+     witness_input_indices: ($o.witness_input_indices // [])}
+' check.json
+```
+
+To list passing cases matched only by receipts, use `--arg id ''`. This can return many rows.
+A declared name can match a suffix. Consult the native report for the actual test name.
+Conflict witness indices belong to the whole obligation. Missing `cases` means detail is unavailable.
+No rows can also mean there are no obligations, no case entries or no matching names.
+
+</details>
+
 ### Migrating check reports to schema 2
 
 **Breaking change in v3.0.0.** Update readers before upgrading from v2.1.0. Keelume v3.0.0 writes only
@@ -241,8 +303,9 @@ can make another PR's changes look like reversions. Update the branch or check a
 against the intended base. Verify the combined result even when both heads passed separately.
 
 Read the PR head verdict alongside its findings and notices. The advisory counts a passing
-obligation with evidence as verified, including eligible receipts. A pass without evidence is
-waived. All other obligations are unresolved, including conflicts. Findings count separately.
+obligation with evidence as verified, including eligible receipts. A passing obligation with no
+cited inputs counts as waived. All other obligations are unresolved, including conflicts.
+Findings count separately.
 An attempted run can leave no usable result for a check. A retained result can include failures.
 Check the native job outcome even on PASS. An `unlisted_failed_case` notice names the check
 to inspect. Several failures can share one notice.
@@ -369,7 +432,20 @@ keelume check --base "$BASE" --head "$CANDIDATE" --no-auto-receipts \
 ```
 
 If the same check must pass on each host or profile, run a separate check for each matrix entry.
-Within one entry, repeat `--evidence` for complementary shards of the same check.
+Within one entry, repeat `--evidence` for complementary reports from the same attempt.
+
+```sh
+keelume check --base "$BASE" --head "$CANDIDATE" --no-auto-receipts \
+  --evidence unit=reports/Standard.xml --evidence unit=reports/Discount.xml
+```
+
+With `--run`, a check reads one configured output file or stdout. A job that wrote both XML files
+and printed progress to stdout can show `not_run` if Keelume tried to read that progress as XML.
+Check the native job and its files before running it again. The example above checks the files
+without scheduling a run. These imports are unbound. For a handoff,
+[verify the assignments](#verify-report-assignments) and retain the final native exit.
+Even a mapped report can pass after a failed teardown. An unlisted JUnit `<error/>` can count
+as skipped without a notice.
 
 Keelume checks for ambiguous names within each report. Two tests named `test_retry` in one report
 make `unit:test_retry` ambiguous. In separate shards, either test alone can satisfy that short name.

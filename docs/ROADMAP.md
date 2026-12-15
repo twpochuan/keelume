@@ -46,26 +46,31 @@ or explicitly named work packages (WPs). The checkout also detects changed submo
 settings could hide. With a configured project and neither an active invariant nor an active Plan,
 even successful historical work now leaves the project INCOMPLETE.
 
+## Checking a change in this repository
+
+[Native CI](../CONTRIBUTING.md#checks) checks the PR diff and the change from the target to the
+event's merge candidate before skipping native work for prose. If the target moved a guide outside
+the allowlist, editing its old name can trigger full CI. Uncertain comparisons take the full path.
+Remove a guide from the allowlist if a skipped build or test starts reading it.
+
+When verification runs, the [advisory](../CONTRIBUTING.md#parallel-pull-requests) summarizes the PR head.
+It separates verified, waived and unresolved obligations and lists checks without usable results.
+Use the [saved report](../CONTRIBUTING.md#which-cases-depended-on-history) to group missing cases by
+check and trace a required case to its inputs. Keep the native job outcome, integration result and
+completed work package review separate. Exercise two passing branches whose combination fails
+and confirm the fix on the combined candidate.
+
 ## Next decisions
 
-Prioritize decisions a fresh contributor can get wrong even with green checks. Evaluate the next
-changes against the following outcomes. Release decisions stay with the owner.
+Prioritize decisions a fresh contributor can get wrong even with green checks. Release decisions
+stay with the owner.
 
-1. **Check the version that will be merged.** Keep the fast path for prose when the target advances
-   independently. If the target moves a guide outside the prose allowlist, an edit to its old name must
-   trigger full CI when the merge changes the new path. An uncertain comparison needs full CI.
-   Keep a file off the allowlist if a skipped build or test depends on it. Verify two passing branches
-   whose combination fails, then confirm the fix and the completed work package review.
-2. **Make the PR handoff readable on its own.** Identify the PR head, selected obligations, waivers,
-   unresolved work, evidence sources and failed checks. A reader should distinguish a missing `cases`
-   field from an empty list and spot an unlisted failure without running the suite again.
-   Show which merge, identity and review questions need separate confirmation.
-3. **Measure the cost of keeping a promise.** Compare a prose edit, an ordinary fix and a cross-module
+1. **Measure the cost of keeping a promise.** Compare a prose edit, an ordinary fix and a cross-module
    change against the cheapest reliable native workflow. Count extra records, commands, producer starts,
    review work and information a new reader needs. Record the mistakes each approach catches.
    Try both a ready change and one that still needs review. Avoid an intermediate rerun when only the
    final candidate needs fresh evidence.
-4. **Keep evidence portable.** Check whether another contributor can trace a report to the expected
+2. **Keep evidence portable.** Check whether another contributor can trace a report to the expected
    base, candidate, policy, date, job attempt, toolchain and original diagnostics. Try the wrong profile
    and a job that failed after writing a passing report. Simplify the handoff only if both still get caught.
 
