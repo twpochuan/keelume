@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-001"
-target_revision = 1
-target_digest = "d34e77113e7af2ca189dfc9b70023bf854303d8602e414ea1e6d739848b5a706"
+target_revision = 2
+target_digest = "6b8039dc6673b5b764eb440afaddafadc340a7522b1f74f25150fd54540ac966"
 seat = "maintainer"
-reviewer = "plan-reader"
+reviewer = "withdrawal-reader"
 scope = "spec"
-notes = "Independent AI review of all ten Rust cases covered closures, local invalidation, promotion and restoration in check and compact status, base comparisons, amendments, reruns and timeouts."
+notes = "Independent AI review of PLAN-001 revision 2 verified all twelve case bindings, retained closure and receipt rules, and the new withdrawal guard."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -17,3 +17,7 @@ verification = "e05b2ca39843a4f78ac5e70c262787066fa6777891d594bc7c1090ecd7d32687
 [obligation_digests.REQ-02]
 requirement = "2c4a72a5f95fd7ea101335838f300e7ea89ba61790864505845ae5cfd0bcfdf0"
 verification = "b641622c5e50fdf0ca1fa461292b263c21eae686bc3b52774370ee9806b1e8b8"
+
+[obligation_digests.REQ-withdrawal-target]
+requirement = "2244930d43f7aed713ba22e88e862e3439fd56be4244a14fffbb81642040ec56"
+verification = "7efba93af2cddc420effe8c40b57752b1ce74531cbc95e6df97b8274bd2d768a"
