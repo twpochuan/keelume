@@ -4,7 +4,8 @@
 use crate::{digest::sha256_hex, root::Root};
 use keelume_model::records::{CaseResult, Counts, ExecutionEnv, Outcome, Project, Receipt};
 use keelume_model::report::{
-    CaseCoverage, CaseMatch, Gap, Notice, Obligation, RejectedReceipt, Report, ReportInput, Verdict,
+    CaseCoverage, CaseMatch, Gap, Notice, Obligation, PathCounts, ReceiptComparison,
+    RejectedReceipt, Report, ReportInput, Verdict,
 };
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,15 +66,12 @@ pub fn add_receipts<'a>(
     }
 }
 
-/// A supplied or selected receipt only credits the same tree, check definition and host.
-pub(crate) fn credited(
+fn identity_mismatches(
     receipt: &Receipt,
     head: &Root,
     tree: &str,
     env: &ExecutionEnv,
-    commit: Option<&str>,
-    origin: Origin,
-) -> Result<Input, Vec<&'static str>> {
+) -> Vec<&'static str> {
     let mut reasons = Vec::new();
     match head.check_digests.get(&receipt.check_id) {
         None => reasons.push("unknown_check"),
@@ -86,6 +84,43 @@ pub(crate) fn credited(
     if receipt.execution_env != *env {
         reasons.push("environment_mismatch");
     }
+    reasons
+}
+
+/// Explain the binding alone. Only policy-declared check names are public.
+pub fn compare_receipt(
+    receipt: Receipt,
+    head: &Root,
+    tree: &str,
+    env: &ExecutionEnv,
+    counts: Option<(usize, usize)>,
+) -> ReceiptComparison {
+    let identity_mismatches = identity_mismatches(&receipt, head, tree, env);
+    let known = head.check_digests.contains_key(&receipt.check_id);
+    ReceiptComparison {
+        id: receipt.id,
+        check_id: known.then_some(receipt.check_id),
+        commit_sha: receipt.commit_sha,
+        tree_sha: receipt.tree_sha,
+        raw_sha256: receipt.raw_sha256,
+        identity_mismatches,
+        changes: counts.map(|(path_count, md_suffix_count)| PathCounts {
+            path_count,
+            md_suffix_count,
+        }),
+    }
+}
+
+/// A supplied or selected receipt only credits the same tree, check definition and host.
+pub(crate) fn credited(
+    receipt: &Receipt,
+    head: &Root,
+    tree: &str,
+    env: &ExecutionEnv,
+    commit: Option<&str>,
+    origin: Origin,
+) -> Result<Input, Vec<&'static str>> {
+    let reasons = identity_mismatches(receipt, head, tree, env);
     if !reasons.is_empty() {
         return Err(reasons);
     }

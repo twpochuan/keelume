@@ -38,6 +38,7 @@ only when selected.
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-coverage](.keelume/work/WP-coverage.toml) | Required case sources and compact obligation counts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
+| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-receipt-comparison](.keelume/work/WP-receipt-comparison.toml) | Compare one receipt without adding evidence |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
@@ -360,6 +361,42 @@ tree, check ID, check definition and OS/architecture. A different commit alone i
 In schema 2, `rejected_receipts` lists the reasons a well-formed explicit receipt was ineligible.
 Its `evidence_ordinal` counts all `--evidence` arguments from one, including native reports.
 Automatic history and eligible duplicates do not appear in this list.
+
+### Compare a receipt without adding evidence
+
+An older passing receipt supplied through `--evidence receipt=PATH` can fill a gap or turn a recent
+failure into a conflict. To inspect it while keeping the current verdict, use a build from this checkout.
+Set `EV` to the existing receipt or a trusted copy outside the checkout. A visible new copy in the
+product tree can itself change the comparison. Choose the product commit you want to compare from as
+`BASE` and the candidate as `CANDIDATE`. Omit `--head` to include local work.
+
+```sh
+"$k" check --base "$BASE" --head "$CANDIDATE" --explain-receipt "$EV" --format json
+```
+
+Read the ordinary verdict first. The final `receipt_comparison` shows which identity fields differ
+from the candidate. A null `check_id` means the check is undeclared. The receipt declares the native
+output digest `raw_sha256`. Compare it with a trusted original report. An empty `identity_mismatches`
+cannot show that this unsigned receipt is authentic, latest, credited or passing. Check `inputs` for
+credit. The same receipt can still count independently through automatic selection or explicit evidence.
+
+`changes` counts paths only when the selected product base (default HEAD) matches the receipt's tree
+after removing governance and local settings. Keelume never chooses a base from the receipt's commit.
+A null value means the match or the counts could not be established. Check your base and look for
+`hidden_index_entry` or `dirty_submodule`. Invalid UTF-8 paths can also prevent a count.
+If `path_count` and `md_suffix_count` are both two, two changed paths end in lowercase `.md`.
+Both sides of a rename count. Links and mode changes count too. A test can read a Markdown file.
+The suffix alone cannot establish that the change leaves behavior unaffected.
+
+Keep the agreed base and head for acceptance, even when `changes` is null.
+Add `--explain-receipt` to the same static check, keeping its selection
+and evidence arguments. A different base can hide changes.
+Use any alternate comparison for diagnosis only.
+
+Use `--explain-receipt` once per invocation in a configured project.
+You can keep `--coverage`, `--no-auto-receipts` or a valid `--evidence-map` and its inputs.
+Comparison contributes no evidence or review closure and changes no map assignment.
+It requires stdout only and excludes `--run` and `--report-dir`.
 
 ### Named cases from a script
 

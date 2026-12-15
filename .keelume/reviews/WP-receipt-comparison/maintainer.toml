@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-receipt-comparison"
+target_revision = 1
+target_digest = "3897d2dd5ab7957b118637c7941b03cb9519fa4108d955e306e6919cd9c7fe12"
+seat = "maintainer"
+reviewer = "keelume-review"
+scope = "implementation"
+notes = "Independent AI review of db0d8ea. Verified static comparison, mapped evidence, closures and historical product changes."
+reviewed_tree_sha = "02c27568e4cd4464fbfc23b4dbb4dfb4eb903c1a"
+reviewed_scope_digest = "a2188d475767831c0a4e5a00babd585b9962f48ff5ebdeaf0ea171a02d59d6a3"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-receipt-comparison]
+requirement = "eec5edbc286680d311dbacf628d7ecbe60267a5adcf3b34dcc648b6f42c31532"
+verification = "3ae7e8b6edebf9295de1ac25dab4f6226899da041e3ebafd8944941d6786f2c6"

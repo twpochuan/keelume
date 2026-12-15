@@ -10,8 +10,8 @@ keelume init [--in-repo | --governance-dir DIR]
 keelume status [--compact] [--coverage] [--role maker|verifier|owner] [--as-of DATE] [--format F]
 keelume impact <BASE> <HEAD> [--format F]
 keelume check [--base REF] [--head REF|WORKTREE] [--wp ID]... [--plan ID | --all-plans] [--run] [--coverage]
-  [--evidence SPEC]... [--evidence-map FILE] [--no-auto-receipts] [--allow-unconfigured] [--as-of DATE]
-  [--report-dir DIR] [--format F]
+  [--evidence SPEC]... [--evidence-map FILE] [--explain-receipt PATH] [--no-auto-receipts] [--allow-unconfigured]
+  [--as-of DATE] [--report-dir DIR] [--format F]
 keelume decide <amend|withdraw|exception|approve|rebind|release> --target ID --by ACTOR --reason TEXT
   [--scope TEXT] [--valid-from DATE] [--expires DATE] [--rebind FROM=TO]...
 keelume review (--plan ID | --wp ID) --seat SEAT --by ACTOR --requirement-coverage pass|fail
@@ -47,6 +47,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   violations that can accompany exit 2. It warns that linked worktrees share Git excludes, checks can read ignored
   inputs, visible output can change the tree and exit 3 can leave old reports. It recommends fresh external reports.
   It explains where policy and automatic receipts come from when `--head` names a commit.
+  It shows how to compare one receipt without adding evidence and explains CHECK-13's limits.
   `status` help explains that zero pending items can mean no obligations or only waived ones.
   A sole `-V` or `--version` prints `keelume <workspace version>` on stdout, exit 0. No argument, an unknown command
   or flag, a missing, extra, repeated, malformed or non-Unicode argument prints just
@@ -73,6 +74,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `comparison`, `governance_changes` (`{id, change}` with `added`, `modified` or `deleted` since the base side),
   `policy_digest`, `tree_sha`, `as_of`, `selection`, `execution`, `evidence_map_sha256`, `inputs`, `rejected_receipts`,
   `counts`, `verdict`, `obligations`, `findings` (`{verdict, code, subject}`) and `notices` (`{code, subject}`).
+  Only `--explain-receipt` appends `receipt_comparison` (CHECK-13).
   Include nulls and empty lists. Saved JSON matches the same check with JSON stdout on every target. Only the check
   report changes version. Governance records, receipts, producer maps and full status retain schema 1.
 ## Records, initialization and status
@@ -113,7 +115,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   When judging or running in the work tree, tracked or staged `.keelume-local.toml` exits 3. Submodules with modified
   or untracked files are INCOMPLETE `dirty_submodule`; a gitlink records only a commit.
 - CHECK-02 Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
-  `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured` unless using `--all-plans`.
+  `OBSERVED` and `policy_digest` `null` under `--allow-unconfigured` unless using `--all-plans` or `--explain-receipt`.
   With a root, `--allow-unconfigured` is inert. A root on the base side alone exits 3.
   With a configured root, if the head has neither an active INV nor an active Plan, add INCOMPLETE
   `no_active_commitments` on the project ID, regardless of selection. Still judge every selected obligation
@@ -298,6 +300,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   external base SHA for an external root and receipt reference SHA for WORKTREE (including nulls). Then show
   governance changes, policy digest, counts, tree and date, followed by sections for execution, inputs,
   rejected receipts, obligations, findings and notices, even if empty. Prefix input details with `[i]` from zero.
+  Only `--explain-receipt` adds a final `receipt_comparison` section with the CHECK-13 object.
   In Markdown render quoted subjects, obligation IDs and detail records including indices as inline code,
   using delimiters longer than any enclosed backtick run. Saved Markdown matches Markdown stdout.
 - CHECK-07 `comparison` gives full product `base_sha`, `head_sha` (null for WORKTREE) and `receipt_reference_sha`
@@ -333,6 +336,7 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   `reasons` in order, `unknown_check` or `check_digest_mismatch`, then `tree_mismatch`, then `environment_mismatch`.
   Omit rejected values, eligible duplicates, automatic history, closure-only evidence and unevaluated receipts
   on OBSERVED. Rejections alone add no finding and change no verdict.
+  Only a separate CHECK-13 comparison shows the requested receipt's declared fields.
 - CHECK-12 Only with `check --coverage`, insert `cases` after each obligation's `input_indices` in every format.
   List each declared locator and each named check's `required_ids` once per obligation, ordered by check then case.
   Each row gives `id` (`<check>:<case>`), its EVID-02 `verdict` including RUN-03 gaps and `matches`. List matching
@@ -341,3 +345,16 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Waivers and exception conflicts give empty `cases`. A bare check contributes only its required IDs. Keep CHECK-10
   citations, verdicts, counts and exits unchanged. An empty required ID on `unit` gives `unit:`, distinct from
   the bare check `unit`.
+- CHECK-13 `check --explain-receipt PATH` compares one EVID-01 receipt with the candidate. Exit 3 for no policy
+  even with `--allow-unconfigured`, for `--run`, `--report-dir` or an unreadable or malformed receipt or one over 4 MiB.
+  Leave the original report, exit, index, attempts and receipts unchanged. The comparison adds no input, rejection,
+  map assignment or REVIEW-03 proof. The same receipt keeps any independent role as evidence.
+  Append its declared `id`, `check_id` (null if undeclared), `commit_sha`, `tree_sha`, `raw_sha256`,
+  `identity_mismatches` (all CHECK-11 reasons in order) and `changes` in that order. A different commit alone
+  adds no reason. An empty list does not establish credit, recency, authenticity or success.
+  When the selected product base (default HEAD) stripped as in CHECK-01 matches the receipt's tree, give
+  `changes` as `{path_count, md_suffix_count}`. Count changed product paths to the candidate, including deletions,
+  both rename sides, mode changes, links and WORK-03 visible files. Exclude both reserved names and their contents.
+  Count exact `.md` suffixes case-sensitively, regardless of effect. Add no path names.
+  Give null when the base tree differs or cannot be confirmed, a changed product path is invalid UTF-8, or
+  WORKTREE reports hidden entries or dirty submodules. Keep ordinary ref and configuration errors.

@@ -30,12 +30,24 @@ fn p22_no_auto_receipts_keeps_closure_proof_and_record_guards() {
     demo.check(&explicit).report(0);
 
     let path = demo.dir.join(".keelume/evidence").join(&names[0]);
+    let copy = "../resolution.json";
+    fs::copy(&path, demo.dir.join(copy)).unwrap();
+    let explain = [&explicit[..], &["--explain-receipt", copy]].concat();
+    let supported = demo.check(&explain).report(0);
+    assert_eq!(supported["findings"], json!([]));
     fs::write(&path, "{").unwrap();
     assert!(demo.check(&explicit).config_error().contains(id));
     fs::remove_file(path).unwrap();
     let deleted = demo.check(&explicit).report(1);
     expect(&deleted, "evidence_changed");
     expect(&deleted, "open_finding");
+    let mut unsupported = demo.check(&explain).report(1);
+    assert_eq!(unsupported["receipt_comparison"]["id"], id);
+    unsupported
+        .as_object_mut()
+        .unwrap()
+        .remove("receipt_comparison");
+    assert_eq!(unsupported, deleted);
 }
 
 #[test]

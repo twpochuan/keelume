@@ -516,6 +516,9 @@ Both say `PASS`. Did the tests run twice?
 Keelume can reuse a saved result, called a **receipt**, when the product tree, check ID, check
 definition, operating system and CPU architecture match. Keep the original report at handoff. A later `check` makes a new judgment.
 
+With a build from this checkout, [compare one receipt](CONTRIBUTING.md#compare-a-receipt-without-adding-evidence)
+using `check --explain-receipt PATH`. You can inspect a past result without adding evidence to the current check.
+
 <details>
 <summary><strong>Trace both results in the schema 2 JSON reports</strong></summary>
 

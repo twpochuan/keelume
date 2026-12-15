@@ -24,7 +24,7 @@ fn the_local_ignore_file_must_stay_untracked() {
     demo.check(&WITH_PASS).config_error();
 }
 
-fn add_dependency(demo: &Demo) {
+pub(super) fn add_dependency(demo: &Demo) {
     let source = demo.scratch.repo("source");
     demo.scratch
         .commit(&source, &BTreeMap::new(), "Empty dependency");

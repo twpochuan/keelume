@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-evidence"
-target_revision = 2
-target_digest = "4072432067325a7b37fcb9134d2e1131c7a95f4b3ab6e57dbe8212f7e67cb8bf"
+target_revision = 3
+target_digest = "a9eaf6f478dcfc718ef5d2fa0ada2f334ba2e1ec502003ebadd71a3374b1a165"
 seat = "maintainer"
-reviewer = "contract-reader"
+reviewer = "keelume-review"
 scope = "spec"
-notes = "Independent AI spec review of de8c038 found 13 unique locators. The revised map assertion binds exact bytes, check IDs, commit and multiplicity. Receipt exclusion, closures, gaps and conflicts remain covered. Producer authentication stays external."
+notes = "Independent AI review of receipt identity, path counts and preservation of evidence. Coverage and verification pass."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -17,3 +17,7 @@ verification = "0e4699413bca6caddb529b96147acb8209128e59ddcd23e83307c0e5d3830b3e
 [obligation_digests.REQ-map]
 requirement = "bc06804847d7f066943c61eac01eac4c4ec566859614e99bdee195230f4f7548"
 verification = "66229656b8bc25604fa0bd0ca8c622e25f28ac0afa0b78193c9cd287d145af84"
+
+[obligation_digests.REQ-receipt-comparison]
+requirement = "eec5edbc286680d311dbacf628d7ecbe60267a5adcf3b34dcc648b6f42c31532"
+verification = "3ae7e8b6edebf9295de1ac25dab4f6226899da041e3ebafd8944941d6786f2c6"
