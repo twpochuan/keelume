@@ -728,6 +728,11 @@ changes out.
   production items as errors. With `include_tests = false`, tests cannot keep an item alive.
   Implementations of external traits, including derives, count only on reachable types. Review fields
   and enum variants manually. Keep `publish = false` in every package.
+  On each native host, CI checks the CrateLens report against the checkout, profiles, host and target.
+  It requires the production reachability rule without waivers and a compiled `keelume::main` entry.
+  Review any warning about additional inferred roots. On Linux x86_64, CI also checks Cargo metadata
+  for private packages and a single product binary. A library named `keelume` can give another function
+  the same root name, so reserve that name for the binary. Integration tests may share it.
 - **Specifications.** Describe only observable CLI behavior. Leave out domain stories and Rust signatures.
   Keep both files within 120 columns. Never compress unrelated requirements or acceptance cases to fit a limit.
   The guard reports total lines, entry counts and the longest entry for review. File totals have no cap.
