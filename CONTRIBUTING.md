@@ -70,6 +70,11 @@ base=$(git rev-parse origin/main)
 "$k" check --base "$base"
 ```
 
+If this checkout reports `keelume.toml: invalid TOML record near line N` (exit 3), inspect the
+surrounding table for syntax and field errors. For example, a check cannot set `cwd`. The line
+may come from the base revision and need not be the first error. Keelume omits the line when
+the location is unclear and keeps the source text private.
+
 Keep the [native checks](#checks). Read the verdict, findings, notices and gaps. If the only issue is
 `no_evidence` because checks have not run for this tree, leave the local result as INCOMPLETE and let
 the PR advisory collect evidence when it runs. Exit 2 can mean CONFLICT or INCOMPLETE. Missing evidence can leave the

@@ -84,6 +84,12 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   reference (bar decision targets), an INV or requirement without a surface, an empty `command`, program name,
   `default` seat list or check list, or a `min_keelume_version` above the binary's (SemVer order).
   Each check, exception and rebind is a TOML table (inline or otherwise). Positional arrays exit 3.
+  Only for `keelume.toml`, report syntax and field decoding errors as
+  `keelume.toml: invalid TOML record near line N` when the error points to one nonblank line. Count from 1
+  with LF or CRLF. A syntax error can point just past the last character on that line. Use only
+  `keelume.toml: invalid TOML record` for missing root fields, uncertain or multiline locations and shape failures,
+  including positional checks and missing or non-string check formats.
+  Check syntax, version, field shapes, types and semantics in order.
 - STORE-02 Governance paths (`output`, `allowed_paths`, `ignore`) are forward-slash, workspace-relative and,
   through symbolic links too, in the work tree and free of empty, `.`, `..`, `.git` and `.keelume` components (ASCII
   case-insensitive after NFC), else exit 3; a changed product path with such a component is VIOLATION `protected_path`.
