@@ -178,6 +178,133 @@ fn p15c_go_rejects_a_blank_action_without_reviving_an_old_pass() {
 }
 
 #[test]
+fn p15d_only_unqualified_disabled_marks_a_junit_case_skipped() {
+    let demo = Demo::new("p15d", false, |_| {});
+    for (attrs, body, outcome, code) in [
+        (
+            "",
+            "<properties><property name='status' value='disabled'/></properties>",
+            "pass",
+            0,
+        ),
+        (
+            "status='run'",
+            "<system-out>disabled</system-out>",
+            "pass",
+            0,
+        ),
+        ("status='Disabled'", "", "pass", 0),
+        ("status='disabled '", "", "pass", 0),
+        ("x:status='disabled'", "", "pass", 0),
+        ("x:status='disabled' status='run'", "", "pass", 0),
+        ("status='run' x:status='disabled'", "", "pass", 0),
+        ("x:status='run' status='disabled'", "", "skip", 2),
+        ("status='disabled' x:status='run'", "", "skip", 2),
+        ("status='disab&#108;ed'", "", "skip", 2),
+        ("status='run'", "<skipped/>", "skip", 2),
+        ("status='disabled'", "<skipped/><error/>", "error", 2),
+        ("status='disabled'", "<error/><failure/>", "fail", 1),
+    ] {
+        let xml = format!(
+            r#"<testsuite xmlns:x="urn:demo" status="disabled">
+            <testcase classname="demo" name="ok" {attrs}>{body}</testcase>
+            <testcase classname="demo" name="deny"/></testsuite>"#
+        );
+        write(&demo.dir.join("out/case.xml"), &xml);
+        let report = demo
+            .check(&["--coverage", "--evidence", "unit=out/case.xml"])
+            .report(code);
+        let cases = &report["obligations"][0]["cases"];
+        assert_eq!(cases[0]["matches"][0]["outcome"], outcome, "{xml}");
+        assert_eq!(gaps(&report)[1], owed("PASS", &[]));
+    }
+}
+
+#[test]
+fn p15d_disabled_cases_stay_unexecuted_on_import_run_and_reuse() {
+    let disabled = junit("").replace("name=\"ok\"", "name=\"ok\" status=\"disabled\"");
+    let demo = Demo::new("p15d-run", false, |files| {
+        files.insert("out/disabled.xml", disabled.clone());
+        files.insert("out/error.xml", junit("<error/>"));
+        files.insert(
+            "out/twice.xml",
+            disabled.replace(
+                "</testsuite>",
+                "<testcase name='ok' classname='demo'/></testsuite>",
+            ),
+        );
+    });
+    let import = ["--evidence", "unit=out/disabled.xml"];
+    let conflict = demo.check(&[import, WITH_PASS].concat()).report(2);
+    assert_eq!(conflict["verdict"], "CONFLICT");
+    assert_eq!(
+        gaps(&conflict)[0],
+        owed("CONFLICT", &["contradictory_evidence unit:demo::ok"])
+    );
+    let twice = demo.check(&["--evidence", "unit=out/twice.xml"]).report(2);
+    assert_eq!(
+        gaps(&twice)[0],
+        owed("INCOMPLETE", &["ambiguous_locator unit:demo::ok"])
+    );
+    let gap = owed("INCOMPLETE", &["not_executed unit:demo::ok"]);
+    let error = demo
+        .check(&[import, ["--evidence", "unit=out/error.xml"]].concat())
+        .report(2);
+    assert_eq!(gaps(&error)[0], gap);
+
+    write(&demo.dir.join("out/pass.xml"), &disabled);
+    for (run, source) in [
+        (demo.check(&import), "unbound_import"),
+        (with_run(&demo, &[]), "current_run"),
+        (demo.check(&[]), "automatic_receipt"),
+    ] {
+        let report = run.report(2);
+        assert_eq!(report["inputs"][0]["source"], source);
+        assert_eq!(
+            report["counts"],
+            json!({"passed": 1, "failed": 0, "skipped": 1})
+        );
+        assert_eq!(gaps(&report), [gap.clone(), owed("PASS", &[])]);
+    }
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+}
+
+#[test]
+fn p15d_disabled_cases_count_for_bare_checks_and_required_ids() {
+    let xml = junit("").replace("name=\"ok\"", "name=\"ok\" status=\"disabled\"");
+    let bare = Demo::new("p15d-bare", false, edit(INV, "unit:demo::ok", "unit"));
+    write(&bare.dir.join("out/pass.xml"), &xml);
+    let report = bare.check(&WITH_PASS).report(2);
+    assert_eq!(
+        report["obligations"][0]["missing"][0]["code"],
+        "not_executed"
+    );
+    assert_eq!(gaps(&report)[1], owed("PASS", &[]));
+
+    for required in [false, true] {
+        let demo = Demo::new("p15d-required", false, |files| {
+            edit(INV, "unit:demo::ok", "unit:demo::deny")(files);
+            if required {
+                files
+                    .get_mut(PROJECT)
+                    .unwrap()
+                    .push_str("required_ids = [\"demo::ok\"]\n");
+            }
+        });
+        write(&demo.dir.join("out/pass.xml"), &xml);
+        let (code, expected) = if required {
+            (2, owed("INCOMPLETE", &["not_executed unit:demo::ok"]))
+        } else {
+            (0, owed("PASS", &[]))
+        };
+        let report = demo.check(&WITH_PASS).report(code);
+        assert_eq!(report["counts"]["skipped"], 1);
+        assert_eq!(gaps(&report), [expected.clone(), expected]);
+    }
+}
+
+#[test]
 fn p08_committed_records_accept_four_mib_and_reject_the_next_byte_by_name() {
     let mut text = demo_files(true)[DEC].clone();
     text.push('#');

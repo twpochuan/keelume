@@ -350,6 +350,19 @@ fn a_cratelens_report_is_one_case_with_an_empty_id() {
 }
 
 #[test]
+fn junit_distinguishes_unqualified_status_from_extension_attributes() {
+    let xml = r#"<testsuite xmlns="urn:report" xmlns:x="urn:other">
+        <testcase name="one" status="disab&#108;ed"/>
+        <testcase name="two" x:status="disabled"/>
+        <testcase name="three" status="disabled"><error/></testcase>
+    </testsuite>"#;
+    assert_eq!(
+        read(Format::Junit, xml),
+        expected(&[("one", "skip"), ("two", "pass"), ("three", "error")])
+    );
+}
+
+#[test]
 fn a_failure_fails_a_junit_case_whatever_else_it_holds() {
     let both = "<testsuites><testcase classname=\"t\" name=\"a\"><failure/><error/><skipped/>\
                 </testcase></testsuites>";

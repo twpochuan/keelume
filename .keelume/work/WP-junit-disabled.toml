@@ -1,0 +1,20 @@
+schema_version = 1
+id = "WP-junit-disabled"
+revision = 2
+plan = "PLAN-evidence"
+title = "Keep disabled JUnit cases from satisfying required checks"
+status = "done"
+authors = ["evidence-agent"]
+depends_on = []
+owns = ["REQ-junit-disabled"]
+in_scope = ["JUnit case outcomes", "Regression tests and migration guidance"]
+out_of_scope = ["Changing receipt identity or rewriting history", "New formats or dialects", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "crates/keelume-cli/src/adapters/evidence/formats.rs",
+  "crates/keelume-cli/src/adapters/evidence/formats/tests.rs",
+  "crates/keelume-cli/tests/corpus/extras.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []

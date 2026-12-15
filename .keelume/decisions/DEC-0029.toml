@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0029"
+action = "amend"
+target = "PLAN-evidence"
+target_revision = 4
+target_digest = "47a141214ddbafaf51acd54857807118628481d0a9ec943ce2b2f34f9ec43cc9"
+by = "evidence-agent"
+reason = "Add a paired requirement for the owner-approved JUnit disabled marker while preserving the three existing requirements and the receipt format."

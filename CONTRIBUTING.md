@@ -39,6 +39,7 @@ only when selected.
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-receipt-comparison](.keelume/work/WP-receipt-comparison.toml) | Compare one receipt without adding evidence |
+| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-junit-disabled](.keelume/work/WP-junit-disabled.toml) | Treat disabled JUnit cases as unexecuted |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
@@ -462,6 +463,29 @@ tree, check ID, check definition and OS/architecture. A different commit alone i
 In schema 2, `rejected_receipts` lists the reasons a well-formed explicit receipt was ineligible.
 Its `evidence_ordinal` counts all `--evidence` arguments from one, including native reports.
 Automatic history and eligible duplicates do not appear in this list.
+
+### Upgrading a JUnit check
+
+Verify that each required case ran. CTest 4.3.4 can list a disabled case with `status="disabled"`,
+omit `<skipped/>` and exit successfully. Keelume v3.0.0 can count that case as passed. A build from
+this checkout treats that exact decoded value on the testcase's own unqualified `status` attribute
+as skipped. A failure or error still takes precedence. If a pytest xunit1 test uses that attribute
+for a business value, use another name or a property.
+
+For affected checks, keep the original reports, native job outcomes and reader and writer revisions.
+Older receipts store the interpreted result and a digest. Upgrading cannot tell which old passes
+were disabled, including cases you only started requiring later.
+
+- Check the originals or rerun. Use an updated reader and writer. For mixed versions, have the
+  trusted producer emit `<skipped/>` and bind the resulting report to the job. Keep the case in it.
+- To check a fresh batch, use `--no-auto-receipts` with verified reports and no explicit receipts.
+  Supply all required checks. This leaves stored receipts and review closures in place. A run can
+  still write receipts. If the same bytes now produce a different outcome, `receipt_mismatch` leaves
+  the original receipt untouched. Keep uncertain receipts out of later decisions.
+- Check new and existing `resolution_ref` entries against actual execution separately. If a closure
+  lost its support, review the whole seat and preserve its other findings when reopening the item.
+  If the original target or check can no longer be referenced, keep the history and ask the project
+  owner to resolve the migration before relying on that closure.
 
 ### Compare a receipt without adding evidence
 

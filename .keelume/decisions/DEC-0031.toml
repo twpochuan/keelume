@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0031"
+action = "approve"
+target = "WP-junit-disabled"
+target_revision = 2
+target_digest = "7a7dadba3390e8ea0493934c802edc740a4ea732613c57b3c47a6f8f18c996d6"
+by = "evidence-agent"
+reason = "Include the focused JUnit reader unit test requested in independent review. Preserve all three CLI tests, the approved behavior and prior decisions."
