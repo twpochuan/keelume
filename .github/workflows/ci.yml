@@ -34,7 +34,7 @@ jobs:
       - id: scope
         env:
           CANDIDATE_VERSION: ${{ vars.KEELUME_CANDIDATE_VERSION }}
-        run: python3 tools/ci_scope.py
+        run: python3 tools/ci_scope.py --require-merge
       - uses: ./.github/actions/policy
 
   native:
