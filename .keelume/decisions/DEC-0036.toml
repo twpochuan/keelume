@@ -1,0 +1,7 @@
+schema_version = 1
+id = "DEC-0036"
+action = "withdraw"
+target = "DEC-0020"
+target_digest = "3ebec04e499a9b03aa14dd52363ed1b3e9cfe0552618ab47e89bd6dedfac3348"
+by = "codex-agent"
+reason = "The owner approved withdrawing the earlier PLAN-002 revision 3 checklist. Keep DEC-0022 and its private case name and shard mapping checks."
