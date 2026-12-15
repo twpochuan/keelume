@@ -189,10 +189,11 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Report ambiguity separately. Keep the conflict, failure or non-execution of the unambiguous inputs.
   PASS with failed cases in credited inputs adds one `unlisted_failed_case` notice per affected check.
   Show its check ID in all formats. Exit remains 0. A selected pass does not certify the entire test suite.
-- EVID-03 `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root and nonempty
-  case names. Cases are `<classname>::<name>` or the name alone without a classname. A `<failure>` fails, else
-  `<error>` errors, else `<skipped>` (xfail too) or the testcase's own unqualified `status` attribute with decoded
-  value exactly `disabled` skips the case. Otherwise it passes.
+- EVID-03 `junit` (cargo-nextest, pytest, vitest) needs a `testsuites` or `testsuite` root. Read only each
+  testcase's own unqualified `name`, `classname` and `status` attributes, regardless of order. Use the decoded
+  values without trimming or changing case. Require a nonempty `name`. Cases are `<classname>::<name>` or
+  the name alone if `classname` is absent or empty. A `<failure>` fails, else `<error>` errors, else `<skipped>`
+  (xfail too) or a `status` of exactly `disabled` skips the case. Otherwise it passes.
   `go-test` (`go test -json`) names tests `<Package>::<Test>` by final action. Every event needs a nonblank `Action`,
   every test a nonempty package and every pass a final package action.
   Unfinished tests, tests in a package with a Go `(cached)` result summary and packages failing without a failed test

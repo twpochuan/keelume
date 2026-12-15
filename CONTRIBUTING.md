@@ -478,16 +478,29 @@ this checkout treats that exact decoded value on the testcase's own unqualified 
 as skipped. A failure or error still takes precedence. If a pytest xunit1 test uses that attribute
 for a business value, use another name or a property.
 
-For affected checks, keep the original reports, native job outcomes and reader and writer revisions.
-Older receipts store the interpreted result and a digest. Upgrading cannot tell which old passes
-were disabled, including cases you only started requiring later.
+Use each testcase's own unqualified `name` and `classname` for its identity. Older builds can take
+the first `x:name` or `x:classname` instead. This checkout ignores such prefixed attributes in either
+order. A missing or empty `name` makes the report malformed. A missing or empty `classname` leaves
+the name alone. This can change which cases match and even clear an ambiguity. Check both newly
+passing and newly failing results. XML elements still match by local name, so inspect any mixed
+dialects for elements such as `x:testcase`.
 
-- Check the originals or rerun. Use an updated reader and writer. For mixed versions, have the
-  trusted producer emit `<skipped/>` and bind the resulting report to the job. Keep the case in it.
+Avoid mixing reader versions. For example, one case with `x:name="refund" name="smoke"` can earn
+credit for `refund` in an older receipt and `smoke` on a fresh import. Together they can satisfy both
+requirements without warning, even with identical report bytes. An evidence map checks the commit,
+assignments and hashes. It cannot establish that two tests ran.
+
+For affected checks, keep the original reports, native job outcomes and reader and writer revisions.
+Older receipts store interpreted IDs, outcomes and a digest. Upgrading cannot tell which old passes
+were disabled or credited to the wrong case, including cases you only started requiring later.
+
+- Check the originals or rerun with an updated reader and writer. If older readers remain in use,
+  have the trusted producer omit prefixed identity attributes and emit `<skipped/>` for disabled cases.
+  Keep those cases in the report and bind it to the job.
 - To check a fresh batch, use `--no-auto-receipts` with verified reports and no explicit receipts.
   Supply all required checks. This leaves stored receipts and review closures in place. A run can
-  still write receipts. If the same bytes now produce a different outcome, `receipt_mismatch` leaves
-  the original receipt untouched. Keep uncertain receipts out of later decisions.
+  still write receipts. If a write encounters the same receipt ID with different case IDs or outcomes,
+  `receipt_mismatch` leaves the original receipt untouched. Keep uncertain receipts out of later decisions.
 - Check new and existing `resolution_ref` entries against actual execution separately. If a closure
   lost its support, review the whole seat and preserve its other findings when reopening the item.
   If the original target or check can no longer be referenced, keep the history and ask the project

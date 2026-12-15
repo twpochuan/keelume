@@ -162,6 +162,14 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   disabled, failure over both. A duplicate in one input is ambiguous. A separate pass conflicts, an error does not.
   C: `x:status="disabled"` alone (x bound), `Disabled` or a parent marker -> 0. With both attributes use only the
   unqualified one in either order. Require only `demo::deny` -> 0 with one skipped.
+- P15e (EVID-01, EVID-02, EVID-03, RUN-02) C: add `x:name="other"` and `x:classname="alt"` (x bound) to
+  `demo::ok` in `pass`, before or after the ordinary attributes -> 0. N: only a prefixed attribute supplies
+  `ok` or `demo` while the ordinary value differs -> 2 `missing_required_id`. Same with only `x:classname`.
+  Missing or empty `name` with `x:name="ok"` -> 3 on import, 2 `not_run` on successful child exit, no EV.
+  Require `demo::ok` in `required_ids`, bare `unit` on api and `unit:deny` on worker. In `fail`, put the other
+  case's name first as `x:name` on each case -> 1 `failed_case` for `unit:demo::ok` alone on import, run and EV reuse.
+  Disable `ok` instead -> 2 `not_executed`. Two passing `demo::ok` cases with distinct `x:name` values in one report
+  -> 2 `ambiguous_locator`.
 ## Plans, work packages and scope
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
