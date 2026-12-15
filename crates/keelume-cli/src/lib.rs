@@ -131,15 +131,16 @@ fn status(args: args::Check, compact: bool) -> Result<(String, u8), String> {
 fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<Root>), String> {
     let repo = git::worktree(Path::new("."))?;
     let top = &repo.top;
+    let index = repo.index_paths();
     let _run = args
         .run
-        .then(|| files::lock(&repo.private, false))
+        .then(|| files::run_lock(&repo.private, index))
         .transpose()?;
     let named = roots::named(args.governance_dir.clone());
     let root = roots::locate(top, named.as_deref(), false)?;
     let run_dir = args.report_dir.as_deref().filter(|_| args.run);
     let preflight = run_dir
-        .map(|dir| files::report_paths(dir, &root))
+        .map(|dir| files::Reports::preflight(dir, &root, index))
         .transpose()?;
     let resolve = |name: &str| git::commit(top, name);
     let base = resolve(&args.base)?;
@@ -229,7 +230,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         show_selection: head.is_some_and(|h| !h.plans.is_empty() || !h.packages.is_empty()),
     };
     let Some(roots::Loaded { base, head, .. }) = &roots else {
-        write_report(&root, reports, &report, Vec::new())?;
+        write_report(&root, index, reports, &report, Vec::new())?;
         return Ok((report, None));
     };
 
@@ -268,8 +269,15 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         let policy = !on_disk || roots::stable(top, named.as_deref(), head);
         (tree, policy)
     };
-    let (outcomes, attempts) =
-        execute(top, head, has_head, marker, stable, &mut evidence, outcomes)?;
+    let (outcomes, attempts) = execute(
+        &repo,
+        head,
+        has_head,
+        marker,
+        stable,
+        &mut evidence,
+        outcomes,
+    )?;
     data.execution.checks = attempts;
     let normalize = decode::case_ids(head);
     for input in &mut evidence.inputs {
@@ -310,9 +318,9 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
             let receipt = decode::receipt_of(input, digest, &tree_sha, &env, commit);
             (path, receipt)
         });
-        publish(&root, reports, &mut report, receipts, normalize)?;
+        publish(&root, index, reports, &mut report, receipts, normalize)?;
     } else {
-        write_report(&root, reports, &report, Vec::new())?;
+        write_report(&root, index, reports, &report, Vec::new())?;
         drop(normalize);
     }
     Ok((report, roots.map(|r| r.head)))
@@ -322,6 +330,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
 /// A second worktree may have written the same receipt since we loaded the root.
 fn publish(
     root: &Path,
+    index: [&Path; 2],
     reports: Option<files::Reports>,
     report: &mut CheckReport,
     receipts: impl Iterator<Item = (PathBuf, Receipt)>,
@@ -341,7 +350,7 @@ fn publish(
             continue;
         }
         if writer.is_none() {
-            writer = Some(files::lock(root, true)?);
+            writer = Some(files::receipt_lock(root, index)?);
         }
         let path = root.join("evidence").join(format!("{}.json", receipt.id));
         if files::present(&path) {
@@ -358,11 +367,12 @@ fn publish(
         }
         written.push((marker, receipt.id));
     }
-    write_report(root, reports, report, written)
+    write_report(root, index, reports, report, written)
 }
 
 fn write_report(
     root: &Path,
+    index: [&Path; 2],
     reports: Option<files::Reports>,
     report: &CheckReport,
     mut written: Vec<(PathBuf, String)>,
@@ -373,12 +383,18 @@ fn write_report(
         written.insert(0, (md, report::text(report, true)));
         written.insert(0, (json, report::json(&report.data)));
     }
+    if !written.is_empty() {
+        let protected = files::IndexLocations::read(index)?;
+        for (path, _) in &written {
+            protected.check_replacement(path)?;
+        }
+    }
     files::write(&written)
 }
 
 /// Preflight every output before launching anything, then recheck paths between commands.
 fn execute(
-    top: &Path,
+    repo: &git::Worktree,
     head: &Root,
     has_head: bool,
     marker: impl Fn(&str) -> PathBuf,
@@ -386,16 +402,20 @@ fn execute(
     evidence: &mut Evidence,
     mut outcomes: check::Outcomes,
 ) -> Result<(check::Outcomes, Vec<Attempt>), String> {
+    let top = &repo.top;
     let checks = &head.project.record.checks;
     let validate = |name: &str| {
+        let index = files::IndexLocations::read(repo.index_paths())?;
         if let Some(path) = &checks[name].output
-            && let Some(actual) = files::existing_output(top, path)?
+            && let Some(actual) = files::existing_output(top, path, &index)?
             && (!git::ignored(top, &actual)
                 || files::tracked_output(top, &actual, &git::tracked(top, has_head, ".")?))
         {
             return Err("an existing output must be ignored and untracked".to_owned());
         }
-        Ok(())
+        let attempt = marker(name);
+        index.check_replacement(&attempt)?;
+        Ok(attempt)
     };
     // The first command is validated by the execution loop before it starts.
     for name in evidence.runs.iter().skip(1) {
@@ -411,8 +431,7 @@ fn execute(
         .collect();
     for attempt in &mut attempts {
         let name = attempt.check_id.as_str();
-        validate(name)?;
-        files::write(&[(marker(name), String::new())])?;
+        files::write(&[(validate(name)?, String::new())])?;
         let mut incomplete = |code| {
             outcomes.insert((name.to_owned(), code, Some(Verdict::Incomplete)));
         };

@@ -315,6 +315,16 @@ pub fn folded(path: &str) -> String {
     path.nfc().collect::<String>().to_ascii_lowercase()
 }
 
+/// Reserve missing index names even when changing case expands a letter or moves an accent.
+pub fn index_comparison_key(path: &str) -> String {
+    path.nfd()
+        .collect::<String>()
+        .to_lowercase()
+        .to_uppercase()
+        .nfc()
+        .collect()
+}
+
 /// Whether a forward-slash path has an empty, `.`, `..`, `.git` or `.keelume` component,
 /// compared ASCII case-insensitively after NFC (STORE-02).
 pub fn protected(path: &str) -> bool {

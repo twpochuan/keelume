@@ -118,8 +118,14 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 ## Product snapshots, commitments and waivers
 - CHECK-01 `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
-  head's files but `.keelume/` and `.keelume-local.toml`; the index stays byte-identical; the in-repo root is read at
-  both refs. A bad ref exits 3; assume-unchanged, skip-worktree or unmerged entries are INCOMPLETE `hidden_index_entry`.
+  head's files but `.keelume/` and `.keelume-local.toml`. Read the in-repo root at both refs. Keep Git's selected index
+  byte-identical. Protect its entry, direct link target and initial and current resolved locations. Exit 3 if an
+  output, marker, receipt, report or lock would replace the index or create a file or directory at its missing path.
+  Leave each missing parent of the selected index available as a directory. Compare missing names under the same
+  existing ancestor by component using NFD, lowercase, uppercase and NFC on every host. For an existing index, protect
+  the exact locations above. A static pinned check needs no index file. Before locking the work tree a run requires
+  a file at both the selected entry and Git's resolved path. A bad ref exits 3.
+  With assume-unchanged, skip-worktree or unmerged entries report INCOMPLETE `hidden_index_entry`.
   When judging or running in the work tree, tracked or staged `.keelume-local.toml` exits 3. Submodules with modified
   or untracked files are INCOMPLETE `dirty_submodule`; a gitlink records only a commit.
 - CHECK-02 Unconfigured (no root named, no `.keelume/` on either side), `check` exits 3, or 0 with verdict
@@ -146,6 +152,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
   Protect ASCII case aliases on every host and other spellings that resolve to the same file on disk, even after
   a case-only rename. Never use the top-level local settings file as output.
+  Check all scheduled outputs and attempt markers against the index (CHECK-01) before the first command and
+  recheck each pair before its command. A conflict exits 3 before writing that marker or removing that output.
   Only a regular file with no symbolic link in its path after execution can supply file evidence.
 - RUN-02 A timeout kills the direct child, its run ending within 5 s. Limit evidence to 4 MiB, whether a file
   or stdout. Discard stderr and, with `output`, stdout regardless of log volume. A run is
@@ -168,7 +176,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   Resolve existing parents of absent names and compare the remaining names exactly. An absent output is allowed,
   as is an unrelated dangling output link on a pinned read. Exit 3 if a required location cannot be determined.
   Check before execution, then compare the destinations against both initial and current locations before publishing.
-  On refusal publish no reports or receipts. A late refusal cannot undo a child or its attempt marker.
+  Protect the index (CHECK-01) from reports even without a policy or `--run`. Check reports before execution and
+  all destinations including receipts before publication. On refusal publish no reports or receipts. A late refusal
+  cannot undo a child or its attempt marker.
 ## Evidence, receipts and case matching
 - EVID-01 `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
   for a receipt. Head-side receipts count automatically under RUN-03 unless `check --no-auto-receipts` is set.

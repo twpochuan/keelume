@@ -3,7 +3,7 @@
 //! through symbolic links. This is the only module that asks the host about paths.
 
 use super::decode::{self, LOCAL, MAX_BYTES, is_record};
-use keelume_core::root::{folded, lexical};
+use keelume_core::root::{folded, index_comparison_key, lexical};
 use std::{
     ffi::OsStr,
     fs::{self, TryLockError},
@@ -111,7 +111,11 @@ pub(crate) fn linked(top: &Path, path: &Path) -> bool {
 }
 
 /// Recheck the actual output before removal, even if a previous command changed its parents.
-pub(crate) fn existing_output(top: &Path, path: &str) -> Result<Option<String>, String> {
+pub(crate) fn existing_output(
+    top: &Path,
+    path: &str,
+    index: &IndexLocations,
+) -> Result<Option<String>, String> {
     let file = top.join(path);
     if linked(top, &file) {
         return Err(OUTPUT_LINK.to_owned());
@@ -119,6 +123,10 @@ pub(crate) fn existing_output(top: &Path, path: &str) -> Result<Option<String>, 
     let exists = present(&file);
     if folded(path) == LOCAL || (exists && !file.is_file()) {
         return Err("keelume.toml: invalid output file".to_owned());
+    }
+    // An inaccessible or overlong name still goes through removal and RUN-02.
+    if let Some(location) = resolved(&file) {
+        index.check(location)?;
     }
     exists
         .then(|| real(top, path).ok_or_else(|| "cannot resolve an output".to_owned()))
@@ -243,18 +251,16 @@ const REPORTS: [&str; 2] = ["keelume-report.json", "keelume-report.md"];
 fn link_entry(path: &Path) -> Option<PathBuf> {
     let dir = canonical_prefix(path.parent()?).ok()?;
     let name = path.file_name()?;
-    // On a folding volume the fixed spelling can open this same link. Keep genuinely
-    // distinct entries on a case-sensitive volume, even if their targets coincide.
+    // Reports and attempt markers use lowercase ASCII. Keep two actual links
+    // distinct on a case-sensitive volume, even when their targets coincide.
     if let Some(name) = name.to_str() {
-        let key = folded(name).to_uppercase();
-        for report in REPORTS {
-            if name != report
-                && key == report.to_ascii_uppercase()
-                && dir.join(report).is_symlink()
-                && (child(&dir, name).is_none() || child(&dir, report).is_none())
-            {
-                return Some(dir.join(report));
-            }
+        let written = folded(name).to_uppercase().to_ascii_lowercase();
+        if written != name
+            && written.is_ascii()
+            && dir.join(&written).is_symlink()
+            && (child(&dir, name).is_none() || child(&dir, &written).is_none())
+        {
+            return Some(dir.join(written));
         }
     }
     Some(dir.join(name))
@@ -295,6 +301,63 @@ fn remember(path: &Path, required: bool, locations: &mut Vec<PathBuf>) -> Result
     Ok(())
 }
 
+fn write_entry(path: &Path) -> Result<(PathBuf, PathBuf), String> {
+    if path.is_symlink() {
+        let entry = link_entry(path).ok_or(WRITE_ERROR)?;
+        Ok((entry.clone(), entry))
+    } else {
+        report_location(path).map_err(|_| WRITE_ERROR.to_owned())
+    }
+}
+
+/// Resolve a direct link relative to its own directory, even if its target is missing.
+fn link_target(path: &Path) -> Result<PathBuf, String> {
+    let target = fs::read_link(path).map_err(|_| WRITE_ERROR)?;
+    Ok(path.parent().ok_or(WRITE_ERROR)?.join(target))
+}
+
+/// Git's selected entry, its original target and where they lead at this write.
+pub(crate) struct IndexLocations(Vec<(PathBuf, PathBuf)>);
+
+impl IndexLocations {
+    pub fn read(index: [&Path; 2]) -> Result<Self, String> {
+        let mut locations = Vec::new();
+        for source in index {
+            locations.push(write_entry(source)?);
+            if source.is_symlink() {
+                let target = link_target(source)?;
+                locations.push(write_entry(&target)?);
+                if target.is_symlink() {
+                    locations.push(report_location(&target).map_err(|_| WRITE_ERROR)?);
+                }
+            }
+        }
+        Ok(Self(locations))
+    }
+
+    /// A missing index must stay free and its missing parents must stay usable as directories.
+    /// A path below an existing index file cannot replace it. Leave that failure to the writer.
+    fn check(&self, (ancestor, path): (PathBuf, PathBuf)) -> Result<(), String> {
+        let key = |p: &Path| PathBuf::from(index_comparison_key(&p.to_string_lossy()));
+        let overlaps = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
+        for (parent, index) in &self.0 {
+            let missing = parent != index;
+            if path == *index
+                || (missing
+                    && (overlaps(&path, index)
+                        || (*parent == ancestor && overlaps(&key(&path), &key(index)))))
+            {
+                return Err("an output path conflicts with the Git index".to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn check_replacement(&self, path: &Path) -> Result<(), String> {
+        self.check(write_entry(path)?)
+    }
+}
+
 pub(crate) struct Reports {
     dir: PathBuf,
     sources: Vec<PathBuf>,
@@ -302,6 +365,20 @@ pub(crate) struct Reports {
 }
 
 impl Reports {
+    /// Check both destinations before a run. Publication checks every pending write again.
+    pub(crate) fn preflight(
+        dir: &Path,
+        root: &Path,
+        index: [&Path; 2],
+    ) -> Result<[PathBuf; 2], String> {
+        let paths = report_paths(dir, root)?;
+        let protected = IndexLocations::read(index)?;
+        for path in &paths {
+            protected.check_replacement(path)?;
+        }
+        Ok(paths)
+    }
+
     pub(crate) fn protect(
         dir: &Path,
         supplied: impl Iterator<Item = PathBuf>,
@@ -343,12 +420,7 @@ impl Reports {
 
     fn check(&self, paths: &[PathBuf; 2]) -> Result<(), String> {
         for path in paths {
-            let entry = if path.is_symlink() {
-                link_entry(path).ok_or(WRITE_ERROR)?
-            } else {
-                report_location(path).map_err(|_| WRITE_ERROR)?.1
-            };
-            if self.locations.contains(&entry) {
+            if self.locations.contains(&write_entry(path)?.1) {
                 return Err("a report would replace evidence or a check output".to_owned());
             }
         }
@@ -357,7 +429,7 @@ impl Reports {
 }
 
 /// Reject both report destinations before either is staged or a command starts.
-pub(crate) fn report_paths(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
+fn report_paths(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
     let paths = REPORTS.map(|name| dir.join(name));
     let (parent, target) = report_location(dir).map_err(|_| WRITE_ERROR)?;
     let (_, root) = report_location(root).map_err(|_| WRITE_ERROR)?;
@@ -389,6 +461,30 @@ pub(crate) fn selected(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+const LOCK: &str = ".keelume.lock";
+
+pub(crate) fn run_lock(private: &Path, [entry, index]: [&Path; 2]) -> Result<fs::File, String> {
+    // Git's absolute path can drop a missing component before ".." in the selected entry.
+    if !entry.is_file() || !index.is_file() {
+        return Err("the Git index cannot be copied".to_owned());
+    }
+    lock(private, false)
+}
+
+pub(crate) fn receipt_lock(root: &Path, index: [&Path; 2]) -> Result<fs::File, String> {
+    // Opening follows a lock link and creates a missing file. It never truncates an existing one.
+    let path = root.join(LOCK);
+    if !path.exists() {
+        let target = if path.is_symlink() {
+            link_target(&path)?
+        } else {
+            path
+        };
+        IndexLocations::read(index)?.check(report_location(&target).map_err(|_| WRITE_ERROR)?)?;
+    }
+    lock(root, true)
+}
+
 /// Wait up to ten seconds for a root writer. A competing work tree run fails immediately.
 /// The empty file stays in place. The lock lasts until the returned handle is dropped.
 pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
@@ -396,7 +492,7 @@ pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(root.join(".keelume.lock"))
+        .open(root.join(LOCK))
         .map_err(|_| UNWRITABLE.to_owned())?;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

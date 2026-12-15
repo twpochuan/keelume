@@ -77,6 +77,16 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P10 (CHECK-01) C: Waived with `src/a.rs` edited unstaged -> 0, `tree_sha` not `H`'s, `.git/index` unchanged; untracked
   `tmp/x` under `ignore = ["tmp"]` keeps `tree_sha`. N: staged `tmp/x` changes it; assume-unchanged, skip-worktree or
   unmerged entries -> 2 `hidden_index_entry`; `--base nosuch` -> 3; a `.Keelume/` root -> 3 on any host.
+- P10b (CHECK-01, RUN-01, RUN-02, RUN-03, RUN-04) C: run beside an ignored alternate index. Replace
+  separate report links to the index -> 0, staged content intact. N: a scheduled output or report would replace the
+  index entry or target -> 3 before any attempt, even with a missing producer, pinned import or unconfigured check.
+  Redirect the index to or under a later output or report, to a pending receipt, or under the receipt lock -> 3.
+  Keep Git usable and both indexes intact. Only checks already attempted can lose credit for earlier results.
+  A lock or report would occupy a missing index, its case alias or a missing parent, or create a directory at the
+  index -> 3. Reject a missing entry before locking even if Git's absolute path names a file. Allow a sibling name.
+  Protect a marker link used as the index, but allow the opposite direction. Opening an existing lock preserves it.
+  C: without reports, an inaccessible native output gives `not_run`. An output below an existing index also fails.
+  In both cases the next check runs and a later lookup cannot reuse the failed check's earlier pass.
 ## Execution, evidence and authorization
 - P11 (RUN-01, RUN-02, STORE-04, CHECK-08) C: `check --run --report-dir out/r` -> 0, `attempted`, `emit.py` once,
   `retained`, one receipt per STORE-04 unchanged on rerun and `out/r/keelume-report.json`, `.md` matching stdout in

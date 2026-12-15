@@ -64,6 +64,7 @@ pub(crate) struct Worktree {
     pub top: PathBuf,
     pub private: PathBuf,
     index: PathBuf,
+    index_entry: PathBuf,
     alternates: String,
 }
 
@@ -72,6 +73,9 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
         "rev-parse",
         "--show-toplevel",
         "--absolute-git-dir",
+        // The absolute form can resolve a final index symlink. Keep its name too.
+        "--git-path",
+        "index",
         "--path-format=absolute",
         "--git-path",
         "index",
@@ -79,8 +83,13 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
         "objects",
     ];
     let paths = git(dir, &args, &[]).map_err(|_| "this is not inside a Git work tree")?;
-    let paths = line(paths)?;
-    let [top, private, index, objects] = paths.lines().collect::<Vec<_>>()[..] else {
+    let paths = std::str::from_utf8(&paths).map_err(|_| "Git printed a path that is not UTF-8")?;
+    // Git separates paths with LF. On Unix a preceding CR can be part of the name.
+    #[cfg(windows)]
+    let fields = paths.lines();
+    #[cfg(not(windows))]
+    let fields = paths.split_terminator('\n');
+    let [top, private, entry, index, objects] = fields.collect::<Vec<_>>()[..] else {
         return Err("cannot resolve Git paths".to_owned());
     };
     // One C-style quoted entry, so that Git splits the path at no colon or semicolon.
@@ -89,6 +98,7 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
         top: top.into(),
         private: private.into(),
         index: index.into(),
+        index_entry: dir.join(entry),
         alternates,
     })
 }
@@ -211,6 +221,10 @@ pub(crate) fn links(top: &Path, commit: &str) -> Result<Vec<String>, String> {
 }
 
 impl Worktree {
+    pub(crate) fn index_paths(&self) -> [&Path; 2] {
+        [&self.index_entry, &self.index]
+    }
+
     /// The product tree for a commit, or the work tree with tracked edits and unignored files.
     /// Rechecks keep the same visible paths. Only the initial judgment and implementation
     /// reviews need scope digests for the selected WPs.

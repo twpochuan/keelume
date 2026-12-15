@@ -466,6 +466,13 @@ leave a command's effects and an invalidated attempt, with no new receipt or rep
 Keep unrelated files and intermediate links out of the two report paths. A report replaces its final
 link. Keelume checks the named source and its resolved file, but a chain through that link can break.
 
+Keep Git's index, including any alternate `GIT_INDEX_FILE`, separate from outputs and governance files.
+In this checkout, `check` protects the selected entry and its initial and current targets from its
+scheduled outputs, attempt markers, reports, receipts and locks (exit 3 on conflict). Other commands
+can still write governance files and locks there. For missing paths, names that differ only in case
+or Unicode spelling can conflict even on a case-sensitive volume. Choose a distinct name and avoid
+chains of links through output paths.
+
 Reused process IDs can collide with staging files left by an interrupted run. For report collisions,
 use a fresh report directory. Otherwise, verify that the staging entry is no longer in use before
 moving it aside.
