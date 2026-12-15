@@ -156,6 +156,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         .map(|h| h.select(args.plan.as_deref(), &args.wps, args.all_plans))
         .transpose()?
         .unwrap_or_default();
+    // Check the map against every explicit native report before identical inputs are merged.
     let inputs::Explicit {
         native: mut inputs,
         receipts,
@@ -166,6 +167,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         .map(|path| inputs::verify_map(&files::evidence(path)?, commit.as_deref(), &inputs))
         .transpose()?;
     let has_head = checked_out.is_some();
+    // A pinned lookup skips the workspace snapshot. A pinned run needs a clean, matching checkout.
     let snapshot = if worktree || args.run {
         roots::workspace(top, has_head)?
     } else {
@@ -242,6 +244,8 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         let key = (&identity, &tree_sha, name, &head.check_digests[name], &env);
         repo.private.join("keelume").join(decode::digest(&key))
     };
+    // Scheduled checks cannot fall back to automatic history if a command fails.
+    // Explicit receipts still go through the usual eligibility checks.
     let stored = data
         .execution
         .auto_receipts_enabled
@@ -288,6 +292,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         },
         targets: selected.targets.into_iter().map(str::to_owned).collect(),
     });
+    // Retained failures can also produce receipts when the product tree matches a clean HEAD.
     let mut ran = evidence
         .inputs
         .into_iter()
