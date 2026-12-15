@@ -54,6 +54,8 @@ mod schema;
 mod status;
 #[path = "corpus/waivers.rs"]
 mod waivers;
+#[path = "corpus/withdrawals.rs"]
+mod withdrawals;
 #[path = "corpus/worktree.rs"]
 mod worktree;
 

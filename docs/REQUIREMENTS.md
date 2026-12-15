@@ -136,8 +136,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 ## Check execution and output
 - RUN-01 `--run` needs head `WORKTREE` or a clean checked-out `HEAD` (else exit 3). Only these violations
   prevent execution: `protected_path`, `out_of_scope`, `unauthorized_change`, `unauthorized_exception`,
-  `revision_not_raised`, `decision_changed`, `evidence_changed` and `issue_changed`. Evidence gaps and failures allow
-  retry. `open_finding`, `open_issue` and `unmet_dependency` prevent PASS but allow checks to run and write receipts.
+  `revision_not_raised`, `decision_changed`, `withdrawal_mismatch`, `evidence_changed` and `issue_changed`.
+  Evidence gaps and failures allow retry. `open_finding`, `open_issue` and `unmet_dependency` prevent PASS but allow
+  checks to run and write receipts.
   Run each check of unwaived obligations once in byte order, as an argument vector without a shell, at the work tree
   top. Read its `output`, else stdout. Before execution
   remove an existing output only if Git ignores it and neither HEAD nor the index tracks it. Otherwise exit 3.
@@ -214,6 +215,9 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   INV (beyond `[[exceptions]]`) one with its new `revision` and digest, a deleted or `withdrawn` INV a live `withdraw`
   bound to the base INV's revision and STORE-03 digest, else VIOLATION `unauthorized_change`. Altered DECs and EVs
   are VIOLATION `decision_changed` and `evidence_changed`.
+  With a governance base, if a `withdraw` ID is absent from the base decisions and its target is a head decision,
+  `target_digest` must match that decision's STORE-03 digest. Otherwise report VIOLATION `withdrawal_mismatch` on
+  the withdrawal ID. The withdrawal still takes effect by target ID under CHECK-03.
 - WORK-01 By default select all active Plans and WPs. Otherwise take the union by ID of `--plan` (the Plan and its
   active WPs) and `--wp` (the WP). WORK-04 defines the selection with `--all-plans`. Check the requirements of
   selected Plans and those owned by selected WPs. Keep INVs. Active Plans avert `no_active_commitments`.

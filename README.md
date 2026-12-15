@@ -480,7 +480,8 @@ Keelume rejects dependency cycles. Each selected WP's direct dependencies must b
 Changed product files must fit within the combined allowed paths of the selected WPs. If the files
 inside a WP's scope differ from the version reviewed, checking that WP flags `stale_review`.
 
-See [Keelume's own Plan](.keelume/plans/PLAN-001.toml) and [the WP that owns both requirements](.keelume/work/WP-001.toml).
+See [Keelume's own Plan](.keelume/plans/PLAN-001.toml) and
+[the work package that owns REQ-01 and REQ-02](.keelume/work/WP-001.toml).
 
 Give each contributor a separate branch and checkout. Commit shared Plans, decisions and reviews.
 If CI runs Keelume, contributors can open ordinary PRs without installing it locally.
@@ -505,8 +506,8 @@ Check the combined version against the shared requirements before merging.
 We finished [the work on schema 2 reports](.keelume/work/WP-report.toml#L4-L10).
 An older promise still applies. [INV-003](.keelume/invariants/INV-003.toml#L4-L14) requires
 `check` and `status` to preserve your Git index byte for byte and write no Git objects.
-[One of its tests](crates/keelume-cli/tests/corpus.rs#L384-L412) checks that promise on both
-success and configuration errors.
+The test [`a_judgment_writes_no_git_object`](crates/keelume-cli/tests/corpus.rs) checks that
+promise on both success and configuration errors.
 
 ## What passed and why
 

@@ -148,6 +148,10 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   test pass before the package ends -> 2. Receipt arrays replacing environment, counts or individual results -> 3.
 - P16a (GUARD-01) C: withdraw INV-002 with its base revision and digest -> 0. N: stale digest or reuse that decision
   after reactivation at a later revision -> 1 `unauthorized_change`.
+- P16b (GUARD-01, CHECK-03, RUN-01) Approve `demo` and withdraw that decision. C: whether the approval is new or
+  already in `B`, `--run` -> 0, one execution and one EV. N: give the new withdrawal a wrong digest. With `pass` or
+  an eligible EV -> 1 `withdrawal_mismatch` on the withdrawal, without evidence -> 2 retaining the finding. Alone
+  it blocks execution. A wrong digest on a withdrawal of P16's amend still leaves `unauthorized_change`.
 - P11c (RUN-01) Planned, clean checkout. C: `--run` with an `open_finding`, `open_issue` or `unmet_dependency` -> 1,
   child runs once, one EV, same violation on reread. N: an out-of-scope edit or an unapproved new WP prevents
   execution, no EV. With no other evidence -> 2 retaining the violation.

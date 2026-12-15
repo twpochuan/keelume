@@ -3,7 +3,7 @@
 
 use crate::root::{Entry, Root, decision_fields};
 use keelume_model::records::{Action, Decision, Invariant, Status};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// An amend binds the new project or invariant. A withdrawal binds the invariant being
 /// removed. In either case the authorizing decision must still be live at the head.
@@ -43,8 +43,41 @@ pub(crate) fn guard(base: &Root, head: &Root) -> Vec<(String, &'static str)> {
     for old in altered(&base.decisions, &head.decisions) {
         findings.push((old.record.id.clone(), "decision_changed"));
     }
+    findings.extend(withdrawal_mismatches(base, head));
     for old in altered(&base.receipts, &head.receipts) {
         findings.push((old.record.id.clone(), "evidence_changed"));
+    }
+    findings
+}
+
+/// A merge can leave a new withdrawal pointing at a different decision with the same ID.
+/// Report the mismatch without changing which decisions remain live under CHECK-03.
+fn withdrawal_mismatches(base: &Root, head: &Root) -> Vec<(String, &'static str)> {
+    let mut withdrawals: BTreeMap<_, _> = head
+        .decisions
+        .iter()
+        .map(|entry| &entry.record)
+        .filter(|d| d.action == Action::Withdraw)
+        .map(|d| (&d.id, d))
+        .collect();
+    for old in &base.decisions {
+        withdrawals.remove(&old.record.id);
+    }
+    let mut findings = Vec::new();
+    if withdrawals.is_empty() {
+        return findings;
+    }
+    let targets: BTreeMap<_, _> = head
+        .decisions
+        .iter()
+        .map(|entry| (&entry.record.id, &entry.digest))
+        .collect();
+    for d in withdrawals.values() {
+        if let Some(&digest) = targets.get(&d.target)
+            && digest != &d.target_digest
+        {
+            findings.push((d.id.clone(), "withdrawal_mismatch"));
+        }
     }
     findings
 }
@@ -90,8 +123,8 @@ struct Version<'a> {
 }
 
 impl Root {
-    fn versions(&self) -> std::collections::BTreeMap<&str, Version<'_>> {
-        let mut versions = std::collections::BTreeMap::new();
+    fn versions(&self) -> BTreeMap<&str, Version<'_>> {
+        let mut versions = BTreeMap::new();
         for entry in &self.plans {
             let p = &entry.record;
             let reqs: Vec<_> = p
