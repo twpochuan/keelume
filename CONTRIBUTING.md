@@ -466,6 +466,10 @@ leave a command's effects and an invalidated attempt, with no new receipt or rep
 Keep unrelated files and intermediate links out of the two report paths. A report replaces its final
 link. Keelume checks the named source and its resolved file, but a chain through that link can break.
 
+Reused process IDs can collide with staging files left by an interrupted run. For report collisions,
+use a fresh report directory. Otherwise, verify that the staging entry is no longer in use before
+moving it aside.
+
 For `out_of_scope`, compare the path in `findings` with the combined `allowed_paths` of the WPs in
 `selection.targets`. Both sides of a rename count. A `blocked` run started no checks. Separate unrelated
 work or agree on a scope change. An edit inside scope can still cause `stale_review` even when tests run.
