@@ -33,6 +33,7 @@ only when selected.
 | Plan | Completed WP | Coverage |
 | --- | --- | --- |
 | [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
+| [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-withdrawal-target](.keelume/work/WP-withdrawal-target.toml) | Catch a new withdrawal paired with the wrong decision |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report](.keelume/work/WP-report.toml) | Check report context, execution and evidence sources |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-coverage](.keelume/work/WP-coverage.toml) | Required case sources and compact obligation counts |
@@ -379,8 +380,13 @@ on the same file to follow `input_indices` and read `missing`.
 The artifact excludes raw JUnit and architecture output.
 
 Independent branches can allocate the same decision ID or update the same review seat. Resolve the
-conflict against the accepted history. Keep the accepted decision, record the other authorized decision
-under a free ID with `decide` and update references such as an exception's `decision`.
+conflict against the accepted history. Keep the accepted decision. Trace *every* reference to the
+colliding ID, including withdrawals that Git merged automatically, exception `decision` fields and
+invalidation `resolution_ref` fields. Reissue only authorized changes with `decide` under free IDs.
+Preserve any withdrawal of the proposal and check the intended targets on the combined candidate.
+With a governance base, this checkout flags `withdrawal_mismatch` if a new withdrawal names a decision
+whose digest differs. It still withdraws that ID. Reissuing against the wrong target can produce
+a matching digest, so compare the actual decisions with the original intent.
 Reassess a conflicting review on the combined candidate.
 Confirm the resulting obligations, reviews and findings before asking the owner to merge.
 

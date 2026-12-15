@@ -86,7 +86,10 @@ fn p16_an_invariant_changed_beyond_its_exceptions_needs_a_live_amend_of_its_boun
             decide(demo, &digest);
         };
         let report = guarded(name, |_| {}, change, 1);
-        let found = ["unauthorized_change INV-001"];
+        let mut found = vec!["unauthorized_change INV-001"];
+        if name == "p16-not-live" {
+            found.insert(0, "withdrawal_mismatch DEC-0004");
+        }
         assert_eq!(codes(&report, "findings"), found, "{name}");
     }
 

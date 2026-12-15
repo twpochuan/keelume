@@ -1,0 +1,22 @@
+schema_version = 1
+id = "WP-withdrawal-target"
+revision = 1
+plan = "PLAN-001"
+title = "Detect a new withdrawal paired with the wrong decision after a merge"
+status = "done"
+authors = ["codex-agent"]
+depends_on = []
+owns = ["REQ-withdrawal-target"]
+in_scope = ["Decision target comparison", "CLI controls", "Contract and merge guidance"]
+out_of_scope = ["Changing decision liveness", "Rewriting accepted history", "Inferring intent", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "README.md",
+  "crates/keelume-cli/tests/corpus.rs",
+  "crates/keelume-cli/tests/corpus/guard.rs",
+  "crates/keelume-cli/tests/corpus/withdrawals.rs",
+  "crates/keelume-core/src/guard.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []
