@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-help"
-target_revision = 2
-target_digest = "d64de62b2115d552e2b0aa27ea1bc8c80b858d127be9fd382c9098e663de8b4e"
+target_revision = 3
+target_digest = "3033b100bb9929ed2b4fd4ded2326aae17882fccd46b6068266a673b3c3d5a77"
 seat = "maintainer"
-reviewer = "fresh-tools-review"
+reviewer = "independent-config"
 scope = "spec"
-notes = "Independent AI review through 3c47cdb. GEN-01 and P01a through P01c cover offline discovery, safe examples and evidence limits. The paired checks distinguish a cache from a real input, a reused pass from a failing run, and a waived selection from measured coverage."
+notes = "Independent AI review at 955f7fc. All three requirements retain paired checks for offline help, evidence handoff and private project TOML line hints."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -13,6 +13,10 @@ findings = []
 [obligation_digests.REQ-help]
 requirement = "7e34272a19355752586e63dd01b6531fe9f62c84eee7ecebe90a42bcfc019af9"
 verification = "60477a00fbecc70b366e0111a49c550ad5c77c3101d5555ffb2c8b23da9ef89c"
+
+[obligation_digests.REQ-project-location]
+requirement = "733076ca58246dc5c18ea5b91ceca3d39430e78ae1704e69d0068db1f3ac44f0"
+verification = "c584239ff86e9b7970487ef1201e02a13fed906fd48b25e9a0cc0887779224e9"
 
 [obligation_digests.REQ-tool-handoff]
 requirement = "e3b0a0052264e6815c1a544b4189409b5b6f499bdaad51384932d52721301a08"

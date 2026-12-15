@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-project-location"
+target_revision = 1
+target_digest = "05cbb7e3a909c799e8bf44a9e8263eba42b3a6f0f6c95fd1b049a8a690b75fcd"
+seat = "maintainer"
+reviewer = "independent-config"
+scope = "implementation"
+notes = "Independent AI review at 955f7fc. Verified precise and omitted hints, precedence, privacy, base errors and unchanged reports and receipt credit after repair."
+reviewed_tree_sha = "9c4cf39a0322bc45e13a18729734c8cd4080a77e"
+reviewed_scope_digest = "720af23d77aa2c05267d9aee0b8b3b0439751588d008ea19cd15afa2ef1f913b"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-project-location]
+requirement = "733076ca58246dc5c18ea5b91ceca3d39430e78ae1704e69d0068db1f3ac44f0"
+verification = "c584239ff86e9b7970487ef1201e02a13fed906fd48b25e9a0cc0887779224e9"
