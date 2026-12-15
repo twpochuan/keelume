@@ -1,55 +1,111 @@
 # Keelume roadmap
 
-A maintainer should be able to change the implementation, switch agents or return months later and still
-answer three questions. What did we promise? Who authorized a change? What evidence supports this version?
+A maintainer returning months later should be able to tell what must still work, who approved a change
+and which evidence supports the version about to ship. A new contributor or coding agent should be able
+to reach the same conclusion from Git and the handoff, without the original conversation.
+
+**Keep the extra work per change low as commitments accumulate.** A contributor should quickly find
+which behaviors a change could affect, which have evidence for this version and which still need
+verification. Reuse eligible evidence so a handoff alone requires no new test run or full history review.
+When existing commitments and permissions suffice, it should need no new Plan, work package or review record.
+
+Test that goal with 1,000 independently specified behaviors whose failure would cause serious harm,
+10,000 tests and 20 agents working in parallel. These numbers describe a workload to evaluate.
+Measure the effort to find one missing case and to trace many gaps to one missing report.
+
+`impact` compares commitments and verification definitions. Use native dependency information and
+independent review to assess changes to product behavior. An unknown impact cannot justify skipping
+required verification.
+
+## What a pass means
+
+A pass covers active invariants and the selected work. A waiver can satisfy an obligation without a run.
+A passing case can depend on an earlier receipt. An unlisted failure can coexist with PASS and an
+`unlisted_failed_case` notice. Keep the native job's final outcome. Even when every obligation has evidence,
+a separate finding such as a stale review can prevent an overall pass.
+
+Use the [contract](REQUIREMENTS.md) for this checkout and the
+[release history](https://github.com/twpochuan/keelume/releases) for published binaries.
+The v3.0.0 release and a later source build can both print `3.0.0`. Record the reviewed revision or
+release artifact and check the command's help for supported options.
+
+The v3.0.0 [schema 2 report](../CONTRIBUTING.md#migrating-check-reports-to-schema-2) identifies the
+comparison, selected work, execution and inputs. Build this checkout for these additional options.
+
+- [`check --coverage`](../CONTRIBUTING.md#which-cases-depended-on-history) links required cases to
+  inputs. A case match alone cannot establish that the whole check passed.
+- `status --compact --coverage` separates verified, waived and unresolved obligations. A zero total
+  means there were no obligations to verify. Findings are separate.
+- [`check --all-plans --wp ID`](../CONTRIBUTING.md#parallel-pull-requests) keeps shared requirements in
+  scope while limiting path ownership to named work packages.
+- [`check --explain-receipt PATH`](../CONTRIBUTING.md#compare-a-receipt-without-adding-evidence)
+  compares one receipt without changing which inputs count.
+
+Recheck older results when upgrading. Local exclusions can no longer hide Git-visible files under active
+or explicitly named work packages (WPs). The checkout also detects changed submodule commits that Git
+settings could hide. With a configured project and neither an active invariant nor an active Plan,
+even successful historical work now leaves the project INCOMPLETE.
+
+## Next decisions
+
+Prioritize decisions a fresh contributor can get wrong even with green checks. Evaluate the next
+changes against the following outcomes. Release decisions stay with the owner.
+
+1. **Check the version that will be merged.** Keep the fast path for prose when the target advances
+   independently. If the target moves a guide outside the prose allowlist, an edit to its old name must
+   trigger full CI when the merge changes the new path. An uncertain comparison needs full CI.
+   Keep a file off the allowlist if a skipped build or test depends on it. Verify two passing branches
+   whose combination fails, then confirm the fix and the completed work package review.
+2. **Make the PR handoff readable on its own.** Identify the PR head, selected obligations, waivers,
+   unresolved work, evidence sources and failed checks. A reader should distinguish a missing `cases`
+   field from an empty list and spot an unlisted failure without running the suite again.
+   Show which merge, identity and review questions need separate confirmation.
+3. **Measure the cost of keeping a promise.** Compare a prose edit, an ordinary fix and a cross-module
+   change against the cheapest reliable native workflow. Count extra records, commands, producer starts,
+   review work and information a new reader needs. Record the mistakes each approach catches.
+   Try both a ready change and one that still needs review. Avoid an intermediate rerun when only the
+   final candidate needs fresh evidence.
+4. **Keep evidence portable.** Check whether another contributor can trace a report to the expected
+   base, candidate, policy, date, job attempt, toolchain and original diagnostics. Try the wrong profile
+   and a job that failed after writing a passing report. Simplify the handoff only if both still get caught.
+
+Keep whole-tree receipt matching. A Markdown edit can change a compiled example or a contract read
+through another file. Revisit reuse only with a reliable way to identify required inputs, a demonstrated
+saving and controls that reject affected evidence. Revisit external input checks when a producer can
+supply a small, reliable check for a reproducible mistake that native controls miss.
+
+Keep the [size budget](../CONTRIBUTING.md#current-budget) under review. Estimate the next product change
+and its maintenance cost before requesting more room. Preserve readable code, help and tests.
+Automatic hooks, scheduling, a separate behavior model and signature infrastructure remain out of scope.
 
 ## Collaboration through Git and CI
 
-Parallel work by people and coding agents is a core product requirement. A change must fit an ordinary
-Git branch, a GitHub pull request and an independent CI checkout. A local project must also work offline.
-Shared commitments travel in Git. No participant should need another agent's chat, private state or a
-separate coordination service to verify a candidate.
+Work locally and offline or use an ordinary Git branch, pull request and independent CI checkout.
+Shared commitments travel in Git. A fresh checkout should be able to verify the candidate without
+another contributor's private state or a coordination service.
 
-Use this scenario to evaluate proposed changes to collaboration or evidence handling.
+Keep the original review base and PR head together. For integration, compare the actual target with
+the combined candidate built from that target and head. Comparing an old head directly to a newer
+target can make another contributor's changes look like reversions. When either side moves, confirm
+the endpoints again. Git records the merge, native tests exercise the combination and the owner
+controls integration. Two passing branches alone cannot establish the result.
 
-1. Two contributors start from the same policy, work in separate checkouts and open independent PRs.
-   Each can verify its work without blocking the other or writing into the other's checkout.
-2. Both PR heads pass. A required test for a shared invariant fails only when the changes meet.
-   A fresh check of the combined candidate must expose that failure. Receipts for other trees
-   cannot establish a pass.
-3. After the fix, a fresh checkout can recover the commitments, verify the combined version and identify
-   what still needs review. If two branches used the same decision ID, preserve both decisions and
-   their references when resolving the conflict.
-4. An unrelated fix should remain possible while a feature is underway. A completed WP's final scope
-   and review must still be verifiable. Today this takes a
-   [branch convention and an explicit check](../CONTRIBUTING.md#parallel-pull-requests).
+Keep unrelated fixes possible while a feature is in progress. Use separate checkouts
+and [explicit selection](../CONTRIBUTING.md#parallel-pull-requests). With `check --all-plans --wp ID`,
+this checkout selects active Plans, the named WPs and their parent Plans. Other active WPs keep
+their requirements in scope without being selected. Only named WPs grant paths and require
+implementation review. A changed path covered by both a named WP and an omitted active WP gives
+`unselected_overlap`. Keelume sees only the loaded records. It does not search other branches.
 
-Today Git reports file conflicts, CI runs the selected candidate and the owner controls integration.
-Keelume checks the supplied versions and evidence. It cannot make a pair of green PRs safe to combine.
-
-## Tool independence
-
-Projects remain free to choose, introduce, replace and remove development tools. Keelume should work
-with existing build systems, test frameworks, evidence producers and collaboration methods.
-
-[Disposable outputs](../CONTRIBUTING.md#adding-a-tool) should be easy to separate from project changes.
-Changes that affect product behavior, verification quality, shared policy or project commitments must
-remain visible and reviewable.
-
-Prefer Git and native tool capabilities. Add Keelume-specific configuration only when a demonstrated
-integration need cannot be met reliably at lower cost.
-
-If a project changed its IDE, test runner, coding agent or development process tomorrow, what extra
-work would Keelume require? Which concrete mistake would that work prevent?
+On the PR completing a WP, check the default selection and explicitly check the Plan and completed WP.
+A default pass does not renew that review. If two branches used the same decision ID, preserve both
+decisions and their references when resolving the conflict.
 
 ## Project commitments
 
-People and agents choose how to build and test within the project's constraints. Changing what counts as
-success takes separate authority. A stronger agent can still drop a requirement, weaken a test or rely on
-the wrong result. The next person should be able to check the evidence and the decisions without the original chat.
-
-Use an invariant for a lasting behavior. A Plan adds requirements that need owners. Work packages (WPs)
-share the Plan's checks and declare scope and dependencies. Preserve these guarantees as the workflow evolves.
+People and agents choose how to implement and test a change. Changing what counts as success takes
+separate authority. Keep an invariant for a lasting behavior. Add a Plan when requirements need owners.
+Work packages share the Plan's checks and declare scope and dependencies.
 
 - **Coverage.** Each selected requirement needs one active or completed owner and positive and negative
   checks on every declared surface. A passing WP can coexist with an unassigned sibling requirement.
@@ -57,71 +113,38 @@ share the Plan's checks and declare scope and dependencies. Preserve these guara
 - **Dependencies.** Keelume rejects missing dependencies and cycles. Each selected WP needs its direct
   dependencies marked done to pass. A done label alone says little about the evidence behind an earlier
   dependency. Contributors choose the order of independent work.
-- **Behavior.** Name the observable result and the cases that exercise it. Keep scope changes, waivers and
-  review findings visible against an agreed baseline. Reviewers judge whether the assertions still test the
-  promise. Two entries can name the same test.
+- **Behavior.** Name the observable result and the cases that exercise it. Two entries can name the same
+  test. Use `impact` against the agreed baseline, keep decisions and waivers visible and refresh stale
+  reviews. [Compare native policies and assertions](../CONTRIBUTING.md#did-the-protection-change)
+  when a rule could disappear or a same-name test could lose its assertion.
 
-Prefer a rule that can independently catch a concrete mistake even from a highly capable agent.
-Look for the least work that preserves that guarantee. Leave general coaching and test strategy to contributors.
+## Tool independence
 
-Two adoption trials found that receipts can fill gaps in imported reports. In v3.0.0,
-[`check --no-auto-receipts`](../CONTRIBUTING.md#independent-ci-verification) lets a contributor check
-those reports on their own without rerunning tests. Default local reuse stays unchanged.
+Projects remain free to add, replace and remove development tools.
+Keep native checks and diagnostics for a simple test loop. Add a recorded promise when a future change
+could silently drop an important case. For multi-job handoffs, consider
+[report assignments](../CONTRIBUTING.md#verify-report-assignments) and the
+[optional example](../examples/README.md) when the added checks justify the work.
+Keep raw diagnostics private. A reviewer judges assertion quality. The project establishes authority.
 
-Both trials also found that a report for the wrong build could pass. A trusted producer can now
-[record the expected assignments](../CONTRIBUTING.md#verify-report-assignments) once. At import,
-Keelume checks the candidate commit, check IDs, exact report bytes and number of occurrences.
-Keep native job outcomes and provenance with the map. Each independent matrix slot needs its own ID
-or a separate comparison.
+Two adoption trials found that receipts could fill gaps in imported reports. `check --no-auto-receipts`
+excludes automatic credit. An unmapped report from another build can still pass. A map checks the
+candidate commit, check IDs, exact report bytes and number of occurrences against the producer's
+assignments. Verify those assignments independently. Eligible receipts can cross commits with the same
+product tree. None of these inputs alone proves who ran the job.
 
-A fresh run, imports and receipts could produce identical schema 1 reports. In v3.0.0,
-[check schema 2](../CONTRIBUTING.md#migrating-check-reports-to-schema-2) records the comparison,
-selected work, execution outcomes and inputs cited by each obligation. It also explains why an explicit
-receipt was rejected. Migrate readers of check reports before upgrading from v2.
-
-In this checkout, [case coverage](../CONTRIBUTING.md#which-cases-depended-on-history) shows which
-required cases matched which inputs. Compact coverage distinguishes evidence-backed passes, waived
-obligations and unresolved work. Both views are opt-in. Neither establishes producer identity.
-
-## Next decisions
-
-These are proposals for owner review. The [current contract](REQUIREMENTS.md) describes this checkout.
-
-1. **Test report handoffs.** Use a real change in a consuming project. Keep the native job and give
-   another contributor its original outputs and the check report without the original conversation.
-   Can they distinguish a new run, a mapped import and a receipt lookup? Can they identify which
-   producer assignments still need independent verification?
-2. **Measure avoidable work.** On the next documentation change, compare repeated verification with
-   checking the final candidate once after native document checks. Count actual reruns, review work and
-   mistakes caught. Keep whole-tree matching while evaluating the cost. Tests can read documentation.
-3. **Measure handoff quality.** In a parallel trial, all eleven tests passed after a fix. Only the
-   explicit check of the completed WP revealed a stale review. Keelume shows selected Plans and
-   WPs in text and Markdown and warns about empty selections and unfinished prerequisites. Test whether
-   a new contributor can identify the remaining work from both reports without another suite run.
-
-Keep local use offline and CI optional. Defer automatic hooks, task scheduling, a separate behavior model,
-path-based receipt reuse and signature infrastructure. Revisit them only with a demonstrated need.
-Keep using existing tools for diffs, exploratory work and hotfixes until a concrete gap emerges.
-Keep owner review over release decisions.
-
-## What a pass means
-
-A pass covers selected obligations. A valid waiver can satisfy an invariant without execution. An unlisted
-failure can coexist with PASS and an `unlisted_failed_case` notice. Retain the full suite's own exit status.
-
-When a requirement changes, inspect `impact` and replace stale reviews. An independent reviewer traces the
-request to affected entry points and checks the assertions. When behavior changes, show why the checks
-would catch the old behavior, even if existing tests suffice. Running them on the previous implementation
-is one option. Keelume cannot infer that a passing test proves a sentence or authenticate a reviewer.
+[Separate disposable files](../CONTRIBUTING.md#adding-a-tool) from changes that affect behavior or
+verification. A clean tree can miss a required submodule's contents, an ignored input or a tool change.
+An old success or failure can outlive those inputs. Check them in the producer and rerun when uncertain.
 
 ## What the handoff trial changed
 
 With both a one-page decision log and Keelume, incoming agents distinguished a missing test from an authorized
 cancellation. Keelume identified the missing obligation but reran 17 tests to collect two new results.
-Routine edits now reuse local evidence. The PR advisory collects fresh evidence when full CI runs.
+Routine edits can reuse eligible local evidence. The PR advisory requests fresh verification on its full
+path. Inspect execution and input sources to see what actually ran. Compatible reports include case
+detail. The advisory archive omits raw native reports.
 
 Comparing against HEAD missed a committed reduction in scope. Using the intended base exposed the change.
 With missing evidence, both a clean edit and an unauthorized edit returned INCOMPLETE. The findings
 distinguished them. Text and Markdown now show the comparison and any violations together.
-
-For previous releases, see the [release history](https://github.com/twpochuan/keelume/releases).
