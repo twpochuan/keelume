@@ -78,8 +78,8 @@ def check_metadata(metadata):
         for target in targets:
             if target["kind"] == ["bin"]:
                 bins.append((package["name"], target["name"]))
-            elif target["kind"] == ["lib"] and target["name"] == "keelume":
-                raise ValueError("Reserve the keelume crate name for the CLI binary")
+            elif target["kind"] == ["lib"] and target["name"] in ("keelume", "cli", "corpus"):
+                raise ValueError("Reserve keelume, cli and corpus for the binary and integration tests")
             elif target["kind"] not in (["lib"], ["test"]):
                 raise ValueError("Review new Cargo target kinds for extra reachability roots")
     if bins != [("keelume-cli", "keelume")]:

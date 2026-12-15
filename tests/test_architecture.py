@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import call, patch
 
-from tools.check_architecture import check_metadata, check_report, main
+from tools.check_architecture import __file__ as checker_path, check_metadata, check_report, main
+
+if Path(checker_path).resolve() != Path(__file__).resolve().parents[1] / "tools/check_architecture.py":
+    raise ImportError("Expected tools/check_architecture.py from this checkout")
 
 
 HOST = "x86_64-pc-windows-msvc"
@@ -59,6 +62,7 @@ class ReportTest(unittest.TestCase):
         for row, key, value in [
             (data, "schema_version", 2.0), (data, "gating", 1),
             (data, "scenarios", {"release": release}), (data["execution"], "checked_sha", None),
+            (data["scenarios"]["dev"]["execution"], "checked_sha", "b" * 40),
             (data, "exit_code", False), (data["coverage"], "gaps", ["missing"]),
             (release, "verdict", "VIOLATION"), (release, "exit_code", 0.0),
             (release, "configuration_errors", ["invalid"]), (release, "coverage", {}),
@@ -73,8 +77,10 @@ class ReportTest(unittest.TestCase):
                     check_report(data, HOST, SHA)
 
     def test_reject_weaker_reachability_or_waivers(self):
-        for field, value in [("from", "keelume::**"), ("include_tests", 0), ("include_tests", True),
-                             ("severity", "warning"), ("roots", []), ("roots", [ENTRY, "other"])]:
+        for field, value in [
+            ("id", "other"), ("from", "keelume::**"), ("include_tests", 0), ("include_tests", True),
+            ("severity", "warning"), ("roots", []), ("roots", [ENTRY, "other"]),
+        ]:
             data = report()
             data["policy_snapshot"]["rules"][RULE]["settings"][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -108,10 +114,12 @@ class MetadataTest(unittest.TestCase):
 
     def test_only_the_product_binary_libraries_and_tests(self):
         self.cli["targets"].append({"kind": ["test"], "name": "more_tests"})
-        self.cli["targets"].append({"kind": ["test"], "name": "keelume"})
-        check_metadata(self.data)
-        with patch.dict(self.core["targets"][0], name="keelume"), self.assertRaises(ValueError):
-            check_metadata(self.data)
+        for name in ("keelume", "cli", "corpus"):
+            self.cli["targets"].append({"kind": ["test"], "name": name})
+            with self.subTest(name=name):
+                check_metadata(self.data)
+                with patch.dict(self.core["targets"][0], name=name), self.assertRaises(ValueError):
+                    check_metadata(self.data)
         with patch.dict(self.cli, name="other"), self.assertRaises(ValueError):
             check_metadata(self.data)
         for targets in ([], [self.binary, self.binary], [dict(self.binary, name="other")],
@@ -127,6 +135,7 @@ class MetadataTest(unittest.TestCase):
             (linux, "b" * 40, "release", [], "checkout"),
             (linux, SHA, "dev", [], "release"),
             (linux, SHA, "release", None, "publish"),
+            ("aarch64-unknown-linux-gnu", SHA, "release", [], None),
             (HOST, SHA, "release", None, None),
         ]:
             with self.subTest(host=host, error=error), tempfile.TemporaryDirectory() as directory:

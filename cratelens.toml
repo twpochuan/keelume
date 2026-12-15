@@ -44,16 +44,23 @@ from = "keelume_cli::adapters::evidence::formats::**"
 to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Read cases from bytes the caller supplies. The CLI reads the files."
 
+# Recheck the compiler-resolved last_os_error path in both rules after Rust or CrateLens upgrades.
 [[rules.forbid]]
 id = "pure-args"
 from = "keelume_cli::args::**"
-to = ["std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**"]
+to = [
+    "std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**",
+    "std::io::error::Error::last_os_error",
+]
 reason = "Parse arguments and render help using only values supplied by the caller."
 
 [[rules.forbid]]
 id = "pure-decode"
 from = "keelume_cli::adapters::store::decode::**"
-to = ["std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**"]
+to = [
+    "std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**",
+    "std::io::error::Error::last_os_error",
+]
 reason = "Decode records from supplied bytes without consulting the host."
 
 [[rules.layers]]

@@ -731,8 +731,10 @@ changes out.
   On each native host, CI checks the CrateLens report against the checkout, profiles, host and target.
   It requires the production reachability rule without waivers and a compiled `keelume::main` entry.
   Review any warning about additional inferred roots. On Linux x86_64, CI also checks Cargo metadata
-  for private packages and a single product binary. A library named `keelume` can give another function
-  the same root name, so reserve that name for the binary. Integration tests may share it.
+  for private packages and a single product binary. Libraries must avoid `keelume`, which can duplicate
+  the binary root, and `cli` and `corpus`, which carry integration test permissions. Integration tests
+  may use all three names. Review new test permissions and target kinds beyond `bin`, `lib` and `test`.
+  Recheck the resolved `last_os_error` path in both parser rules when upgrading Rust or CrateLens.
 - **Specifications.** Describe only observable CLI behavior. Leave out domain stories and Rust signatures.
   Keep both files within 120 columns. Never compress unrelated requirements or acceptance cases to fit a limit.
   The guard reports total lines, entry counts and the longest entry for review. File totals have no cap.
