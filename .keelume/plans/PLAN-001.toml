@@ -1,9 +1,9 @@
 schema_version = 1
 id = "PLAN-001"
-revision = 1
+revision = 2
 title = "Make the next handoff verifiable from the repository"
 status = "active"
-authors = ["adoption-agent"]
+authors = ["adoption-agent", "codex-agent"]
 
 [[requirements]]
 id = "REQ-01"
@@ -33,3 +33,13 @@ receipts = ["tests:p13a_reruns_replace_local_credit_without_destroying_history"]
 [requirements.negative_checks]
 base = ["tests:p16_an_invariant_changed_beyond_its_exceptions_needs_a_live_amend_of_its_bound_digest"]
 receipts = ["tests:a_timeout_clears_a_previous_pass_even_at_another_commit_of_the_same_tree"]
+
+[[requirements]]
+id = "REQ-withdrawal-target"
+revision = 1
+summary = "Block execution on a new withdrawal with the wrong decision digest while preserving the withdrawal by ID."
+surfaces = ["guard"]
+[requirements.positive_checks]
+guard = ["tests:p16b_a_withdrawal_can_bind_a_new_or_previously_accepted_decision"]
+[requirements.negative_checks]
+guard = ["tests:p16b_a_mismatched_withdrawal_alone_blocks_execution_even_with_evidence"]

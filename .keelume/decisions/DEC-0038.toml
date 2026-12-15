@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0038"
+action = "approve"
+target = "WP-withdrawal-target"
+target_revision = 1
+target_digest = "825e43a6e85fc98c7f84cec96592af53eb0d31c024905d7ce2f5e835bdb8440e"
+by = "codex-agent"
+reason = "Limit the change to the decision guard, CLI regression tests, the contract and merge guidance. Preserve accepted withdrawals and existing authorization rules."
