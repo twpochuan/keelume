@@ -86,6 +86,7 @@ jobs:
               grep -E '^test result: ok\. [1-9][0-9]* passed;'
           done
       - name: Enforce architecture for dev and release
+        id: architecture
         if: *full
         uses: twpochuan/cratelens@c4427d2ff30746b70d3243d6b3db4c80aa0ddec1 # v0.1.3
         with:
@@ -95,6 +96,11 @@ jobs:
           scenario: |
             dev
             release
+      - name: Verify the native CrateLens report and CLI entry point
+        if: *full
+        env:
+          REPORT_DIR: ${{ steps.architecture.outputs.report-dir }}
+        run: python tools/check_architecture.py ${{ matrix.host }}
       - name: Build and package the native release binary
         if: *full
         run: python tools/distribution.py build ${{ matrix.host }} target/distribution
