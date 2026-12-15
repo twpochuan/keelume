@@ -350,6 +350,30 @@ fn a_cratelens_report_is_one_case_with_an_empty_id() {
 }
 
 #[test]
+fn junit_identifies_cases_by_their_own_unqualified_attributes() {
+    let xml = r#"<testsuite xmlns="urn:report" xmlns:x="urn:other" classname="parent">
+        <testcase x:name="alt" x:classname="other" name="A&amp;B" classname="p&#107;g"/>
+        <testcase name="A&amp;B" classname="p&#107;g" x:name="alt" x:classname="other"/>
+        <testcase x:classname="other" name="bare"/>
+        <testcase x:classname="other" classname="" name=" Mixed "/>
+    </testsuite>"#;
+    assert_eq!(
+        read(Format::Junit, xml),
+        expected(&[
+            ("pkg::A&B", "pass"),
+            ("pkg::A&B", "pass"),
+            ("bare", "pass"),
+            (" Mixed ", "pass"),
+        ])
+    );
+    for attrs in ["x:name='alt'", "x:name='alt' name=''"] {
+        let xml =
+            format!("<testsuite xmlns:x='urn:other' name='suite'><testcase {attrs}/></testsuite>");
+        assert_eq!(read(Format::Junit, &xml), None, "{xml}");
+    }
+}
+
+#[test]
 fn junit_distinguishes_unqualified_status_from_extension_attributes() {
     let xml = r#"<testsuite xmlns="urn:report" xmlns:x="urn:other">
         <testcase name="one" status="disab&#108;ed"/>

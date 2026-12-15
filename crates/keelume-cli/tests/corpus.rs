@@ -40,6 +40,8 @@ mod git_cases;
 mod guard;
 #[path = "corpus/help.rs"]
 mod help;
+#[path = "corpus/junit.rs"]
+mod junit;
 #[path = "corpus/receipt_comparison.rs"]
 mod receipt_comparison;
 #[path = "corpus/receipts.rs"]

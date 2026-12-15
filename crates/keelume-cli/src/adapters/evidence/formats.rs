@@ -30,16 +30,20 @@ fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         .descendants()
         .filter(|n| n.has_tag_name("testcase"))
     {
-        let name = case.attribute("name").filter(|name| !name.is_empty())?;
-        let id = match case.attribute("classname") {
+        // A lookup by local name alone can select a prefixed extension first.
+        let plain = |key: &str| {
+            case.attributes()
+                .find(|attr| attr.namespace().is_none() && attr.name() == key)
+                .map(|attr| attr.value())
+        };
+        let name = plain("name").filter(|name| !name.is_empty())?;
+        let id = match plain("classname") {
             Some(classname) if !classname.is_empty() => format!("{classname}::{name}"),
             _ => name.to_owned(),
         };
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
         // A reporter can list an unexecuted case without a skipped child.
-        let disabled = case.attributes().any(|attr| {
-            attr.namespace().is_none() && attr.name() == "status" && attr.value() == "disabled"
-        });
+        let disabled = plain("status") == Some("disabled");
         let outcome = match () {
             _ if has("failure") => Outcome::Fail,
             _ if has("error") => Outcome::Error,
