@@ -91,10 +91,11 @@ reads them locally. With an in-repo policy and `--head "$CANDIDATE"`, Keelume co
 with eligible receipts in the candidate commit. For each check it executes, `--run` excludes automatic
 receipt history. A required case missing from that run remains a gap.
 
-For [full CI](#checks), the **Keelume advisory** workflow builds the CLI from the PR head and checks it against
-the PR base. The job can succeed even when the verdict is VIOLATION. Read the summary and use the
-`advisory-reports` artifact for the Markdown and JSON from that run. A later lookup of the same commit
-can still see an older committed pass. Required CI separately tests the merge candidate.
+When the [PR head needs verification](#checks), the **Keelume advisory** workflow builds the CLI from that
+head and checks it against the PR base. The job can succeed even when the verdict is VIOLATION.
+Read the summary and use the `advisory-reports` artifact for the Markdown and JSON from that run.
+A later lookup of the same commit can still see an older committed pass. Required CI separately
+checks the merge candidate.
 
 In the text and Markdown summaries, `evidence_inputs` counts distinct inputs across checks. A run with a
 failing test contributes to `current_run` if it produced usable results. A timeout contributes no such input.
@@ -233,8 +234,8 @@ the shared edit. A withdrawn WP or parent prevents that selection (exit 3). Reco
 and the records first, or follow the applicable full check process. An edit outside the named WPs
 still gives `out_of_scope` and blocks execution, even alongside an overlap.
 
-This repository's advisory checks the default selection on the PR head. Native PR CI tests the
-proposed merge. If the target branch advances, compare the actual commits again.
+When verification runs, the advisory checks the default selection on the PR head. Native PR CI tests
+the proposed merge. If the target branch advances, compare the actual commits again.
 Keelume compares two endpoints directly. Pairing a newer base with an old head
 can make another PR's changes look like reversions. Update the branch or check a clean merge candidate
 against the intended base. Verify the combined result even when both heads passed separately.
@@ -583,12 +584,18 @@ python3 tests/test_dogfood.py target/release/keelume
 On Windows, run the Python commands with `python` instead of `python3`, and give the privacy and dogfood scripts `target/release/keelume.exe`.
 
 For prose-only changes, run the policy checks and verify any changed examples locally.
-The allowlist covers the README, contributor and agent guides, roadmap
-and existing Markdown templates. The PR still reports the required matrix names on Linux. Their summaries
-explain why no native build or smoke test ran. No archives or advisory evidence are produced.
-A documentation-only push to `main` skips both matrices.
+The allowlist covers the README, contributor and agent guides, roadmap and existing Markdown templates.
+Remove a file from the allowlist if a skipped build or test starts depending on it.
 
-CI compares the whole PR from its merge base or the complete push from its previous tip.
+Both workflows compare the whole PR from its merge base. To skip native verification, CI also checks
+that the checkout matches the event's merge commit with the expected base and head as parents, in order.
+Both comparisons, including the change from base to merge, must contain only allowlisted paths and be
+nonempty. For example, if the target renames the README to `contract.md` while the PR edits it, CI
+tests the merge. The advisory can still skip the prose-only PR head and produce no evidence.
+
+When native verification is skipped, the PR reports the required matrix names on Linux without
+building binaries or archives. A push to `main` compares its previous and new tips and skips both
+matrices for prose alone.
 Specs, acceptance cases, mixed or unknown paths and unavailable comparisons get full CI.
 Base changes, manual runs, release tags and pushes to `main` with `KEELUME_CANDIDATE_VERSION` set also get full CI.
 A title or description edit runs the English job alone. After a base change, verify that the
