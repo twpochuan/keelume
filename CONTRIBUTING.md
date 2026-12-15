@@ -146,7 +146,8 @@ These optional queries help you read a [schema 2 report](#migrating-check-report
 Keep the original verdict, findings and native results. Neither query decides acceptance.
 
 **Which check needs attention?** Group gaps by check and reason. A single missing report can
-leave thousands of entries. An unpaired requirement has no check. A conflict can have no gaps.
+leave thousands of entries. A conflict can have no gaps. An `unpaired_requirement` gap names
+a requirement and surface, so its check is `null` here. One side can already have a passing check.
 
 ```sh
 jq '
