@@ -143,14 +143,16 @@ With Keelume v3.0.0, Git, Python 3 and pytest available, give your agent this RE
 You'll need Git. Keelume reads JUnit XML (pytest, cargo-nextest, Vitest), Go test JSON
 and CrateLens v2 reports. Each evidence input can be up to 4 MiB.
 
-Use **v3.0.0** for this walkthrough. If the release is not listed yet, build from source.
+Use **v3.0.0** for this walkthrough.
 
 - **Download.** Get the archive for your platform from [Releases](https://github.com/twpochuan/keelume/releases).
   Verify its SHA-256 against `SHA256SUMS` from the same release before extracting it.
   Linux requires glibc 2.35 or later.
-- **Build.** Run `cargo build --release --locked` in this checkout. The binary is in `target/release/`.
+- **Build.** Run `cargo build --release --locked` in a verified checkout. The binary is in `target/release/`.
+  To install from that checkout with Cargo, run `cargo install --path crates/keelume-cli --locked`.
 
-Put `keelume` on your PATH. Run `keelume --version` to confirm `keelume 3.0.0` and `keelume doctor` to check Git.
+Put `keelume` on your PATH. Run `keelume doctor` to check Git. The release and this checkout can both
+print `keelume 3.0.0` with `keelume --version`. Use `keelume check --help` to see which options you have.
 
 **Upgrading from v2?** If you read JSON from `check`,
 [migrate your reader to schema 2](CONTRIBUTING.md#migrating-check-reports-to-schema-2) first.
@@ -163,6 +165,9 @@ Existing policies and receipts need no conversion.
 
 Start with the behavior you most worry about losing. Your agent can set up the two files
 below, or you can do it yourself. No Plan or work package is required.
+If your suite already writes [several reports](CONTRIBUTING.md#independent-ci-verification),
+you can import them together. With a build from this checkout, you can also
+[trace a case to its sources](CONTRIBUTING.md#which-cases-depended-on-history).
 
 1. Run `keelume init --in-repo`. Add your test command and report format to `.keelume/keelume.toml`.
 2. Create `.keelume/invariants/INV-drafts.toml` with the behavior and the required test names.
