@@ -86,7 +86,7 @@ when any WPs are selected. Dependencies form a directed acyclic graph. Keelume c
 WP's immediate prerequisites are marked done. It does not recursively revalidate completed work.
 
 For diagnosis or a new closure receipt, use `"$k" check --base "$base" --run` with cargo-nextest 0.9.152
-and CrateLens v0.1.2 on PATH. Start from a clean candidate for receipts. A later `check --base "$base"`
+and CrateLens v0.1.3 on PATH. Start from a clean candidate for receipts. A later `check --base "$base"`
 reads them locally. With an in-repo policy and `--head "$CANDIDATE"`, Keelume combines imported reports
 with eligible receipts in the candidate commit. For each check it executes, `--run` excludes automatic
 receipt history. A required case missing from that run remains a gap.
@@ -588,7 +588,7 @@ A title or description edit runs the English job alone. After a base change, ver
 `Recheck base` jobs passed. GitHub prefixes those job names and a later text edit can refresh the
 English result independently.
 
-The English job runs the English and budget checks and the Python unit tests once on Linux. In full CI, each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.2 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
+The English job runs the English and budget checks and the Python unit tests once on Linux. In full CI, each of the four native hosts runs formatting, Clippy, the Rust tests, a release build and the privacy and dogfood scripts. CI packages a release archive on each host and runs the unpacked binary outside the checkout. It also runs [CrateLens](https://github.com/twpochuan/cratelens) v0.1.3 against `cratelens.toml`. To run it locally, install that release with the `rustc-dev` and `llvm-tools-preview` components of the pinned toolchain.
 
 ```sh
 cratelens check --strict-waivers --scenario dev --scenario release
