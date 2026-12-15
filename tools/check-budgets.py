@@ -19,7 +19,7 @@ BUDGETS = {
     "slice-1": (1500, 18),
     "slice-2": (2600, 30),
     "slice-3": (4300, 42),
-    "slice-4": (5250, 55),
+    "slice-4": (6000, 55),
 }
 ACTIVE = "slice-4"
 

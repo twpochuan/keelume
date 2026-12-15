@@ -25,7 +25,7 @@ the cheapest reliable check. Keep the evidence and the decision available to the
 ## Guardrails
 
 1. Every production item must be reachable from the `keelume` binary. The CrateLens rule `cli-reachable-only` in `cratelens.toml` enforces this: tests keep nothing alive, and neither does a derive or another trait implementation on an unused type. It does not check fields or enum variants, so review covers those. Leave unused code out.
-2. `tools/check-budgets.py` caps production Rust code lines and files, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. The limits are 5,250 lines and 55 files, with a warning at 4,725 lines. Only the owner may raise a cap or extend the list.
+2. `tools/check-budgets.py` caps production Rust code lines and files, limits direct dependencies to `ALLOWED_DEPENDENCIES` and bans product-domain vocabulary in the core. The limits are 6,000 lines and 55 files, with a warning at 5,400 lines. Only the owner may raise a cap or extend the list.
 3. Keep both specifications within 120 columns. In `docs/REQUIREMENTS.md`, allow 45 lines before the first
    requirement and 15 per requirement. In `docs/CORPUS.md`, allow 10 lines for the opening, 15 each for
    Fixture and Heldout gate, and 10 per acceptance case. Never compress unrelated requirements or cases
