@@ -89,7 +89,7 @@ reason = "Only the filesystem adapter may ask the host about a path."
 
 [[rules.gateway]]
 id = "file-access"
-targets = ["std::fs::**"]
+targets = ["std::fs::**", "std::os::unix::fs::**", "std::os::windows::fs::**"]
 only_from = [
     "keelume_cli::adapters::store::files", "keelume_cli::adapters::vcs::git",
     "keelume_cli::adapters::exec::child", "cli", "corpus::**",

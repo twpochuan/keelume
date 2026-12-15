@@ -2,10 +2,13 @@
 
 import contextlib
 import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.check_architecture import check_metadata, check_report
+from tools.check_architecture import check_metadata, check_report, main
 
 
 HOST = "x86_64-pc-windows-msvc"
@@ -14,7 +17,7 @@ RULE = "cli-reachable-only"
 ENTRY = "keelume::main"
 
 
-def report():
+def report(host=HOST):
     def passed():
         return {"verdict": "PASS", "exit_code": 0, "configuration_errors": [],
                 "coverage": {"gaps": [], "exclusions": [{"code": "not_applicable"}]},
@@ -26,8 +29,8 @@ def report():
     for name in ("dev", "release"):
         scenario = passed()
         scenario["execution"].update(
-            scenario=f"{name};target={HOST}", compiler={"host": HOST},
-            configuration={"profile": name, "target": HOST},
+            scenario=f"{name};target={host}", compiler={"host": host},
+            configuration={"profile": name, "target": host},
             usage_roots={RULE: {ENTRY: ["entry", "explicit: keelume::main"]}},
         )
         data["scenarios"][name] = scenario
@@ -37,7 +40,9 @@ def report():
 class ReportTest(unittest.TestCase):
     def test_only_extra_inferred_roots_need_review(self):
         data = report()
-        check_report(data, HOST, SHA)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            check_report(data, HOST, SHA)
+        self.assertEqual(output.getvalue(), "")
         policy = data["policy_snapshot"]
         del policy["rules"][RULE]["settings"]["from"]
         policy["waivers"].append({"rule": "another-rule"})
@@ -103,7 +108,10 @@ class MetadataTest(unittest.TestCase):
 
     def test_only_the_product_binary_libraries_and_tests(self):
         self.cli["targets"].append({"kind": ["test"], "name": "more_tests"})
+        self.cli["targets"].append({"kind": ["test"], "name": "keelume"})
         check_metadata(self.data)
+        with patch.dict(self.core["targets"][0], name="keelume"), self.assertRaises(ValueError):
+            check_metadata(self.data)
         with patch.dict(self.cli, name="other"), self.assertRaises(ValueError):
             check_metadata(self.data)
         for targets in ([], [self.binary, self.binary], [dict(self.binary, name="other")],
@@ -111,3 +119,31 @@ class MetadataTest(unittest.TestCase):
             self.cli["targets"] = targets
             with self.subTest(targets=targets), self.assertRaises(ValueError):
                 check_metadata(self.data)
+
+    def test_native_job(self):
+        linux = "x86_64-unknown-linux-gnu"
+        for host, event, profile, publish, error in [
+            (linux, SHA, "release", [], None),
+            (linux, "b" * 40, "release", [], "checkout"),
+            (linux, SHA, "dev", [], "release"),
+            (linux, SHA, "release", None, "publish"),
+            (HOST, SHA, "release", None, None),
+        ]:
+            with self.subTest(host=host, error=error), tempfile.TemporaryDirectory() as directory:
+                data = report(host)
+                data["scenarios"]["release"]["execution"]["configuration"]["profile"] = profile
+                Path(directory, "cratelens.json").write_text(json.dumps(data), encoding="utf-8")
+                self.core["publish"] = publish
+                replies = [f"{SHA}\n{event}\n", json.dumps(self.data).encode()]
+                with (
+                    patch.dict("os.environ", REPORT_DIR=directory, GITHUB_SHA=event),
+                    patch("subprocess.check_output", side_effect=replies) as command,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            main(host)
+                    else:
+                        main(host)
+                        tools = [call.args[0][0] for call in command.call_args_list]
+                        self.assertEqual(tools, ["git", "cargo"] if host == linux else ["git"])
