@@ -36,22 +36,22 @@ def flags(profile):
     return ["check", "--config", "cratelens.toml", "--strict-waivers", "--profile", profile, "--format", "json"]
 
 
-def record(result, repo, artifact, private, *, before=None, run_id=None, job_id=None, attempt=None,
-           name=None, host=None, profile=None, cwd_role=None):
-    """Capture one existing JSON invocation and check its native report before indexing it."""
-    job = dict(run_id=run_id, job_id=job_id, attempt=attempt, commit_sha=before, name=name,
-               host=host, profile=profile, cwd_role=cwd_role)
-    folder = save(result, private, **job)
-    require(all(job.values()) and profile in ("dev", "release") and cwd_role in ("product", "control"),
+def record(folder, repo, artifact):
+    """Index the JSON invocation already captured by save() in the renderer loop."""
+    job = json.loads((folder / "invocation.json").read_bytes())
+    args, code = job.pop("argv"), job.pop("exit_code")
+    require(all(job.get(k) for k in ("run_id", "job_id", "attempt", "commit_sha", "name", "host"))
+            and job.get("profile") in ("dev", "release") and job.get("cwd_role") in ("product", "control"),
             "missing or invalid job context")
+    before, host, profile = job["commit_sha"], job["host"], job["profile"]
     require(clean_head(repo) == before, "checkout changed")
-    control = cwd_role == "control"
+    control = job["cwd_role"] == "control"
     prefix = "release/" if profile == "release" else ""
     path = prefix + ("negative-controls/" if control else "") + "cratelens.json"
     raw = (artifact / path).read_bytes()
-    require(raw == result.stdout, "file differs from this invocation")
+    require(raw == (folder / "stdout").read_bytes(), "file differs from this invocation")
     tool = "target/debug/cratelens" + (".exe" if host.endswith("-msvc") else "")
-    argv = [Path(result.args[0]).relative_to(repo).as_posix(), *result.args[1:]]
+    argv = [Path(args[0]).relative_to(repo).as_posix(), *args[1:]]
     require(argv == [tool, *flags(profile)], "unexpected command")
     data = json.loads(raw)
     require(type(data["schema_version"]) is int and data["schema_version"] == 2
@@ -64,7 +64,7 @@ def record(result, repo, artifact, private, *, before=None, run_id=None, job_id=
             "wrong commit, compiler host, target or profile")
     require(config["requested_features"] == [] and config["all_features"] is False
             and config["no_default_features"] is False, "unexpected feature selection")
-    code, verdict = result.returncode, data["verdict"]
+    verdict = data["verdict"]
     require(type(data["exit_code"]) is int and data["exit_code"] == code and (code, verdict) in
             ((0, "PASS"), (1, "VIOLATION"), (2, "INCOMPLETE")), "inconsistent native exit")
     if code == 0 or control:
@@ -74,14 +74,35 @@ def record(result, repo, artifact, private, *, before=None, run_id=None, job_id=
                                   and f["location"]["file"] == "Cargo.toml" and f["location"]["line"] == 1
                                   for f in data["findings"]),
                 "expected fixture violation")
-    return dict(**job, check_id=None if control else name + "_" + profile, checked_sha=execution["checked_sha"],
+    return dict(**job, check_id=None if control else job["name"] + "_" + profile, checked_sha=execution["checked_sha"],
                 compiler=[compiler["release"], compiler["commit"]], target=config["target"], argv=argv,
                 exit_code=code, verdict=verdict, path=path, diagnostics=folder.name,
                 raw_sha256=hashlib.sha256(raw).hexdigest())
 
 
-def issue(records, *, run_id, attempt, candidate, jobs, compiler, checks):
-    """Check protected index rows from record() after confirming final native job success."""
+def native_exits(native_jobs):
+    """Preserve every final job record, including duplicates and unsuccessful conclusions."""
+    return [((r["run_id"], r["attempt"], r["commit_sha"], r["job_id"]),
+             0 if r["conclusion"] == "success" else 1) for r in native_jobs]
+
+
+def check_jobs(expected_jobs, exits):
+    """Return the full set of successful job identities in a stable order."""
+    expected = list(expected_jobs)
+    require(expected and len(expected) == len(set(expected)), "missing or duplicate native jobs")
+    common = expected[0][:3]
+    require(all(len(job) == 4 and all(job) and job[:3] == common and type(job[3]) is int and job[3] > 0
+                for job in expected), "wrong native job identity")
+    job_key = tuple(sorted(expected))
+    final = list(exits)
+    require(all(len(job) == 4 and job[:3] == common and type(job[3]) is int for job, _ in final)
+            and sorted(final) == [(job, 0) for job in job_key], "missing, duplicate or failed final native jobs")
+    return job_key
+
+
+def issue(records, *, run_id, attempt, candidate, jobs, compiler, checks, exits):
+    """Bind the product map to the final native jobs verified against the protected index."""
+    job_key = check_jobs([(run_id, attempt, candidate, job_id) for job_id, _ in jobs.values()], exits)
     remaining = {(job_id, profile, role): (name, host) for name, (job_id, host) in jobs.items()
                  for profile in ("dev", "release") for role in ("product", "control")}
     inputs = {}
@@ -89,7 +110,7 @@ def issue(records, *, run_id, attempt, candidate, jobs, compiler, checks):
         require((row["run_id"], row["attempt"], row["commit_sha"]) == (run_id, attempt, candidate),
                 "wrong run, attempt or tested commit")
         key = row["job_id"], row["profile"], row["cwd_role"]
-        require(key in remaining, "duplicate or unexpected job, profile or role")
+        require(type(row["job_id"]) is int and key in remaining, "duplicate or unexpected job, profile or role")
         name, host = remaining.pop(key)
         require(row["name"] == name and row["host"] == row["target"] == host and row["compiler"] == compiler,
                 "wrong native job or compiler")
@@ -111,17 +132,17 @@ def issue(records, *, run_id, attempt, candidate, jobs, compiler, checks):
     require(inputs and inputs.keys() == checks.keys() and len(inputs) == len(jobs) * 2, "incomplete matrix")
     rows = [dict(check_id=k, raw_sha256=v) for k, v in sorted(inputs.items())]
     mapping = dict(schema_version=1, commit_sha=candidate, inputs=rows)
-    return (json.dumps(mapping, indent=2) + "\n").encode()
+    return job_key, (json.dumps(mapping, indent=2) + "\n").encode()
 
 
-def accept(result, mapping, *, expected_jobs, exits, base, head, tree, policy, external_base, date, obligations):
+def accept(result, protected_maps, *, expected_jobs, exits, base, head, tree, policy, external_base, date, obligations):
     """Require the final native outcomes and a current mapped PASS with one check per obligation."""
     require(result.returncode != 3, "inspect current stderr and ignore saved reports")
     require(result.returncode == 0, "check failed, inspect current findings and gaps")
-    expected_jobs = list(expected_jobs)
-    require(expected_jobs and len(expected_jobs) == len(set(expected_jobs))
-            and sorted(exits) == sorted((job, 0) for job in expected_jobs),
-            "missing, duplicate or failed native job")
+    job_key = check_jobs(expected_jobs, exits)
+    _, _, tested_commit, _ = job_key[0]
+    require(tested_commit == head and job_key in protected_maps, "missing producer map for these jobs and head")
+    mapping = protected_maps[job_key].read_bytes()
     report = json.loads(result.stdout)
     require(type(report["schema_version"]) is int and report["schema_version"] == 2, "expected schema 2")
     require(report["verdict"] == "PASS" and not report["findings"] and not report["notices"], "review verdict")
