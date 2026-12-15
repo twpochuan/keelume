@@ -226,7 +226,7 @@ pub(crate) use keelume_core::digest::{digest, sha256_hex};
 
 #[cfg(test)]
 mod tests {
-    use super::{PROJECT, Project, decode, digest, is_record, sha256_hex as hex};
+    use super::{PROJECT, digest, is_record, root, sha256_hex as hex};
 
     #[test]
     fn project_id_errors_distinguish_syntax_and_type_faults_from_absence() {
@@ -235,7 +235,7 @@ mod tests {
                 "schema_version = 1\nmin_keelume_version = '3.0.0'\n\
                  review_seats.default = ['review']\n{field}"
             );
-            decode::<Project>(PROJECT, text.as_bytes(), true)
+            root(&[(PROJECT.to_owned(), text.into_bytes())])
                 .err()
                 .expect("the project needs a string ID")
         };
