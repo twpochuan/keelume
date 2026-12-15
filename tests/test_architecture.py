@@ -33,7 +33,8 @@ def report(host=HOST):
         scenario = passed()
         scenario["execution"].update(
             scenario=f"{name};target={host}", compiler={"host": host},
-            configuration={"profile": name, "target": host},
+            configuration={"profile": name, "target": host, "requested_features": [],
+                           "all_features": False, "no_default_features": False},
             usage_roots={RULE: {ENTRY: ["entry", "explicit: keelume::main"]}},
         )
         data["scenarios"][name] = scenario
@@ -74,6 +75,20 @@ class ReportTest(unittest.TestCase):
         ]:
             with self.subTest(key=key, value=value), patch.dict(row, {key: value}):
                 with self.assertRaises((KeyError, ValueError)):
+                    check_report(data, HOST, SHA)
+
+        for profile in ("dev", "release"):
+            for key, override in [
+                ("requested_features", ["sample"]), ("all_features", True), ("no_default_features", True),
+            ]:
+                data = report()
+                config = data["scenarios"][profile]["execution"]["configuration"]
+                for value in (override, 0):
+                    config[key] = value
+                    with self.subTest(profile=profile, key=key, value=value), self.assertRaises(ValueError):
+                        check_report(data, HOST, SHA)
+                del config[key]
+                with self.subTest(profile=profile, missing=key), self.assertRaises((KeyError, ValueError)):
                     check_report(data, HOST, SHA)
 
     def test_reject_weaker_reachability_or_waivers(self):

@@ -752,6 +752,8 @@ changes out.
   and enum variants manually. Keep `publish = false` in every package.
   On each native host, CI checks the CrateLens report against the checkout, profiles, host and target.
   It requires the production reachability rule without waivers and a compiled `keelume::main` entry.
+  Both `dev` and `release` must report the default Cargo feature selection, with no `--features`,
+  `--all-features` or `--no-default-features`. This check covers only the configured options.
   Review any warning about additional inferred roots. On Linux x86_64, CI also checks Cargo metadata
   for private packages and a single product binary. Libraries must avoid `keelume`, which can duplicate
   the binary root, and `cli` and `corpus`, which carry integration test permissions. Integration tests

@@ -49,6 +49,9 @@ def check_report(report, host, commit):
         config = execution["configuration"]
         if config["profile"] != name or config["target"] != host or execution["compiler"]["host"] != host:
             raise ValueError(f"Expected the {name} profile on native host and target {host}")
+        if (config["requested_features"] != [] or config["all_features"] is not False
+                or config["no_default_features"] is not False):
+            raise ValueError(f"Expected default Cargo feature selection in {name}")
         roots = execution["usage_roots"][RULE]
         reasons = roots[ENTRY]
         if (not isinstance(reasons, list) or "entry" not in reasons
