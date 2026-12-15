@@ -288,16 +288,23 @@ Git can still hide untracked files even inside those paths. Add `/.keelume-local
 `.gitignore` before staging. `init` leaves it to you. A staged or tracked settings file gives exit 3
 when judging or running in the worktree.
 
-Verify that each required submodule is initialized at its recorded commit and check its worktree
-and inputs separately. A clean root status can miss nested changes, ignored inputs and edits hidden
-by index flags. A check can read inputs outside the product snapshot and leave a passing receipt
-eligible after those inputs change.
+Before relying on a receipt or running a check, verify the tools and inputs it needs.
+A clean parent checkout can hide an uninitialized submodule, even when its directory
+is empty. Confirm that each required submodule is its own checkout at the commit
+recorded by the candidate. Git commands in an uninitialized directory can report
+the parent repository instead. Check the nested worktree and actual inputs, including
+ignored files and changes hidden by index flags. Verify the tool and compiler versions
+separately. Different versions can produce identical reports.
 
-A local exclusion can also hide an input under an unnamed done WP. Older builds could also
-miss inputs under unselected active WPs. If this may have happened, old receipts cannot tell you
-which files a check read. Correct the exclusions and use a clean checkout with controlled inputs.
-Run `keelume check --base "$BASE" --run --no-auto-receipts` against the agreed base. Verify
-`execution.checks` and `current_run` inputs for the expected checks before relying on the result.
+A local exclusion can hide an input under an unnamed done WP. Older builds could
+also miss inputs under unselected active WPs. Receipts do not show which files a
+check read. A stored pass or failure can outlive a change to those inputs or tools.
+If they changed or their earlier state is unknown, correct any exclusions that hide
+required inputs and use a clean checkout with controlled inputs.
+Run `keelume check --base "$BASE" --run --no-auto-receipts` against the agreed base.
+Keep the original selection flags. For each expected check, look for `retained` in
+`execution.checks` and a `current_run` input with the same `check_id`.
+Check the verdict and native results separately.
 Use the fresh result. A local rerun leaves committed receipts unchanged and cannot establish what
 ran on another host. An in-repo `check --head HEAD` without `--run` can still credit an older receipt
 from that commit. Review affected closures separately.
