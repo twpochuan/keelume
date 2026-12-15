@@ -45,6 +45,7 @@ only when selected.
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-help](.keelume/work/WP-help.toml) | Discover commands offline and run the printed examples |
 | [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-tool-handoff](.keelume/work/WP-tool-handoff.toml) | Keep tool inputs visible and interpret saved results |
+| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-project-location](.keelume/work/WP-project-location.toml) | Locate project TOML errors without revealing values |
 
 At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
 behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
