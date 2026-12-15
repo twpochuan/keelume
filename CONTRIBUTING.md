@@ -780,13 +780,20 @@ changes out.
 
 ### Current budget
 
-`tools/check-budgets.py` limits production Rust to 5,250 lines across 55 files, enforces the direct
+`tools/check-budgets.py` limits production Rust to 6,000 lines across 55 files, enforces the direct
 dependency allowlist and rejects product-domain vocabulary in the core. Only the owner may raise limits
 or extend the allowlist.
 
 A production code line is a line of a `.rs` file under `crates/` that is not blank and does not start with `//` once its indentation is removed, except in integration tests under `crates/<name>/tests/`, files whose first line is `#![cfg(test)]`, and top-level `#[cfg(test)] mod name { ... }` blocks as rustfmt lays them out. Block comments count as code, so write comments with `//`. The guard counts test code lines by the same rule and reports them separately.
 
-Keep room for maintenance. Never compress code or delete comments to get under a cap. At the 90 percent warning (4,725 lines), report per-file counts to the owner. Unless the owner has already authorized continuing within the cap, stop for a scope or budget decision.
+Keep room for maintenance. Never compress code or delete comments to get under a cap.
+Preserve required behavior, diagnostics and regression coverage. When removing code, explain which
+responsibilities remain and where they are handled. Account for maintenance work moved to scripts or CI.
+If a limit would make the implementation harder to read, test or maintain, present the simplest correct
+implementation and request a scope or budget decision.
+
+At the 90 percent warning (5,400 lines), report per-file counts to the owner. Unless the owner has
+already authorized continuing within the cap, stop for a scope or budget decision.
 
 The guard reads files and lines, not Rust, so review covers what it cannot see: code pulled in with `#[path]` or `include!`, a path dependency that points outside `crates/`, and long lines kept by `#[rustfmt::skip]`. Keep a multi-line string fixture in a unit test module indented, or load it with `include_str!`, because a line that starts with `}` ends the test block for the guard and the rest of the block would count as production.
 
