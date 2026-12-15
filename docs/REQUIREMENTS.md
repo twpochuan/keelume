@@ -159,6 +159,14 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   a directory in either file's place, a non-directory parent, unresolved `..` or a destination in the governance root.
   Compare names as in STORE-02 even when the root is absent. Writing reports leaves the product tree unchanged
   when the files are outside the work tree or both untracked and ignored by Git.
+- RUN-04 With `--report-dir`, exit 3 if either report would replace any supplied `--evidence` (including a duplicate or
+  receipt), the `--evidence-map` or a native `output` declared at head, even for a blocked, unscheduled or unrequested
+  check. Resolve arguments from the caller's directory and outputs from the product top. Protect the source entry
+  and its resolved file. A report replaces its final link itself. Separate names for one file may be replaced.
+  Resolve existing parents of absent names and compare the remaining names exactly. An absent output is allowed,
+  as is an unrelated dangling output link on a pinned read. Exit 3 if a required location cannot be determined.
+  Check before execution, then compare the destinations against both initial and current locations before publishing.
+  On refusal publish no reports or receipts. A late refusal cannot undo a child or its attempt marker.
 ## Evidence, receipts and case matching
 - EVID-01 `--evidence CHECK=PATH` adds native output even for names starting with `-`. Use `receipt=PATH`
   for a receipt. Head-side receipts count automatically under RUN-03 unless `check --no-auto-receipts` is set.

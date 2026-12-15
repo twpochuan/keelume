@@ -137,10 +137,10 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         .transpose()?;
     let named = roots::named(args.governance_dir.clone());
     let root = roots::locate(top, named.as_deref(), false)?;
-    let dir = args.report_dir.as_deref();
-    if let Some(dir) = dir.filter(|_| args.run) {
-        files::reports(dir, &root)?;
-    }
+    let run_dir = args.report_dir.as_deref().filter(|_| args.run);
+    let preflight = run_dir
+        .map(|dir| files::report_paths(dir, &root))
+        .transpose()?;
     let resolve = |name: &str| git::commit(top, name);
     let base = resolve(&args.base)?;
     let commit = args.head.as_deref().map(resolve).transpose()?;
@@ -166,6 +166,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         .as_deref()
         .map(|path| inputs::verify_map(&files::evidence(path)?, commit.as_deref(), &inputs))
         .transpose()?;
+    let reports = roots::reports(top, args, head, preflight)?;
     let has_head = checked_out.is_some();
     // A pinned lookup skips the workspace snapshot. A pinned run needs a clean, matching checkout.
     let snapshot = if worktree || args.run {
@@ -228,7 +229,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         show_selection: head.is_some_and(|h| !h.plans.is_empty() || !h.packages.is_empty()),
     };
     let Some(roots::Loaded { base, head, .. }) = &roots else {
-        write_report(&root, dir, &report, Vec::new())?;
+        write_report(&root, reports, &report, Vec::new())?;
         return Ok((report, None));
     };
 
@@ -309,9 +310,9 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
             let receipt = decode::receipt_of(input, digest, &tree_sha, &env, commit);
             (path, receipt)
         });
-        publish(&root, dir, &mut report, receipts, normalize)?;
+        publish(&root, reports, &mut report, receipts, normalize)?;
     } else {
-        write_report(&root, dir, &report, Vec::new())?;
+        write_report(&root, reports, &report, Vec::new())?;
         drop(normalize);
     }
     Ok((report, roots.map(|r| r.head)))
@@ -321,7 +322,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
 /// A second worktree may have written the same receipt since we loaded the root.
 fn publish(
     root: &Path,
-    dir: Option<&Path>,
+    reports: Option<files::Reports>,
     report: &mut CheckReport,
     receipts: impl Iterator<Item = (PathBuf, Receipt)>,
     normalize: impl Fn(&str, &mut [CaseResult], bool),
@@ -357,18 +358,18 @@ fn publish(
         }
         written.push((marker, receipt.id));
     }
-    write_report(root, dir, report, written)
+    write_report(root, reports, report, written)
 }
 
 fn write_report(
     root: &Path,
-    dir: Option<&Path>,
+    reports: Option<files::Reports>,
     report: &CheckReport,
     mut written: Vec<(PathBuf, String)>,
 ) -> Result<(), String> {
     // A child can change the report directory after preflight.
-    if let Some(dir) = dir {
-        let [json, md] = files::reports(dir, root)?;
+    if let Some(reports) = reports {
+        let [json, md] = reports.destinations(root)?;
         written.insert(0, (md, report::text(report, true)));
         written.insert(0, (json, report::json(&report.data)));
     }

@@ -132,6 +132,28 @@ pub(super) fn load(
     }))
 }
 
+/// Use every supplied path, including duplicate inputs, and every declared output (RUN-04).
+pub(super) fn reports(
+    top: &Path,
+    args: &args::Check,
+    head: Option<&Root>,
+    preflight: Option<[PathBuf; 2]>,
+) -> Result<Option<files::Reports>, String> {
+    let Some(dir) = &args.report_dir else {
+        return Ok(None);
+    };
+    let explicit = args
+        .evidence
+        .iter()
+        .map(|(_, p)| p)
+        .chain(&args.evidence_map);
+    let outputs = head
+        .into_iter()
+        .flat_map(Root::outputs)
+        .map(|p| top.join(p));
+    files::Reports::protect(dir, explicit.cloned(), outputs, preflight).map(Some)
+}
+
 /// A commit supplies its own links. A run also uses the paths on disk.
 pub(super) fn check_paths<'a>(
     top: &Path,

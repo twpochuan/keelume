@@ -59,13 +59,33 @@ pub(crate) fn in_repo(top: &Path) -> Option<PathBuf> {
 fn resolved(path: &Path) -> Option<(PathBuf, PathBuf)> {
     let path = std::path::absolute(path).ok()?;
     let existing = path.ancestors().find(|p| present(p))?;
-    let tail = path.strip_prefix(existing).ok()?;
+    through(&path, existing).ok()
+}
+
+fn through(path: &Path, existing: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let tail = path
+        .strip_prefix(existing)
+        .map_err(|_| ErrorKind::InvalidInput)?;
     if tail.components().any(|part| part == Component::ParentDir) {
-        return None;
+        return Err(ErrorKind::InvalidInput.into());
     }
-    let parent = existing.canonicalize().ok()?;
-    let full = parent.join(tail);
-    Some((parent, full))
+    let parent = canonical_prefix(existing)?;
+    let full = if tail.as_os_str().is_empty() {
+        parent.clone()
+    } else {
+        parent.join(tail)
+    };
+    Ok((parent, full))
+}
+
+/// The parent of a bare filename is the empty path, meaning the caller's directory.
+fn canonical_prefix(prefix: &Path) -> io::Result<PathBuf> {
+    let dir = if prefix.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        prefix
+    };
+    dir.canonicalize()
 }
 
 pub(crate) fn within(path: &Path, top: &Path) -> Option<PathBuf> {
@@ -217,11 +237,130 @@ pub(crate) fn records(root: &Path, receipts: bool) -> Result<Vec<(String, Vec<u8
 
 const WRITE_ERROR: &str = "a report file or a receipt cannot be written";
 
+const REPORTS: [&str; 2] = ["keelume-report.json", "keelume-report.md"];
+
+/// Rename replaces the last link itself. Retain its name even when the target is elsewhere.
+fn link_entry(path: &Path) -> Option<PathBuf> {
+    let dir = canonical_prefix(path.parent()?).ok()?;
+    let name = path.file_name()?;
+    // On a folding volume the fixed spelling can open this same link. Keep genuinely
+    // distinct entries on a case-sensitive volume, even if their targets coincide.
+    if let Some(name) = name.to_str() {
+        let key = folded(name).to_uppercase();
+        for report in REPORTS {
+            if name != report
+                && key == report.to_ascii_uppercase()
+                && dir.join(report).is_symlink()
+                && (child(&dir, name).is_none() || child(&dir, report).is_none())
+            {
+                return Some(dir.join(report));
+            }
+        }
+    }
+    Some(dir.join(name))
+}
+
+fn absent(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// Walk only a missing suffix. A failed lookup of an existing ancestor could hide a link.
+/// Ask about relative names as given, since prefixing the working directory can exceed a host limit.
+fn report_location(path: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let mut at = path;
+    while !at.as_os_str().is_empty() {
+        match at.symlink_metadata() {
+            Ok(_) => break,
+            Err(e) if absent(&e) => at = at.parent().ok_or(e)?,
+            Err(e) => return Err(e),
+        }
+    }
+    through(path, at)
+}
+
+fn remember(path: &Path, required: bool, locations: &mut Vec<PathBuf>) -> Result<(), String> {
+    if path.is_symlink() {
+        locations.push(link_entry(path).ok_or(WRITE_ERROR)?);
+    }
+    if required {
+        locations.push(path.canonicalize().map_err(|_| WRITE_ERROR)?);
+    } else {
+        match report_location(path) {
+            Ok((_, full)) => locations.push(full),
+            // An unselected output in a pinned lookup may have an unrelated dangling link.
+            Err(e) if absent(&e) => {}
+            Err(_) => return Err(WRITE_ERROR.to_owned()),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) struct Reports {
+    dir: PathBuf,
+    sources: Vec<PathBuf>,
+    locations: Vec<PathBuf>,
+}
+
+impl Reports {
+    pub(crate) fn protect(
+        dir: &Path,
+        supplied: impl Iterator<Item = PathBuf>,
+        outputs: impl Iterator<Item = PathBuf>,
+        preflight: Option<[PathBuf; 2]>,
+    ) -> Result<Self, String> {
+        let mut sources = Vec::new();
+        let mut locations = Vec::new();
+        for path in supplied {
+            remember(&path, true, &mut locations)?;
+            sources.push(path);
+        }
+        for path in outputs {
+            remember(&path, false, &mut locations)?;
+            sources.push(path);
+        }
+        let reports = Self {
+            dir: dir.to_owned(),
+            sources,
+            locations,
+        };
+        if let Some(paths) = preflight {
+            reports.check(&paths)?;
+        }
+        Ok(reports)
+    }
+
+    /// The child may have rotated both the report directory and the input directories.
+    pub(crate) fn destinations(mut self, root: &Path) -> Result<[PathBuf; 2], String> {
+        let paths = report_paths(&self.dir, root)?;
+        // A saved location can still reach the original after a rename through a new link.
+        self.sources.append(&mut self.locations);
+        for source in &self.sources {
+            remember(source, false, &mut self.locations)?;
+        }
+        self.check(&paths)?;
+        Ok(paths)
+    }
+
+    fn check(&self, paths: &[PathBuf; 2]) -> Result<(), String> {
+        for path in paths {
+            let entry = if path.is_symlink() {
+                link_entry(path).ok_or(WRITE_ERROR)?
+            } else {
+                report_location(path).map_err(|_| WRITE_ERROR)?.1
+            };
+            if self.locations.contains(&entry) {
+                return Err("a report would replace evidence or a check output".to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Reject both report destinations before either is staged or a command starts.
-pub(crate) fn reports(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
-    let paths = ["keelume-report.json", "keelume-report.md"].map(|name| dir.join(name));
-    let (parent, target) = resolved(dir).ok_or(WRITE_ERROR)?;
-    let (_, root) = resolved(root).ok_or(WRITE_ERROR)?;
+pub(crate) fn report_paths(dir: &Path, root: &Path) -> Result<[PathBuf; 2], String> {
+    let paths = REPORTS.map(|name| dir.join(name));
+    let (parent, target) = report_location(dir).map_err(|_| WRITE_ERROR)?;
+    let (_, root) = report_location(root).map_err(|_| WRITE_ERROR)?;
     // An absent root can still be created under another spelling on a case-insensitive host.
     let key = |p: PathBuf| PathBuf::from(folded(&p.to_string_lossy()));
     let inside = key(target).starts_with(key(root));
