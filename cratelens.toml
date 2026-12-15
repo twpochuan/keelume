@@ -23,13 +23,13 @@ reason = "Keep Keelume offline on every supported host."
 [[rules.forbid]]
 id = "pure-model"
 from = "keelume_model::**"
-to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**"]
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Represent governance data without observing host state."
 
 [[rules.forbid]]
 id = "pure-core"
 from = "keelume_core::**"
-to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**"]
+to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Evaluate facts supplied by the caller."
 
 [[rules.forbid]]
@@ -44,6 +44,18 @@ from = "keelume_cli::adapters::evidence::formats::**"
 to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Read cases from bytes the caller supplies. The CLI reads the files."
 
+[[rules.forbid]]
+id = "pure-args"
+from = "keelume_cli::args::**"
+to = ["std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**"]
+reason = "Parse arguments and render help using only values supplied by the caller."
+
+[[rules.forbid]]
+id = "pure-decode"
+from = "keelume_cli::adapters::store::decode::**"
+to = ["std::process::**", "std::env::**", "std::time::**", "std::io::stdio::**", "std::thread::**"]
+reason = "Decode records from supplied bytes without consulting the host."
+
 [[rules.layers]]
 id = "crate-direction"
 scope = "crate"
@@ -57,7 +69,10 @@ reason = "Keep module dependencies acyclic."
 
 [[rules.gateway]]
 id = "portable-paths"
-targets = ["std::path::Path::components", "std::path::Path::canonicalize", "std::fs::canonicalize"]
+targets = [
+    "std::path::Path::components", "std::path::Path::canonicalize",
+    "std::fs::canonicalize", "std::path::absolute",
+]
 only_from = ["keelume_cli::adapters::store::files"]
 reason = "Resolve native paths only inside the filesystem adapter."
 
@@ -71,6 +86,15 @@ targets = [
 ]
 only_from = ["keelume_cli::adapters::store::files"]
 reason = "Only the filesystem adapter may ask the host about a path."
+
+[[rules.gateway]]
+id = "file-access"
+targets = ["std::fs::**"]
+only_from = [
+    "keelume_cli::adapters::store::files", "keelume_cli::adapters::vcs::git",
+    "keelume_cli::adapters::exec::child", "cli", "corpus::**",
+]
+reason = "Keep direct file access in the filesystem, Git and process adapters and end-to-end tests."
 
 [[rules.gateway]]
 id = "process-commands"
@@ -106,8 +130,8 @@ severity = "error"
 "tests" = [""]
 [modules.keelume_model.allow_external]
 "" = []
-"records" = ["serde"]
-"report" = ["serde"]
+"records" = []
+"report" = []
 "tests" = []
 
 [modules.keelume_core.allow_internal]
@@ -127,12 +151,12 @@ severity = "error"
 "" = []
 "check" = ["keelume_model::records", "keelume_model::report"]
 "check::tests" = ["keelume_model::records", "keelume_model::report"]
-"digest" = ["serde", "serde_json"]
+"digest" = []
 "evidence" = ["keelume_model::records", "keelume_model::report"]
 "guard" = ["keelume_model::records"]
-"impact" = ["keelume_model::records", "serde", "serde_json"]
+"impact" = ["keelume_model::records"]
 "review" = ["keelume_model::records", "keelume_model::report"]
-"root" = ["keelume_model::records", "unicode_normalization"]
+"root" = ["keelume_model::records"]
 "root::tests" = []
 "status" = ["keelume_model::records", "keelume_model::report"]
 "work" = ["keelume_model::records"]
