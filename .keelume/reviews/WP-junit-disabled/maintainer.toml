@@ -1,0 +1,17 @@
+schema_version = 1
+target = "WP-junit-disabled"
+target_revision = 2
+target_digest = "7a7dadba3390e8ea0493934c802edc740a4ea732613c57b3c47a6f8f18c996d6"
+seat = "maintainer"
+reviewer = "independent-junit"
+scope = "implementation"
+notes = "Independent AI review of dc2f150. Verified the reader unit, CLI, real CTest cases, precedence, old receipts and conflicts."
+reviewed_tree_sha = "e7b58303eb68e249453d98e9a4d3e59edda291e7"
+reviewed_scope_digest = "30f1906fe066508f0f49fd9871880e76109724fcf4c28c5dae44c6ac61a697c8"
+requirement_coverage = "pass"
+verification_sufficiency = "pass"
+findings = []
+
+[obligation_digests.REQ-junit-disabled]
+requirement = "0232b3e10b772cb9bf96af5b8dee2a3cf7168d52339d897ac2285b4bf630a276"
+verification = "09660c506764583020eb8f8a6f4a780ecb0fc1a842a74d5a8b7a62359c2dd9fc"

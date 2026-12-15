@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-evidence"
-target_revision = 3
-target_digest = "a9eaf6f478dcfc718ef5d2fa0ada2f334ba2e1ec502003ebadd71a3374b1a165"
+target_revision = 4
+target_digest = "47a141214ddbafaf51acd54857807118628481d0a9ec943ce2b2f34f9ec43cc9"
 seat = "maintainer"
-reviewer = "keelume-review"
+reviewer = "independent-junit"
 scope = "spec"
-notes = "Independent AI review of receipt identity, path counts and preservation of evidence. Coverage and verification pass."
+notes = "Independent AI review of the four evidence requirements, named controls and historical receipt limits. Both conclusions pass."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -13,6 +13,10 @@ findings = []
 [obligation_digests.REQ-explicit-evidence]
 requirement = "a5594bc2aadcecd64c57cc4ecfb9939b0c890e9d7d521e950645679af11a4d04"
 verification = "0e4699413bca6caddb529b96147acb8209128e59ddcd23e83307c0e5d3830b3e"
+
+[obligation_digests.REQ-junit-disabled]
+requirement = "0232b3e10b772cb9bf96af5b8dee2a3cf7168d52339d897ac2285b4bf630a276"
+verification = "09660c506764583020eb8f8a6f4a780ecb0fc1a842a74d5a8b7a62359c2dd9fc"
 
 [obligation_digests.REQ-map]
 requirement = "bc06804847d7f066943c61eac01eac4c4ec566859614e99bdee195230f4f7548"
