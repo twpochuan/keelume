@@ -37,6 +37,25 @@ pub struct Report {
     pub obligations: Vec<Obligation>,
     pub findings: Vec<Finding>,
     pub notices: Vec<Notice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receipt_comparison: Option<ReceiptComparison>,
+}
+
+#[derive(Serialize)]
+pub struct ReceiptComparison {
+    pub id: String,
+    pub check_id: Option<String>,
+    pub commit_sha: String,
+    pub tree_sha: String,
+    pub raw_sha256: String,
+    pub identity_mismatches: Vec<&'static str>,
+    pub changes: Option<PathCounts>,
+}
+
+#[derive(Serialize)]
+pub struct PathCounts {
+    pub path_count: usize,
+    pub md_suffix_count: usize,
 }
 
 #[derive(Serialize, Default)]

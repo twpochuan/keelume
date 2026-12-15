@@ -70,6 +70,7 @@ pub(super) const COMMANDS: &[Page] = &[
             Group(Optional, &[("--run", "")]),
             Group(Repeated, &[("--evidence", "CHECK=PATH|receipt=PATH")]),
             Group(Optional, &[("--evidence-map", "FILE")]),
+            Group(Optional, &[("--explain-receipt", "PATH")]),
             Group(Optional, &[("--no-auto-receipts", "")]),
             COVERAGE,
             Group(Optional, &[("--allow-unconfigured", "")]),
@@ -316,6 +317,17 @@ Evidence
   --no-auto-receipts       Exclude automatic receipts from obligation evidence.
                            Explicit receipts and closure checks still apply.
   --evidence-map FILE      Match check IDs and report hashes to a commit.
+  --explain-receipt PATH   Compare one receipt without adding evidence.
+
+Receipt comparison needs a policy and excludes --run and --report-dir.
+Use an existing receipt or a copy outside the checkout. An empty list of
+identity_mismatches proves neither credit nor success. Receipts are unsigned.
+Path counts require the product tree at --base to match the receipt.
+A null changes field means unknown counts. The .md suffix is case-sensitive.
+A suffix says nothing about impact.
+Keep the agreed base and head for acceptance.
+A different base can hide changes.
+Use any alternate comparison for diagnosis only.
 
 When --head names a commit, in-repo policy and automatic receipts come
 from that commit. External governance reads both from disk, even with
@@ -354,6 +366,7 @@ Read the current exit first. On exit 3, an earlier PASS may still be on disk.
 Examples
   keelume check --base main --head HEAD --run
   keelume check --base main --head HEAD --all-plans --wp WP-001 --run
+  keelume check --explain-receipt ../receipt.json --no-auto-receipts
   keelume check --no-auto-receipts --evidence unit=reports/tests.xml"#;
 
 const STATUS: &str = r#"  --compact             Summarize pending work and up to ten blocker IDs.

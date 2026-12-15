@@ -48,6 +48,7 @@ pub(crate) struct Check {
     pub(crate) run: bool,
     pub(crate) no_auto_receipts: bool,
     pub(crate) evidence_map: Option<PathBuf>,
+    pub(crate) explain_receipt: Option<PathBuf>,
     /// The `--report-dir`, which receives the report too (RUN-02).
     pub(crate) report_dir: Option<PathBuf>,
 }
@@ -138,6 +139,7 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
             "--run" => check.run = true,
             "--no-auto-receipts" => check.no_auto_receipts = true,
             "--evidence-map" => check.evidence_map = Some(value.into()),
+            "--explain-receipt" => check.explain_receipt = Some(value.into()),
             "--report-dir" => check.report_dir = Some(value.into()),
             _ => return None,
         }
@@ -146,6 +148,9 @@ fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
         return None;
     }
     if check.all_plans && check.wps.is_empty() {
+        return None;
+    }
+    if check.explain_receipt.is_some() && (check.run || check.report_dir.is_some()) {
         return None;
     }
     if check.evidence_map.is_some() {

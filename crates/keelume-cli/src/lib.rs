@@ -14,7 +14,7 @@ use adapters::{
 use args::{Command, Format};
 use keelume_core::{
     check,
-    evidence::{Evidence, Source, add_receipts},
+    evidence::{Evidence, Source, add_receipts, compare_receipt},
     root::{Root, civil_date},
 };
 use keelume_model::records::{CaseResult, ExecutionEnv, Receipt};
@@ -182,11 +182,11 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         &selected.packages,
     )?;
     selected.scopes = scopes;
-    let same_tree = |head| {
+    let same_tree = |head, expected: &str| {
         repo.tree(head, ignore, visible, None, &[])
-            .map(|(sha, _, _)| sha == tree_sha)
+            .map(|(sha, _, _)| sha == expected)
     };
-    if at_commit && (commit != checked_out || !clean || !same_tree(None)?) {
+    if at_commit && (commit != checked_out || !clean || !same_tree(None, &tree_sha)?) {
         return Err(UNCLEAN.to_owned());
     }
     let data = Report {
@@ -232,7 +232,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
 
     let old = base.as_ref();
     let data = &mut report.data;
-    let outcomes = check::preflight(old, head, &changed, hidden, dirty, &selected);
+    let outcomes = check::preflight(old, head, &changed.paths, hidden, dirty, &selected);
     let (state, runs) = check::runs(head, &data.as_of, &outcomes, args.run, &selected);
     data.execution.run = state;
     let env = environment();
@@ -258,7 +258,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
     // Recheck each boundary before another check could undo a change.
     let stable = || {
         let tree = roots::workspace(top, has_head).is_ok_and(|state| state == snapshot)
-            && same_tree(None).unwrap_or(false);
+            && same_tree(None, &tree_sha).unwrap_or(false);
         let on_disk = worktree || named.is_some();
         let policy = !on_disk || roots::stable(top, named.as_deref(), head);
         (tree, policy)
@@ -272,6 +272,13 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
         normalize(&input.check, &mut input.results, stored);
     }
     check::judge(old, head, data, &mut evidence, outcomes, &selected, &env);
+    if let Some(path) = &args.explain_receipt {
+        let receipt = decode::receipt(&files::evidence(path)?)?;
+        let counts = changed.counts.filter(|_| {
+            clean && same_tree(Some(&data.comparison.base_sha), &receipt.tree_sha).unwrap_or(false)
+        });
+        data.receipt_comparison = Some(compare_receipt(receipt, head, &tree_sha, &env, counts));
+    }
 
     data.selection = Some(SelectedWork {
         mode: if args.plan.is_some() || !args.wps.is_empty() {
@@ -289,7 +296,7 @@ fn judgment(args: &args::Check, coverage: bool) -> Result<(CheckReport, Option<R
     if let Some(commit) = checked_out.as_deref()
         && clean
         && ran.peek().is_some()
-        && (at_commit || same_tree(Some(commit))?)
+        && (at_commit || same_tree(Some(commit), &tree_sha)?)
     {
         let receipts = ran.map(|input| {
             let digest = &head.check_digests[&input.check];

@@ -16,7 +16,13 @@ use std::{
 /// Files by relative path, with their bytes.
 pub(crate) type Files = Vec<(String, Vec<u8>)>;
 /// Product tree, changed paths and one scope digest per selected WP.
-pub(crate) type Snapshot = (String, Vec<String>, BTreeMap<String, String>);
+pub(crate) type Snapshot = (String, Changes, BTreeMap<String, String>);
+
+#[derive(Default)]
+pub(crate) struct Changes {
+    pub paths: Vec<String>,
+    pub counts: Option<(usize, usize)>,
+}
 
 /// The setting under which `git add` takes every file of a sparse checkout's work tree.
 const UNSPARSE: &str = "core.sparseCheckout=false";
@@ -233,7 +239,7 @@ impl Worktree {
             write_tree(&self.top, commit, ignore, index, &copy, &env, visible).and_then(|tree| {
                 let paths = match base {
                     Some(base) => changed(&self.top, base, &tree, &env)?,
-                    None => Vec::new(),
+                    None => Changes::default(),
                 };
                 let mut scopes = BTreeMap::new();
                 if !scoped.is_empty() {
@@ -399,7 +405,7 @@ fn add_visible(top: &Path, env: &Env, packages: &[&Package]) -> Result<(), Strin
 
 /// The product paths that differ between the `base` commit and the head `tree`, both sides of
 /// a rename included.
-fn changed(top: &Path, base: &str, tree: &str, env: &Env) -> Result<Vec<String>, String> {
+fn changed(top: &Path, base: &str, tree: &str, env: &Env) -> Result<Changes, String> {
     let args = [
         "diff-tree",
         "-r",
@@ -411,9 +417,29 @@ fn changed(top: &Path, base: &str, tree: &str, env: &Env) -> Result<Vec<String>,
         tree,
     ];
     let names = git(top, &args, env)?;
-    let names = String::from_utf8_lossy(&names);
-    let products = names.split_terminator('\0').filter(|path| product(path));
-    Ok(products.map(String::from).collect())
+    let mut paths = Vec::new();
+    let mut counts = Some((0, 0));
+    for path in names.split(|&b| b == 0) {
+        if path.is_empty() || path.starts_with(b".keelume/") || path == b".keelume-local.toml" {
+            continue;
+        }
+        // Keep preflight paths intact. Counts exclude both reserved names in every
+        // historical form, as write_tree does. Never count lossy display names.
+        let count = path != b".keelume" && !path.starts_with(b".keelume-local.toml/");
+        let Ok(name) = std::str::from_utf8(path) else {
+            if count {
+                counts = None;
+            }
+            paths.push(String::from_utf8_lossy(path).into_owned());
+            continue;
+        };
+        if count && let Some((total, md)) = &mut counts {
+            *total += 1;
+            *md += usize::from(path.ends_with(b".md"));
+        }
+        paths.push(name.to_owned());
+    }
+    Ok(Changes { paths, counts })
 }
 
 /// The paths of index entries marked assume-unchanged or skip-worktree, or unmerged, each
@@ -459,11 +485,6 @@ pub(crate) fn dirty_submodules(top: &Path) -> Result<Vec<String>, String> {
         }
     }
     Ok(paths)
-}
-
-/// Whether a path from the top is a product file rather than the in-repo root or local file.
-fn product(path: &str) -> bool {
-    !path.starts_with(".keelume/") && path != ".keelume-local.toml"
 }
 
 pub(crate) fn version() -> Option<String> {

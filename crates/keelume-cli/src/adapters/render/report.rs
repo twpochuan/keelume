@@ -147,6 +147,13 @@ pub(crate) fn text(view: &CheckReport, markdown: bool) -> String {
         section("findings", &report.findings, markdown),
         section("notices", &report.notices, markdown),
     ]);
+    if let Some(comparison) = &report.receipt_comparison {
+        lines.push(section(
+            "receipt_comparison",
+            std::slice::from_ref(comparison),
+            markdown,
+        ));
+    }
     lines.join("\n")
 }
 

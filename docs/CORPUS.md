@@ -31,6 +31,8 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: replace it with a different passing case -> 2 `missing_required_id` for the example's required case.
   Restore the original input -> 0. With HEAD distinct from the target branch, compare the defaults in `check` help
   to the actual report. Check reuse against explicit inputs alone, and a blocked run with a known violation (P25).
+  Compare the successful pinned run's EV with automatic credit off -> 2, no identity mismatch. Add `--run` or
+  `--report-dir` -> 3, no execution or report files.
 - P01c (GEN-01, WORK-03, RUN-01, RUN-02) C: Planned, `emit.py` fails a case if a sibling setting disables it.
   Ignore only `/.example-tool/cache/` for this tool. Run -> 0, add cache, lookup -> 0, same tree, automatic receipt.
   Two runs with separate external report directories -> 0 each. Waived: confirm zero pending with no execution.
@@ -283,6 +285,20 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   zero pending with (total, verified, waived, unresolved) of (0,0,0,0), (2,0,2,0) and (2,2,0,0) respectively.
   N: revoke the waiver without evidence. Three pending items include two unresolved obligations and one finding.
   Without `--compact`, `status --coverage` exits 3.
+- P35 (CHECK-13, CHECK-11, REVIEW-03) C: compare P11's pass with the same product under another commit.
+  Keep an empty mismatch list and the ordinary exit and report bytes apart from the final addition in each format.
+  Repeat with explicit, automatic and mapped inputs and case coverage. Keep rejected ordinals and conflicts.
+  N: after no usable result or a failing run, inspecting the old pass still gives 2 or 1 respectively. Preserve
+  receipts, attempt markers, index and P22's need for stored proof. For P31's mismatches show the same reasons,
+  a null unknown check ID and no private values. Repeated option, missing path, bad EV, one byte over 4 MiB
+  or P03 without policy even with `--allow-unconfigured` -> 3. Allow exactly 4 MiB.
+- P35a (CHECK-13, CHECK-01, WORK-03) C: with H's EV and H as base, expect 0/0 paths, even after staging a change
+  then restoring the file on disk. Add two `.md` files -> `tree_mismatch`, 2/2 for WORKTREE or a committed head.
+  Include both ends of a move, deletions, visible peer files, gitlinks, symlinks and mode changes. Count `.MD`
+  only in the total. Keep the product base when external governance lacks HEAD. A historical
+  `.keelume-local.toml/extra.md` beside a genuine change adds nothing.
+  N: switch the base to the new commit -> null. Also null for hidden index entries, dirty submodules and two
+  distinct invalid UTF-8 names with the same display. Count a valid U+FFFD normally.
 ## Heldout gate
 Three pinned, unmodified public projects share one checkout: Rust (`cargo nextest run`, JUnit profile, plus live
 `cratelens check --format json`), Python (`pytest --junitxml`) and Go (`go test -json -count=1 ./...`). A hand-written

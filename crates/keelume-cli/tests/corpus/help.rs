@@ -154,6 +154,11 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
         "in-repo policy and automatic receipts come from that commit",
         "External governance reads both from disk, even with --head HEAD.",
         "--no-auto-receipts flag leaves governance changes visible.",
+        "Compare one receipt without adding evidence.",
+        "needs a policy and excludes --run and --report-dir",
+        "A suffix says nothing about impact.",
+        "Keep the agreed base and head for acceptance.",
+        "Use any alternate comparison for diagnosis only.",
         "Without --run, eligible receipts can fill gaps in imports.",
         "A check run now cannot borrow missing cases",
         "A blocked run starts no checks.",
@@ -180,6 +185,21 @@ fn p01b_check_defaults_and_committed_example_match_the_report() {
     );
     assert!(branch.stdout.starts_with(&expected));
     assert_eq!(taken(&demo), "emit.py\n");
+
+    let name = &super::receipts(&demo.dir.join(".keelume"))[0];
+    let receipt = demo.dir.join(".keelume/evidence").join(name);
+    fs::copy(receipt, demo.dir.join("../receipt.json")).unwrap();
+    let explain = example(&help, "check --explain-receipt ");
+    let run = demo.keelume(&explain);
+    assert_eq!(run.code, 2);
+    assert!(run.stdout.contains("verdict: INCOMPLETE"));
+    assert!(run.stdout.contains(r#""identity_mismatches":[]"#));
+    let before = files_under(&demo.dir.join("out"));
+    for extra in [&["--run"][..], &["--report-dir", "out/report"]] {
+        demo.keelume(&[&explain[..], extra].concat()).config_error();
+    }
+    assert_eq!(taken(&demo), "");
+    assert_eq!(files_under(&demo.dir.join("out")), before);
 
     // A partial import can pass on the strength of the committed run's receipt.
     put(

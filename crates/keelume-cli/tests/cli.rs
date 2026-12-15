@@ -76,6 +76,7 @@ fn help_lists_the_implemented_commands() {
         "[--plan ID | --all-plans]",
         "[--no-auto-receipts]",
         "[--evidence-map FILE]",
+        "[--explain-receipt PATH]",
     ] {
         assert_eq!(stdout.matches(flag).count(), 1, "{flag}");
     }
@@ -173,6 +174,16 @@ fn offline_help_matches_the_public_command_syntax() {
     listed.sort_unstable();
     pages.sort_unstable();
     assert_eq!(listed, pages);
+    let explain = "--explain-receipt";
+    for args in [
+        &["check", explain][..],
+        &["check", explain, "ev", explain, "ev"],
+        &["status", explain, "ev"],
+    ] {
+        let (code, out, err) = offline("explain", args);
+        assert_eq!((code, out.as_str()), (3, ""));
+        assert!(err.contains("invalid arguments"), "{err}");
+    }
 }
 
 #[test]
