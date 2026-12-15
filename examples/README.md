@@ -91,7 +91,7 @@ if handoff_errors:
     raise SystemExit("Handoff capture failed")
 ```
 
-Each completed renderer has a private directory with
+Each successfully captured renderer has a private directory with
 `stdout`, `stderr` and `invocation.json`, even for truncated JSON. For a valid row, `diagnostics`
 names that directory. Match `raw_sha256` to the report at `path` and look up the rule and location
 in `findings`. The control requires exit 1, a null checked commit and a `manifest.forbid_patches`
@@ -155,7 +155,8 @@ invocation its own restricted `private` directory outside the product and policy
 Pin the binary and expected product base, tested head (distinguish PR head from test merge),
 tree, external policy HEAD, policy digest, checks and obligations from independent review.
 This example uses an unchanged external policy with one invariant surface per check.
-Use today's trusted UTC date for acceptance and the original date only for historical replay.
+Use today's trusted UTC date for acceptance. For historical replay only, pass the original
+UTC date to both `--as-of` and `utc_date`.
 
 ```python
 from examples.handoff import accept, check_jobs, clean_head, native_exits, require, save
@@ -191,6 +192,8 @@ and register its [single-file map](../CONTRIBUTING.md#verify-report-assignments)
 one-job key `(expected,)`. Pin the tested head and numeric `expected_job_id` independently.
 Use `unit` only as the Keelume check ID. Read the actual identity and exit together from the
 protected final job record. Never label an old exit with the expected identity.
+Use the integer exit code for the whole job, including teardown. Do not pass a success boolean
+or convert one with `int()`. For protected job conclusions, use `native_exits`.
 
 ```python
 from examples.handoff import check_jobs

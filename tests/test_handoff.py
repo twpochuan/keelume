@@ -367,6 +367,7 @@ if mode == "fail":
             with self.subTest(mixed=other), self.assertRaisesRegex(ValueError, "native job identity"):
                 receive(exits=[(job, 0), (other, 0)], expected_jobs=[job, other])
         for edits in (dict(exits=[]), dict(exits=[(job, 0), (job, 0)]),
+                      dict(exits=[(job, False)]), dict(exits=[(job, 0.0)]),
                       dict(exits=[((8, 1, self.sha, 8), 0)]), dict(exits=[(job, 1)]),
                       dict(code=3), dict(code=2), dict(code=1), dict(schema_version=2.0), dict(verdict="OBSERVED"),
                       dict(notices=[dict(code="collision", subject="shared")]),
