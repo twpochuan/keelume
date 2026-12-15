@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0039"
+action = "amend"
+target = "PLAN-002"
+target_revision = 4
+target_digest = "59b9c4ffd5000af896dfe07d09ef53c94a1804753dc9e8a21d4563b9853714f2"
+by = "codex-agent"
+reason = "Add the owner-approved protection for original evidence, maps and native outputs during report publication. Preserve the existing requirements and verification lists."

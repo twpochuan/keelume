@@ -155,6 +155,12 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
 - P11c (RUN-01) Planned, clean checkout. C: `--run` with an `open_finding`, `open_issue` or `unmet_dependency` -> 1,
   child runs once, one EV, same violation on reread. N: an out-of-scope edit or an unapproved new WP prevents
   execution, no EV. With no other evidence -> 2 retaining the violation.
+- P11d (RUN-04, RUN-02, RUN-03) C: replace both reports beside the imported XML, including distinct hard link and
+  symlink names -> 0, XML intact. N: either destination overlaps a duplicate import, its link or target, a map,
+  an explicit EV without a policy, an absent output or an unselected output with uncommitted edits -> 3,
+  originals intact, no launch even with `--run`, no new reports or EV. Repeat a blocked check without reports -> 2.
+  Rotate directories during execution so a report would replace the original or current input -> 3 after one launch,
+  no reports or EV, both inputs intact. Distinguish a real alias from two names on case-sensitive storage.
 - P14b (EVID-02) N: ambiguous plus one clear failure or skip -> 2 with both gaps. C: a clear pass adds no gap.
   With a clear pass and failure, keep only those two conflict witnesses alongside the ambiguity.
 - P14c (EVID-02, RUN-02) C: an extra unselected failure -> PASS 0, `unlisted_failed_case` on run and reuse in every

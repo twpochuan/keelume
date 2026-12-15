@@ -1,9 +1,9 @@
 schema_version = 1
 id = "PLAN-002"
-revision = 3
+revision = 4
 title = "Make check results clear at handoff"
 status = "active"
-authors = ["slice4-agent", "coverage-agent"]
+authors = ["slice4-agent", "coverage-agent", "codex-agent"]
 
 [[requirements]]
 id = "REQ-03"
@@ -55,3 +55,20 @@ cases = [
   "tests:matches_shard_multiplicity_before_deduplication",
 ]
 status = ["tests:an_empty_plan_reports_empty_selection_without_changing_review_outcomes"]
+
+[[requirements]]
+id = "REQ-report-sources"
+revision = 1
+summary = "Keep judgment reports from replacing supplied evidence, the evidence map or a declared check output."
+surfaces = ["publication"]
+[requirements.positive_checks]
+publication = ["tests:p11d_reports_can_replace_distinct_entries_beside_the_source"]
+[requirements.negative_checks]
+publication = [
+  "tests:p11d_protects_the_input_link_and_its_target_but_allows_separate_links",
+  "tests:p11d_even_a_duplicate_input_is_protected_before_running",
+  "tests:p11d_protects_the_supplied_map",
+  "tests:p11d_protects_an_explicit_receipt_without_a_policy",
+  "tests:p11d_protects_unscheduled_outputs_even_when_execution_is_blocked",
+  "tests:p11d_rechecks_the_initial_and_current_sources_before_publication",
+]

@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0040"
+action = "approve"
+target = "WP-report-sources"
+target_revision = 1
+target_digest = "f36a63996be2e7c7a3afb5e85ff144cf971782efc5cd41294391775f8e73a8eb"
+by = "codex-agent"
+reason = "Limit the change to the CLI report checks, the contract, user guidance and regression cases. Preserve ordinary replacement and existing evidence eligibility."

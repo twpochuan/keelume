@@ -1,11 +1,11 @@
 schema_version = 1
 target = "PLAN-002"
-target_revision = 3
-target_digest = "91610aa90fdd7b04a4ab72b564ac380ba78d0b6117d5e6cbc9e1e290ae390119"
+target_revision = 4
+target_digest = "59b9c4ffd5000af896dfe07d09ef53c94a1804753dc9e8a21d4563b9853714f2"
 seat = "maintainer"
-reviewer = "keelume-review"
+reviewer = "report-reader"
 scope = "spec"
-notes = "Independent AI review of 084155a. PLAN-002 revision 3 covers case attribution and compact obligation counts with positive and negative controls."
+notes = "Independent AI review of PLAN-002 at aee2dec verified all five requirements, prior checks and paired publication controls."
 requirement_coverage = "pass"
 verification_sufficiency = "pass"
 findings = []
@@ -25,3 +25,7 @@ verification = "9a4f392ca2f802fa4fd50a96ec85aab0848db9bad9d66330eaa3629ed42adfb3
 [obligation_digests.REQ-report]
 requirement = "bf2e42526844ac16164c42c89f919fe482b3fe8f94e079f5b554bdfab27ba40f"
 verification = "eba72dbbaa917ed32eacafba5d9ac96cba28eda4d1fe5161d38c3b3f0cc00ccb"
+
+[obligation_digests.REQ-report-sources]
+requirement = "6a6786663047c9cd2a19c75f993a578392ef078c91f3a4233b4da46e4cfdbca9"
+verification = "babcff154b0164a60d92015bf17c9c6d9e6089ec007a372b319e4503323fa1d1"

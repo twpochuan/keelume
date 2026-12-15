@@ -358,6 +358,8 @@ Output and policy
                            Use a fresh directory outside the worktree and
                            policy tree for each attempt. Visible reports
                            affect later checks.
+                           Exit 3 on overlap with supplied evidence, a map
+                           or a declared check output.
   --as-of DATE             YYYY-MM-DD. Default today in UTC.
   --allow-unconfigured     Allow OBSERVED when no root is configured.
 

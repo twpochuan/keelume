@@ -46,6 +46,8 @@ mod junit;
 mod receipt_comparison;
 #[path = "corpus/receipts.rs"]
 mod receipts;
+#[path = "corpus/report_sources.rs"]
+mod report_sources;
 #[path = "corpus/reports.rs"]
 mod reports;
 #[path = "corpus/schema.rs"]

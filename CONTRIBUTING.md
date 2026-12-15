@@ -37,6 +37,7 @@ only when selected.
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report](.keelume/work/WP-report.toml) | Check report context, execution and evidence sources |
 | [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-coverage](.keelume/work/WP-coverage.toml) | Required case sources and compact obligation counts |
+| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report-sources](.keelume/work/WP-report-sources.toml) | Protect original evidence and native outputs from report writes |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-receipt-comparison](.keelume/work/WP-receipt-comparison.toml) | Compare one receipt without adding evidence |
@@ -457,6 +458,13 @@ Keep both paths separate from native outputs, supplied evidence, receipts and ma
 reuses an output path, save the original file, exit status and diagnostics privately.
 Use distinct outputs for checks whose originals you need. A later check in the same run
 can replace an earlier output.
+
+With a build from this checkout, `--report-dir` exits 3 if either report would replace an explicit
+input, receipt, map or any declared native output. This also applies without `--run`. If Keelume cannot
+locate a required path, try a shorter path or omit `--report-dir` and read stdout. A late refusal can
+leave a command's effects and an invalidated attempt, with no new receipt or report.
+Keep unrelated files and intermediate links out of the two report paths. A report replaces its final
+link. Keelume checks the named source and its resolved file, but a chain through that link can break.
 
 For `out_of_scope`, compare the path in `findings` with the combined `allowed_paths` of the WPs in
 `selection.targets`. Both sides of a rename count. A `blocked` run started no checks. Separate unrelated
