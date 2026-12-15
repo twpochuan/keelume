@@ -61,16 +61,45 @@ version that reaches the PR head. Use `review` after an independent reader check
 the committed candidate. Identify AI reviewers as such in the notes. Never represent an agent as the owner.
 These records are unsigned. Review changes to the policy and its commands before running them.
 
-### Comparing a pull request
+**Each `review` replaces the entire seat.** Save the current record and compare any branch versions.
+Have one reviewer consolidate the seat. For each open blocker, retain its status and severity or provide a
+[supported closure](docs/REQUIREMENTS.md#reviews-and-issues). Preserve the finding ID, obligation
+and optional `check` even across seats on the same target. A recorded closure can stand even when
+resubmitting its receipt on a new tree would fail. After writing, reread the seat and inspect
+the verdict and findings from `check`.
 
-Pin the target commit. For an existing PR use its actual base SHA. Plain `check` compares against HEAD
-and can miss a requirement removed in a commit. Use the work tree to include the latest local attempt.
+Keep the PR comparison. It can miss a blocker present only in an intermediate commit.
+To trace a finding across seats, set `BASE` and `CANDIDATE` to the PR base and head SHAs
+and `TARGET` to the Plan or WP ID. For in-repo records, run this from the repository root.
 
 ```sh
-git fetch origin main
-base=$(git rev-parse origin/main)
+git log --full-history -m -p "$BASE..$CANDIDATE" \
+  -- ".keelume/reviews/$TARGET/"
+```
+
+This shows only reachable commits in that range. It cannot prove a blocker never existed
+or was properly closed. If you know the commit that recorded it, use
+`"$k" check --base "$BLOCKER_COMMIT" --head "$CANDIDATE"` for diagnosis.
+For [external governance](#external-governance), inspect its own history.
+Keelume uses that checkout's HEAD and working files.
+
+### Comparing a pull request
+
+Use the PR's independently verified base and head SHAs for acceptance. Plain `check` compares
+against HEAD and can miss a requirement removed in a commit. Use the work tree to include
+the latest local attempt.
+
+Use this local preview only to compare WORKTREE with the current `main`. Confirm that `origin`
+is the intended target repository and avoid concurrent fetches that could overwrite `FETCH_HEAD`.
+
+```sh
+base=$(git fetch origin refs/heads/main &&
+       git rev-parse --verify 'FETCH_HEAD^{commit}') &&
 "$k" check --base "$base"
 ```
+
+If `main` has advanced, changes your branch has yet to pick up can look like deletions.
+For the PR commands below, set `base` to the actual PR base SHA.
 
 If this checkout reports `keelume.toml: invalid TOML record near line N` (exit 3), inspect the
 surrounding table for syntax and field errors. For example, a check cannot set `cwd`. The line
@@ -102,8 +131,9 @@ receipt history. A required case missing from that run remains a gap.
 When the [PR head needs verification](#checks), the **Keelume advisory** workflow builds the CLI from that
 head and checks it against the PR base. The job can succeed even when the verdict is VIOLATION.
 Read the summary and the `advisory-reports` artifact from that run. The job uses a fresh directory
-and publishes the check reports together only when the saved JSON matches stdout and both reports
-agree with the PR commits and check exit. An unavailable check can still leave `impact.json` alone.
+and publishes the check reports together only if the saved JSON matches stdout, its comparison and
+verdict match the PR commits and check exit, and the first two Markdown lines match that comparison
+and verdict. An unavailable check can still leave `impact.json` alone.
 A later lookup of the same commit can still see an older committed pass. Required CI separately
 checks the merge candidate.
 
@@ -138,12 +168,14 @@ fill a gap in that run, even if the check never started. A blocked run schedules
 can still support cases, but the blocking findings prevent an overall PASS.
 
 Rows name declared locators and required IDs. Two locators can name the same test.
-A bare check without required IDs and a waived obligation both have empty case lists.
-Read the obligation verdict, citations and gaps as well. Compact `coverage` counts obligations.
+A bare check without required IDs contributes no case rows. A waived obligation has none either.
+Read the [whole obligation](#inputs-cited-by-each-obligation) for its verdict, cited inputs
+and `missing` entries. Compact `coverage` counts obligations.
 Its `verified` includes eligible receipts, and `unresolved` excludes separate findings in `pending_count`.
 
 **Start with the saved result.** Check the [original exit and comparison](#what-travels-with-a-handoff)
-and the native job's final status. Disregard old files on exit 3. To see what happened, read the report
+and the final status of the latest applicable native job. A lookup with `--head HEAD` can return an
+earlier PASS even after a local failure. Disregard old files on exit 3. To see what happened, read the report
 from that attempt. For a new judgment, check again with eligible receipts or verified native reports.
 A run on edited product files can pass without leaving a receipt. Rerun the necessary checks when
 inputs change or you cannot establish that the evidence applies.
@@ -151,9 +183,10 @@ inputs change or you cannot establish that the evidence applies.
 <details>
 <summary>Find a common gap and trace a case in the same report with jq</summary>
 
-Use the advisory artifact's `check.json` or substitute the path to that attempt's `keelume-report.json`.
+All three queries must read the same report. For a local run, replace `check.json` in every
+example with that attempt's `keelume-report.json` path.
 These optional queries help you read a [schema 2 report](#migrating-check-reports-to-schema-2).
-Keep the original verdict, findings and native results. Neither query decides acceptance.
+Keep the original verdict, findings and native results. The queries do not decide acceptance.
 
 **Which check needs attention?** Group gaps by check and reason. A single missing report can
 leave thousands of entries. A conflict can have no gaps. An `unpaired_requirement` gap names
@@ -164,7 +197,7 @@ jq '
   if .schema_version != 2 or (.obligations | type) != "array" or
      any(.obligations[]; (.input_indices | type) != "array")
     then error("Expected a schema 2 check") else . end
-  | {verdict, execution, counts, findings, notices, rejected_receipts, total: (.obligations | length),
+  | {context: del(.obligations), total: (.obligations | length),
      waived: ([.obligations[] | select(.verdict == "PASS" and .input_indices == [])] | length),
      unresolved: ([.obligations[] | select(.verdict != "PASS")] | length),
      gaps: ([.obligations[] as $o | $o.missing[]
@@ -172,12 +205,16 @@ jq '
           code, obligation: $o.id, id}]
        | group_by(.check, .code)
        | map({check: .[0].check, code: .[0].code, entries: length,
-              obligations: (map(.obligation) | unique | length), first: .[0].id}))}
+              obligations: (map(.obligation) | unique | length),
+              first: .[0].id, first_obligation: .[0].obligation}))}
 ' check.json
 ```
 
 Subtract `waived` and `unresolved` from `total` to count verified obligations. If the total is zero,
-check the policy and selection. Even an uncited input contributes to `counts`.
+check the policy and selection. Use `context` to compare the endpoints, tree and inputs behind
+similar totals. Even an uncited input contributes to `context.counts`. jq still reads the full report.
+Each group shows one example gap (`first`) and its `first_obligation`. Use that obligation ID
+in the [obligation query](#inputs-cited-by-each-obligation) on the same report.
 
 **Where did a result come from?** Use a report collected with `check --coverage`.
 Replace `tests` with a check ID or a full declared locator such as `pytest:test_save_offline`.
@@ -230,21 +267,30 @@ Running `init` on a new project with v3.0.0 sets `min_keelume_version` to `3.0.0
   `automatic_receipt`. For receipts, `receipt_relation` is `same_commit`, `other_commit` or `unknown`.
   Enabling automatic receipts alone says nothing about which inputs counted.
 
+#### Inputs cited by each obligation
+
 Replace each obligation's `evidence` digests with zero-based `input_indices` into this report's `inputs`.
 Keep rows separate even when they share a digest. Only conflicting evidence adds `witness_input_indices`,
 a subset of those indices. The `witnesses` list now holds exception decision chains only.
 
+Use the same `check.json` as above, or the same local report path.
+Leave `--arg wanted ''` empty to list all obligations, or use an exact ID such as
+`--arg wanted 'INV-002/crates'`. Check that the requested row appears. A missing ID returns
+`[]` and `jq -e` still exits 0. Use the original check verdict and exit for acceptance.
+
 ```sh
-jq -e '
+jq -e --arg wanted '' '
   if .schema_version != 2 then error("Expected Keelume check schema 2") else . end
   | .inputs as $rows
-  | [.obligations[] | {
-      id, verdict,
+  | [.obligations[]
+    | select($wanted == "" or .id == $wanted)
+    | {
+      id, verdict, missing,
       cited: [.input_indices[] as $i | {index: $i} + $rows[$i]],
       witness_input_indices: (.witness_input_indices // []),
       witnesses, overlap
     }]
-' keelume-report.json
+' check.json
 ```
 
 Match witness indices to `index` in the same report. Indices can differ across reports.
@@ -328,6 +374,8 @@ Older reports without `cases` show unavailable detail. Empty lists contribute ze
 A bare check can fail even when every named case passes. In `check.json` from the
 `advisory-reports` artifact, inspect the gaps and follow each
 `obligations[].cases[].matches[].input_index` into that report's `inputs`.
+For a bare check, use the [obligation query](#inputs-cited-by-each-obligation)
+on the same file to follow `input_indices` and read `missing`.
 The artifact excludes raw JUnit and architecture output.
 
 Independent branches can allocate the same decision ID or update the same review seat. Resolve the
@@ -396,7 +444,13 @@ from that commit. Review affected closures separately.
 | --- | --- |
 | A check adds or changes a visible product file | `tree_changed` voids the run. The leftover file can block the next run. |
 | A check already has an `output` file | Keelume can remove it before execution only if Git ignores it and neither HEAD nor the index tracks it. Local Keelume ignore alone can give exit 3 on the second run. |
-| `--report-dir` writes JSON and Markdown after judgment | Visible reports can affect the next check. Use a fresh directory outside the product and policy trees per attempt. |
+| `--report-dir` writes JSON and Markdown after judgment | Visible reports can affect the next check. Use a fresh, empty directory outside the product and policy trees per attempt. |
+
+Even a blocked run or a check without `--run` can replace `keelume-report.json` and `keelume-report.md`.
+Keep both paths separate from native outputs, supplied evidence, receipts and maps. Before a producer
+reuses an output path, save the original file, exit status and diagnostics privately.
+Use distinct outputs for checks whose originals you need. A later check in the same run
+can replace an earlier output.
 
 For `out_of_scope`, compare the path in `findings` with the combined `allowed_paths` of the WPs in
 `selection.targets`. Both sides of a rename count. A `blocked` run started no checks. Separate unrelated
@@ -552,6 +606,8 @@ JUnit XML during the same run, without a new test framework. Use an XML writer a
 outside the checkout for each run. Record a pass only after the case succeeds. If an assertion
 stops the script, save the failure and completed cases when possible. Never generate passing rows
 from the expected list or a green job.
+For Python, [keep assertions enabled](examples/README.md#in-each-existing-job) in subprocesses
+too. Both `-O` and `PYTHONOPTIMIZE` can disable `assert`.
 
 ```xml
 <testsuite name="editor">
@@ -581,15 +637,18 @@ including failures. Confirm the tested commit and checkout state before and afte
 job context with the map so the receiver can verify the assignments and recover the original diagnosis.
 Hash the exact bytes you validated.
 For example, in a clean checkout tested at HEAD, a trusted job that just ran the `unit` check can
-save this map alongside its report. Use an output directory outside the product tree.
+save this map. Set `OUTPUT` to a fresh, empty private directory outside the product and policy trees
+for each attempt. Exclusive creation refuses an existing map or link. If generation fails, stop the
+handoff and keep the original report.
 
 ```sh
-python3 - "$REPORT" > "$OUTPUT/map.json" <<'PY'
+python3 - "$REPORT" "$OUTPUT/map.json" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
 commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 digest = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()
-print(json.dumps({"schema_version": 1, "commit_sha": commit,
-                  "inputs": [{"check_id": "unit", "raw_sha256": digest}]}))
+row = {"check_id": "unit", "raw_sha256": digest}
+with open(sys.argv[2], "x", encoding="utf-8") as output:
+    print(json.dumps({"schema_version": 1, "commit_sha": commit, "inputs": [row]}), file=output)
 PY
 ```
 

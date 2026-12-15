@@ -95,7 +95,8 @@ def check_jobs(expected_jobs, exits):
                 for job in expected), "wrong native job identity")
     job_key = tuple(sorted(expected))
     final = list(exits)
-    require(all(len(job) == 4 and job[:3] == common and type(job[3]) is int for job, _ in final)
+    require(all(len(job) == 4 and job[:3] == common and type(job[3]) is int and type(code) is int
+                for job, code in final)
             and sorted(final) == [(job, 0) for job in job_key], "missing, duplicate or failed final native jobs")
     return job_key
 

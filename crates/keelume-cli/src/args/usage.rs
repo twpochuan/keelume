@@ -332,6 +332,8 @@ Use any alternate comparison for diagnosis only.
 When --head names a commit, in-repo policy and automatic receipts come
 from that commit. External governance reads both from disk, even with
 --head HEAD. The --no-auto-receipts flag leaves governance changes visible.
+A pinned lookup can reuse an earlier receipt after a local failure.
+Check the final status of the latest applicable native job.
 
 Without --run, eligible receipts can fill gaps in imports. A check run now
 cannot borrow missing cases from imports or saved results. Runs can write receipts.
@@ -349,9 +351,13 @@ Output and policy
   --format FORMAT          Default text. JSON uses check schema 2.
   --coverage               Show each required case, verdict and matching input
                            indices. A null outcome means an ambiguous match.
-  --report-dir DIR         Write or replace JSON and Markdown reports.
-                           Use a fresh directory outside the worktree for
-                           each attempt. Visible reports affect later checks.
+  --report-dir DIR         Write keelume-report.json and keelume-report.md.
+                           Even a blocked run or a check without --run
+                           can replace both. Keep native outputs, evidence,
+                           receipts and maps separate.
+                           Use a fresh directory outside the worktree and
+                           policy tree for each attempt. Visible reports
+                           affect later checks.
   --as-of DATE             YYYY-MM-DD. Default today in UTC.
   --allow-unconfigured     Allow OBSERVED when no root is configured.
 
@@ -411,6 +417,8 @@ const REVIEW: &str = r#"  --spec-only            Review the specification. Defau
   --notes TEXT           Record review notes.
   --governance-dir DIR   Use records in a separate Git work tree.
 
+Each write replaces the entire seat, including its findings.
+Reconcile open blockers before writing. Reread the seat afterward.
 A successful write can record a failing review. The command prints the path.
 A target author or a reviewer holding another seat on it cannot take this seat."#;
 
