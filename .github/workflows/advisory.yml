@@ -46,8 +46,15 @@ jobs:
           check=0
           target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$reports/impact.json" || impact=$?
           cat "$reports/impact.json"
-          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" --run \
-            --report-dir "$reports" --format json || check=$?
+          # Older PR heads can emit schema 2 without case coverage.
+          run_flags=(--run)
+          if usage=$(target/debug/keelume check --help) &&
+             [[ $usage == *'[--coverage]'* ]]; then
+            run_flags+=(--coverage)
+          fi
+
+          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" \
+            "${run_flags[@]}" --report-dir "$reports" --format json || check=$?
           {
             echo "### Advisory only"
             echo "- impact exited $impact"
