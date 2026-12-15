@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-evidence"
-revision = 3
+revision = 4
 title = "Check the coverage of supplied evidence independently"
 status = "active"
 authors = ["evidence-agent"]
@@ -67,4 +67,17 @@ identity = [
 changes = [
   "tests:p35a_counts_gitlink_updates_but_leaves_dirty_submodules_unknown",
   "tests:p35a_historical_reserved_names_do_not_inflate_the_product_delta",
+]
+
+[[requirements]]
+id = "REQ-junit-disabled"
+revision = 1
+summary = "Honor a JUnit case's own unqualified disabled status without losing errors, failures or evidence conflicts."
+surfaces = ["evidence"]
+[requirements.positive_checks]
+evidence = ["tests:p15d_only_unqualified_disabled_marks_a_junit_case_skipped"]
+[requirements.negative_checks]
+evidence = [
+  "tests:p15d_disabled_cases_stay_unexecuted_on_import_run_and_reuse",
+  "tests:p15d_disabled_cases_count_for_bare_checks_and_required_ids",
 ]

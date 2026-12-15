@@ -17,8 +17,8 @@ pub(crate) fn cases(format: &Format, bytes: &[u8]) -> Option<Vec<CaseResult>> {
 
 /// JUnit XML of cargo-nextest, pytest or vitest: each `<testcase>`, named
 /// `<classname>::<name>`, or `name` without a classname. A `<failure>` fails it; else an
-/// `<error>` errs and a `<skipped>`, pytest's xfail too, skips it. roxmltree refuses a DOCTYPE,
-/// so no entity is ever declared or expanded.
+/// `<error>` errs and `<skipped>` or an unqualified `status="disabled"` skips it.
+/// roxmltree refuses a DOCTYPE, so no entity is ever declared or expanded.
 fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
     let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
     let root = document.root_element();
@@ -36,10 +36,14 @@ fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
             _ => name.to_owned(),
         };
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
+        // A reporter can list an unexecuted case without a skipped child.
+        let disabled = case.attributes().any(|attr| {
+            attr.namespace().is_none() && attr.name() == "status" && attr.value() == "disabled"
+        });
         let outcome = match () {
             _ if has("failure") => Outcome::Fail,
             _ if has("error") => Outcome::Error,
-            _ if has("skipped") => Outcome::Skip,
+            _ if has("skipped") || disabled => Outcome::Skip,
             _ => Outcome::Pass,
         };
         cases.push(CaseResult { id, outcome });

@@ -147,6 +147,11 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   format. N: require the whole check -> 1 `failed_case`, no such notice.
 - P15c (EVID-03, RUN-03) N: whitespace-only Go Action -> 3 on import, 2 `not_run` on successful child exit, no EV
   and no older pass on reuse. C: unknown nonblank actions remain valid.
+- P15d (EVID-02, EVID-03, RUN-03) N: `demo::ok` with `status="disabled"` but no `<skipped>` -> 2 `not_executed`
+  on import, run and receipt reuse. Same for `disab&#108;ed`, a bare check or a required ID. Error wins over
+  disabled, failure over both. A duplicate in one input is ambiguous. A separate pass conflicts, an error does not.
+  C: `x:status="disabled"` alone (x bound), `Disabled` or a parent marker -> 0. With both attributes use only the
+  unqualified one in either order. Require only `demo::deny` -> 0 with one skipped.
 ## Plans, work packages and scope
 - P17 (WORK-01, WORK-02, STORE-01) Planned with `pass`. C: `check --wp WP-001` -> 0, `REQ-01/api` PASS. N: no negative
   entry -> 2 `unpaired_requirement`; WP-001 withdrawn, `--plan PLAN-001` -> 2 `unowned_requirement`; a second owner,
