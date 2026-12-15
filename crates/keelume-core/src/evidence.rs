@@ -228,7 +228,8 @@ pub(crate) fn obligation(
         cases.insert(case);
         cases.extend(required.iter().flatten().map(|id| Some(id.as_str())));
     }
-    // Each gap as its verdict, `id` and code: worst verdict first, then by `id` and code.
+    // Reverse makes min() on case problems and first() on sorted gaps pick the worst verdict.
+    // Gaps with the same verdict are ordered by ID, then code.
     let mut gaps = BTreeSet::new();
     let (mut witnesses, mut overlap) = (BTreeSet::new(), BTreeSet::new());
     let mut coverage = evidence.coverage.then(Vec::new);
@@ -275,7 +276,7 @@ pub(crate) fn obligation(
                         verdict: problems
                             .iter()
                             .min()
-                            .map_or(Verdict::Pass, |p| p.0.0.clone()),
+                            .map_or(Verdict::Pass, |(Reverse(worst), _)| worst.clone()),
                         matches,
                     });
                 }
@@ -305,7 +306,9 @@ pub(crate) fn obligation(
         .enumerate()
         .filter_map(|(i, input)| named.contains_key(input.check.as_str()).then_some(i))
         .collect();
-    let verdict = gaps.first().map_or(Verdict::Pass, |gap| gap.0.0.clone());
+    let verdict = gaps
+        .first()
+        .map_or(Verdict::Pass, |(Reverse(worst), _, _)| worst.clone());
     Obligation {
         id,
         verdict,
