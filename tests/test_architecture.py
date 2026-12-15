@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from tools.check_architecture import check_metadata, check_report, main
 
@@ -145,5 +145,9 @@ class MetadataTest(unittest.TestCase):
                             main(host)
                     else:
                         main(host)
-                        tools = [call.args[0][0] for call in command.call_args_list]
-                        self.assertEqual(tools, ["git", "cargo"] if host == linux else ["git"])
+                        expected = [call(["git", "rev-parse", "HEAD", event + "^{commit}"], text=True)]
+                        if host == linux:
+                            expected.append(call([
+                                "cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1",
+                            ]))
+                        self.assertEqual(command.call_args_list, expected)
