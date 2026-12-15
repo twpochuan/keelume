@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-evidence"
-revision = 4
+revision = 5
 title = "Check the coverage of supplied evidence independently"
 status = "active"
 authors = ["evidence-agent"]
@@ -80,4 +80,17 @@ evidence = ["tests:p15d_only_unqualified_disabled_marks_a_junit_case_skipped"]
 evidence = [
   "tests:p15d_disabled_cases_stay_unexecuted_on_import_run_and_reuse",
   "tests:p15d_disabled_cases_count_for_bare_checks_and_required_ids",
+]
+
+[[requirements]]
+id = "REQ-junit-identity"
+revision = 1
+summary = "Identify JUnit cases by their own unqualified name and classname attributes, independently of attribute order."
+surfaces = ["evidence"]
+[requirements.positive_checks]
+evidence = ["tests:p15e_junit_imports_use_plain_names_and_classes_in_either_order"]
+[requirements.negative_checks]
+evidence = [
+  "tests:p15e_junit_outcomes_follow_plain_ids_on_import_run_and_reuse",
+  "tests:p15e_junit_requires_a_plain_name_on_import_and_run",
 ]

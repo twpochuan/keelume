@@ -40,6 +40,7 @@ only when selected.
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-receipt-comparison](.keelume/work/WP-receipt-comparison.toml) | Compare one receipt without adding evidence |
 | [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-junit-disabled](.keelume/work/WP-junit-disabled.toml) | Treat disabled JUnit cases as unexecuted |
+| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-junit-identity](.keelume/work/WP-junit-identity.toml) | Keep JUnit case names independent of attribute order |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
 | [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
