@@ -210,8 +210,115 @@ fn p15a_decoder_errors_do_not_echo_values() {
     write(&demo.dir.join(PROJECT), &text);
     assert_eq!(
         demo.check(&[]).config_error(),
-        "keelume.toml: invalid TOML record"
+        "keelume.toml: invalid TOML record near line 11"
     );
+}
+
+#[test]
+fn p08a_project_errors_locate_one_line_without_running_or_publishing() {
+    let demo = Demo::new("project-lines", false, |_| {});
+    let run = || with_run(&demo, &["--report-dir", "out/reports"]);
+    assert_eq!(run().report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    let lookup = demo.check(&AS_OF).report(0);
+    assert_eq!(lookup["inputs"][0]["source"], "automatic_receipt");
+
+    let root = demo.dir.join(".keelume");
+    let reports = demo.dir.join("out/reports");
+    let saved = || {
+        let names = receipts(&root);
+        assert_eq!(names.len(), 1);
+        let receipt = reported(&root.join("evidence"), &names[0]);
+        let files = ["json", "md"].map(|ext| reported(&reports, &format!("keelume-report.{ext}")));
+        (names, receipt, files)
+    };
+    let before = saved();
+    let project = demo.dir.join(PROJECT);
+    let valid = format!("{}# caf\u{e9}\n", demo_files(false)[PROJECT]);
+    for fault in [
+        format!("cwd = '/{PATH_CANARY}'"),
+        format!("\"{USER_CANARY}\\n\\u001b\" = 1"),
+        format!("timeout_seconds = '{SECRET_CANARY}'"),
+        format!("format = '{SECRET_CANARY}'"),
+        "bad = ]".to_owned(),
+        "unfinished = [".to_owned(),
+    ] {
+        let text = format!("{valid}{fault}");
+        for input in [text.replace('\n', "\r\n"), text] {
+            write(&project, &input);
+            assert_eq!(
+                run().config_error(),
+                "keelume.toml: invalid TOML record near line 14"
+            );
+            assert_eq!(taken(&demo), "");
+            assert_eq!(saved(), before);
+        }
+    }
+    write(&project, &valid.replace('\n', "\r\n"));
+    assert_eq!(demo.check(&AS_OF).report(0), lookup);
+}
+
+#[test]
+fn p08a_project_errors_keep_precedence_and_omit_unreliable_lines() {
+    let demo = Demo::new("project-fallback", false, |_| {});
+    let project = demo.dir.join(PROJECT);
+    let check = |bytes: &[u8], reason: &str| {
+        fs::write(&project, bytes).unwrap();
+        assert_eq!(
+            demo.check(&[]).config_error(),
+            format!("keelume.toml: {reason}")
+        );
+    };
+    let good = &demo_files(false)[PROJECT];
+    let prefix = good.split_once("[checks.unit]").unwrap().0;
+    let invalid = "invalid TOML record";
+    for text in [
+        good.replace("id = \"demo\"\n", ""),
+        format!("checks.unit = {{\nformat = 'junit'\n}}\n{prefix}"),
+        format!("status = false\n{good}"),
+        format!("{good}bad = '''unfinished\n  "),
+        good.replace("\"junit\"", "42\ncwd = '.'"),
+    ] {
+        check(text.as_bytes(), invalid);
+    }
+    let wrong_version = good.replace("schema_version = 1", "schema_version = 2");
+    check(
+        format!("{wrong_version}cwd = '.'").as_bytes(),
+        "unsupported_schema_version",
+    );
+    check(
+        b"schema_version = 2\nbad = ]",
+        "invalid TOML record near line 2",
+    );
+    check(&[0xff], "the file is not UTF-8");
+    check(&vec![0xff; 4 * 1024 * 1024 + 1], "the file is over 4 MiB");
+    check(
+        format!("{good}timeout_seconds = 3601").as_bytes(),
+        "timeout_seconds is outside 1 to 3600",
+    );
+
+    write(&project, good);
+    write(&demo.dir.join(INV), "bad = ]");
+    assert_eq!(
+        demo.check(&[]).config_error(),
+        "invariants/INV-001.toml: invalid TOML record"
+    );
+}
+
+#[test]
+fn p08a_a_project_error_can_come_from_the_base() {
+    let demo = Demo::new("project-base", false, edit(PROJECT, "junit", USER_CANARY));
+    write(&demo.dir.join(PROJECT), &demo_files(false)[PROJECT]);
+    demo.scratch
+        .git(&demo.dir, &["commit", "-qam", "Repair the project"]);
+    assert_eq!(
+        demo.check(&[]).config_error(),
+        "keelume.toml: invalid TOML record near line 11"
+    );
+    let impact = demo
+        .keelume(&["impact", "B", "HEAD", "--format", "json"])
+        .report(2);
+    assert_eq!(impact["unknown_sides"], json!(["base"]));
 }
 
 #[test]

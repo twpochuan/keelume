@@ -4,8 +4,9 @@
 use keelume_core::evidence::{Input, tally};
 use keelume_core::root::{Entry, Root, governance_paths};
 use keelume_model::records::{ExecutionEnv, Invariant, Local, Project, Receipt};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, mem};
+use toml::de::{DeTable, Deserializer, Error};
 
 const PROJECT: &str = "keelume.toml";
 /// The local file at the work tree top.
@@ -159,14 +160,21 @@ pub(crate) fn ignore(bytes: &[u8]) -> Result<Vec<String>, String> {
 /// fields.
 fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Result<T, String> {
     let fault = |what: &str| format!("{path}: {what}");
-    let message = |_: toml::de::Error| fault("invalid TOML record");
     if bytes.len() > MAX_BYTES {
         return Err(fault("the file is over 4 MiB"));
     }
     let text = std::str::from_utf8(bytes).map_err(|_| fault("the file is not UTF-8"))?;
     // A multi-line string would keep CRLF line endings, which a checkout may introduce.
     let text = text.replace("\r\n", "\n");
-    let mut table: toml::Table = text.parse().map_err(message)?;
+    let invalid = |syntax| {
+        if path == PROJECT
+            && let Some(line) = project_line(&text, syntax)
+        {
+            return fault(&format!("invalid TOML record near line {line}"));
+        }
+        fault("invalid TOML record")
+    };
+    let mut table: toml::Table = text.parse().map_err(|e| invalid(Some(e)))?;
     if versioned && table.remove("schema_version") != Some(toml::Value::Integer(1)) {
         return Err(fault("unsupported_schema_version"));
     }
@@ -187,14 +195,58 @@ fn decode<T: DeserializeOwned>(path: &str, bytes: &[u8], versioned: bool) -> Res
     if !valid {
         return Err(fault("invalid TOML record"));
     }
-    table.try_into().map_err(message)
+    table.try_into().map_err(|_| invalid(None))
+}
+
+/// A syntax error already has a cursor. Table conversion loses spans, so only after a
+/// failed conversion read the same Project with spans to recover its location.
+fn project_line(text: &str, syntax: Option<Error>) -> Option<usize> {
+    let span = if let Some(error) = syntax {
+        error.span()?
+    } else {
+        let mut table = DeTable::parse(text).ok()?;
+        table.get_mut().remove("schema_version");
+        let error = Project::deserialize(Deserializer::from(table)).err()?;
+        let span = error.span()?;
+        if span.is_empty() {
+            return None; // Missing root fields point to the start of the file.
+        }
+        span
+    };
+    let start = span.start;
+    if text.get(span)?.contains('\n') {
+        return None;
+    }
+    let index = text[..start].matches('\n').count();
+    let line = text.lines().nth(index)?;
+    (!line.trim().is_empty()).then_some(index + 1)
 }
 
 pub(crate) use keelume_core::digest::{digest, sha256_hex};
 
 #[cfg(test)]
 mod tests {
-    use super::{digest, is_record, sha256_hex as hex};
+    use super::{PROJECT, digest, is_record, root, sha256_hex as hex};
+
+    #[test]
+    fn project_id_errors_distinguish_syntax_and_type_faults_from_absence() {
+        let reason = |field: &str| {
+            let text = format!(
+                "schema_version = 1\nmin_keelume_version = '3.0.0'\n\
+                 review_seats.default = ['review']\n{field}"
+            );
+            root(&[(PROJECT.to_owned(), text.into_bytes())])
+                .err()
+                .expect("the project needs a string ID")
+        };
+        for field in ["id = 42", "id = ]"] {
+            assert_eq!(
+                reason(field),
+                "keelume.toml: invalid TOML record near line 4"
+            );
+        }
+        assert_eq!(reason(""), "keelume.toml: invalid TOML record");
+    }
 
     #[test]
     fn sha256_matches_the_fips_180_4_examples() {

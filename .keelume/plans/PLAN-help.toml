@@ -1,6 +1,6 @@
 schema_version = 1
 id = "PLAN-help"
-revision = 2
+revision = 3
 title = "Explain the CLI without changing project state"
 status = "active"
 authors = ["help-agent"]
@@ -28,3 +28,16 @@ handoff = ["tests:keelume-cli::corpus::help::p01c_status_distinguishes_zero_pend
 [requirements.negative_checks]
 tools = ["tests:keelume-cli::corpus::help::p01c_visible_reports_can_block_the_next_run"]
 handoff = ["tests:keelume-cli::corpus::evidence_map::invalid_evidence_maps_preserve_reports_and_private_inputs"]
+
+[[requirements]]
+id = "REQ-project-location"
+revision = 1
+summary = "Locate a project TOML fault on one reliable line without disclosing data or changing validation order."
+surfaces = ["diagnostics"]
+[requirements.positive_checks]
+diagnostics = ["tests:keelume-cli::corpus::attempts::p08a_project_errors_locate_one_line_without_running_or_publishing"]
+[requirements.negative_checks]
+diagnostics = [
+  "tests:keelume-cli::corpus::attempts::p08a_project_errors_keep_precedence_and_omit_unreliable_lines",
+  "tests:keelume-cli::corpus::attempts::p08a_a_project_error_can_come_from_the_base",
+]

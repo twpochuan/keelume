@@ -1,0 +1,8 @@
+schema_version = 1
+id = "DEC-0033"
+action = "approve"
+target = "WP-project-location"
+target_revision = 1
+target_digest = "05cbb7e3a909c799e8bf44a9e8263eba42b3a6f0f6c95fd1b049a8a690b75fcd"
+by = "help-agent"
+reason = "Limit the delivery to project TOML diagnostics, focused tests, CLI contract and guidance. Leave the valid path unchanged."

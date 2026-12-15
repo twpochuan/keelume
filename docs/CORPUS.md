@@ -61,6 +61,15 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   (`unsupported_schema_version`), an unknown field, `id = "INV-002"` in INV-001, surface `a.b`, `worker = []`, an empty
   `[surface_checks]`, `command = []`, `default = []`, `min_keelume_version = "99.0.0"`, `output = "../o.xml"` or
   `"out/.GIT/o.xml"` -> 3 naming the file; `H` adding `src/.Keelume/x` or `src/.<U+212A>eelume/x` -> 1 `protected_path`.
+- P08a (STORE-01, GEN-02, GEN-03, IMPACT-01) C: `check --run --report-dir out/reports` -> 0, lookup credits the EV.
+  N: append a comment with multibyte UTF-8, then a private `cwd`, mistyped timeout, duplicate `format`, `bad = ]`
+  or unclosed array to `keelume.toml` with LF or CRLF. Rerun -> 3, only
+  `keelume: keelume.toml: invalid TOML record near line 14`
+  on stderr, no command, reports and EV unchanged. Repair -> 0, identical lookup. Omit the line for a missing
+  project ID, a missing command in a multiline inline table, an unclosed string ending on a blank line
+  or a numeric `format`.
+  With version 2, bad syntax still gives a line, unknown fields give `unsupported_schema_version`.
+  A bad format name in B alone -> 3 with B's line on check, 2 with unknown base on `impact B HEAD`.
 - P09 (STATUS-01) C: Waived, `status` -> 0 listing INV-001 and its `active` exception; `--compact` prints only its six
   keys, `next_permitted = ["check"]`, `next = "check"`. N: 11 pending surfaces give 10 `blockers`, `truncated = true`;
   no root -> 3. `DEC-0001` withdrawn gives `next = "decide"`; Planned with P11's receipt and
@@ -127,6 +136,7 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   N: a failed bare case leaks no canary to streams, reports or receipt; two cases with that suffix are ambiguous.
 - P15a (STORE-01, EVID-03) N: wrong XML root, Go test without package, event without Action, bad receipt ID, hash or
   counts -> 3. Bad EV or positional check, exception or rebind -> 3, file and fault only, no run. C: inline tables work.
+  N: replace `junit` with a private unknown format -> 3, only `keelume: keelume.toml: invalid TOML record near line 11`.
 - P11b (RUN-01, STORE-02) N: ignored output tracked under a case alias in HEAD, index or both -> 3, edits intact.
   Include ASCII on all hosts and U+00C9 vs U+00E9 where equivalent, also after renaming the file on disk.
   An existing link anywhere in the output path -> 3. A command linking its parent to old evidence -> 2, no EV.

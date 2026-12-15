@@ -1,0 +1,19 @@
+schema_version = 1
+id = "WP-project-location"
+revision = 1
+plan = "PLAN-help"
+title = "Locate invalid project TOML without showing source text"
+status = "done"
+authors = ["help-agent"]
+depends_on = []
+owns = ["REQ-project-location"]
+in_scope = ["Project TOML diagnostics", "Privacy and precedence tests", "Contract and guidance"]
+out_of_scope = ["Changing valid inputs", "Exposing source text", "Other record diagnostics", "Release"]
+allowed_paths = [
+  "CONTRIBUTING.md",
+  "crates/keelume-cli/src/adapters/store/decode.rs",
+  "crates/keelume-cli/tests/corpus/attempts.rs",
+  "docs/CORPUS.md",
+  "docs/REQUIREMENTS.md",
+]
+risk_tags = []
