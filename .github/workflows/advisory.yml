@@ -33,6 +33,7 @@ jobs:
       - run: cargo build --locked
         if: *full
       - name: Compare the PR commits and collect fresh evidence
+        id: compare
         if: *full
         shell: bash
         env:
@@ -40,12 +41,18 @@ jobs:
           CANDIDATE: ${{ github.event.pull_request.head.sha }}
         run: |
           set -eu
-          reports="$RUNNER_TEMP/advisory"
-          mkdir -p "$reports"
+          # Only publish files from this invocation, even if a previous check left a PASS.
+          staging=$(mktemp -d "$RUNNER_TEMP/advisory.XXXXXXXX")
+          reports="$staging/verified"
+          mkdir "$reports"
+          echo "directory=$reports" >> "$GITHUB_OUTPUT"
           impact=0
           check=0
-          target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$reports/impact.json" || impact=$?
-          cat "$reports/impact.json"
+          target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$staging/impact.json" || impact=$?
+          if (( impact == 0 || impact == 2 )) && [[ -s "$staging/impact.json" ]]; then
+            mv "$staging/impact.json" "$reports/impact.json"
+            cat "$reports/impact.json"
+          fi
           # Older PR heads can emit schema 2 without case coverage.
           run_flags=(--run)
           if usage=$(target/debug/keelume check --help) &&
@@ -54,30 +61,39 @@ jobs:
           fi
 
           target/debug/keelume check --base "$BASE" --head "$CANDIDATE" \
-            "${run_flags[@]}" --report-dir "$reports" --format json || check=$?
+            "${run_flags[@]}" --report-dir "$staging" --format json > "$staging/stdout.json" || check=$?
           {
             echo "### Advisory only for the PR head"
             echo "- impact exited $impact"
             echo "- check exited $check"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          json="$reports/keelume-report.json"
-          markdown="$reports/keelume-report.md"
-          if (( check >= 3 )) || [[ ! -s "$markdown" || ! -s "$json" ]] ||
-             ! jq -e '
-               if .schema_version != 2 then error("Expected Keelume check schema 2") else . end
-               | .comparison.base_sha == env.BASE and .comparison.head_sha == env.CANDIDATE
-                 and .execution.run and .inputs and .verdict and .as_of and .obligations and .findings and .notices
-                 and all(.obligations[]; .input_indices | type == "array")
-             ' "$json" >/dev/null; then
+          json="$staging/keelume-report.json"
+          markdown="$staging/keelume-report.md"
+          if (( check >= 3 )) || [[ ! -s "$markdown" ]] || ! cmp -s "$json" "$staging/stdout.json" ||
+             ! verdict=$(jq -ser --argjson code "$check" '
+               select(length == 1) | .[0]
+               | select(.schema_version == 2
+                   and .comparison.base_sha == env.BASE and .comparison.head_sha == env.CANDIDATE
+                   and .execution.run and .inputs and .as_of and .obligations and .findings and .notices
+                   and all(.obligations[]; .input_indices | type == "array"))
+               | .verdict
+               | select(($code == 0 and . == "PASS") or ($code == 1 and . == "VIOLATION") or
+                        ($code == 2 and (. == "INCOMPLETE" or . == "CONFLICT")))
+             ' "$json") ||
+             ! head -n 2 "$markdown" | cmp -s - <(
+               printf '%s\n' "- comparison: $BASE -> $CANDIDATE" "- verdict: $verdict"
+             ); then
             echo "- Report unavailable for $BASE -> $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::Keelume report unavailable. Check exited $check."
             exit 0
           fi
           mv "$json" "$reports/check.json"
+          mv "$markdown" "$reports/keelume-report.md"
+          cat "$reports/check.json"
           {
             # Keep the CLI's comparison, violations and evidence summary from this run.
-            sed '/^$/q' "$markdown"
+            sed '/^$/q' "$reports/keelume-report.md"
             jq -r '
               def public_id: type == "string" and test("\\A[A-Za-z0-9_-]{1,64}\\z");
               "- As of \(.as_of)",
@@ -109,11 +125,11 @@ jobs:
             echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."
           fi
       - uses: actions/upload-artifact@v7
-        if: always() && steps.scope.outputs.docs_only != 'true'
+        if: steps.compare.outputs.directory != ''
         with:
           name: advisory-reports
           path: |
-            ${{ runner.temp }}/advisory/impact.json
-            ${{ runner.temp }}/advisory/check.json
-            ${{ runner.temp }}/advisory/keelume-report.md
+            ${{ steps.compare.outputs.directory }}/impact.json
+            ${{ steps.compare.outputs.directory }}/check.json
+            ${{ steps.compare.outputs.directory }}/keelume-report.md
           if-no-files-found: ignore

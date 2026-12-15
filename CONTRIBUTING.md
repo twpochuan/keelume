@@ -101,7 +101,9 @@ receipt history. A required case missing from that run remains a gap.
 
 When the [PR head needs verification](#checks), the **Keelume advisory** workflow builds the CLI from that
 head and checks it against the PR base. The job can succeed even when the verdict is VIOLATION.
-Read the summary and use the `advisory-reports` artifact for the Markdown and JSON from that run.
+Read the summary and the `advisory-reports` artifact from that run. The job uses a fresh directory
+and publishes the check reports together only when the saved JSON matches stdout and both reports
+agree with the PR commits and check exit. An unavailable check can still leave `impact.json` alone.
 A later lookup of the same commit can still see an older committed pass. Required CI separately
 checks the merge candidate.
 
