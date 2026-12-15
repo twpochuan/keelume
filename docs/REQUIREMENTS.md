@@ -101,6 +101,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
   preserve concurrent records. `DEC-NNNN` takes the next free number from `0001`. A receipt ID is `EV-` and the
   first 12 hex digits of the digest of its `check_id` to `raw_sha256`. Neither is rewritten.
   Reports and receipts are staged together and replaced atomically per file.
+  If a staging name is occupied when a writer attempts to create it, the writer exits 3.
+  Staging and cleanup leave pre-existing staging entries intact.
   A second concurrent `--run` in one work tree exits 3. Separate work trees can run against the same external root.
 - STORE-05 An INV's `revision` never falls from the root's base to head side and rises with any change but to
   check lists or `[[exceptions]]`, else VIOLATION `revision_not_raised`.

@@ -83,6 +83,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   each format. Waived -> `no_checks`, nothing runs. N:
   `--run --head B` -> 3; `H` adding `src/.Keelume/x` -> 2 keeping `protected_path`, nothing run; `out` a link to `.git`
   -> 3, nothing deleted; the root's lock held 15 s elsewhere -> 3 after 10 s, no receipt.
+  A file at either report's staging path, or a directory at the first and a file at the second -> 3 after
+  `emit.py` runs once. Keep both old reports and all pre-existing staging entries. Leave no new staging file
+  or receipt. Clear the collision and retry -> 0, both reports and one receipt.
 - P12 (RUN-02) C: `timeout_seconds = 5` -> 0 under `--run` even with 5 MiB of logs alongside a valid file. N, each
   -> 2, no EV: sleeping 60 s (`timeout`, in 10 s), exiting 1 (`command_failed`), writing `src/n.rs` (`tree_changed`),
   5 MiB of file or stdout evidence (`output_truncated`), leaving a child on stdout (`unreaped`), or

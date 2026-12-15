@@ -1,12 +1,16 @@
-//! P11d: writing a judgment must not destroy the evidence it describes.
+//! P11 and P11d: report publication preserves existing staging entries and evidence.
 
-use super::fixture::{CHECK, COPY, Demo, INV, PROJECT, edit, emit, junit, link, put, write};
-use super::{PASS_SHA256, WITH_PASS, head, receipt, receipts, reported, taken, with_run};
-use std::fs;
+use super::fixture::{
+    AS_OF, CHECK, COPY, Demo, INV, PROJECT, Run, edit, emit, junit, link, put, write,
+};
+use super::{
+    PASS_SHA256, UNWRITTEN, WITH_PASS, head, receipt, receipts, reported, taken, with_run,
+};
 #[cfg(unix)]
 use std::os::unix::fs::symlink as link_file;
 #[cfg(windows)]
 use std::os::windows::fs::symlink_file as link_file;
+use std::{fs, process::Stdio};
 
 const CLASH: &str = "a report would replace evidence or a check output";
 const JSON: &str = "keelume-report.json";
@@ -220,4 +224,83 @@ os.symlink("{destination}", "out/reports", target_is_directory=True)
         assert!(!fs::exists(out.join("reports").join(MD)).unwrap());
         assert!(receipts(&demo.dir.join(".keelume")).is_empty());
     }
+}
+
+fn stage_reports(test: &str, occupied: Option<&str>, json_directory: bool) {
+    let demo = Demo::new(test, false, |_| {});
+    let root = demo.dir.join(".keelume");
+    let reports = demo.dir.join("out/r");
+    write(&reports.join(JSON), "previous JSON");
+    write(&reports.join(MD), "previous Markdown");
+
+    // A clean run takes this lock before publishing its reports and receipt.
+    // Hold it until the staging entries for the child's process ID are in place.
+    let lock = fs::File::create_new(root.join(".keelume.lock")).unwrap();
+    lock.lock().unwrap();
+    let save = ["--report-dir", "out/r"];
+    let child = demo
+        .scratch
+        .command(env!("CARGO_BIN_EXE_keelume"), &demo.dir)
+        .args([&CHECK[..], &AS_OF, &["--run"], &save].concat())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let staging = |name: &str| reports.join(format!("{name}.{}.tmp", child.id()));
+    let first = staging(JSON);
+    if json_directory {
+        fs::create_dir(&first).unwrap();
+    }
+    let occupied = occupied.map(staging);
+    if let Some(path) = &occupied {
+        write(path, "keep this file");
+    }
+    drop(lock);
+
+    let output = child.wait_with_output().unwrap();
+    let mut run = Run {
+        code: output.status.code().unwrap(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    };
+    if let Some(path) = occupied {
+        assert_eq!(run.config_error(), UNWRITTEN);
+        assert_eq!(taken(&demo), "emit.py\n");
+        assert!(receipts(&root).is_empty());
+        assert_eq!(reported(&reports, JSON), "previous JSON");
+        assert_eq!(reported(&reports, MD), "previous Markdown");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keep this file");
+        if json_directory {
+            fs::remove_dir(first).unwrap();
+        }
+        fs::remove_file(path).unwrap();
+        // In particular, a Markdown collision must leave no JSON staging file.
+        assert_eq!(fs::read_dir(&reports).unwrap().count(), 2);
+        run = with_run(&demo, &save);
+    }
+    assert_eq!(run.report(0)["verdict"], "PASS");
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(receipts(&root).len(), 1);
+    assert_eq!(reported(&reports, JSON), run.stdout);
+    assert!(reported(&reports, MD).contains("- verdict: PASS"));
+}
+
+#[test]
+fn p11_staging_replaces_both_reports_when_free() {
+    stage_reports("stage-free", None, false);
+}
+
+#[test]
+fn p11_staging_preserves_an_existing_json_file() {
+    stage_reports("stage-json", Some(JSON), false);
+}
+
+#[test]
+fn p11_staging_preserves_an_existing_markdown_file() {
+    stage_reports("stage-md", Some(MD), false);
+}
+
+#[test]
+fn p11_staging_preserves_a_directory_and_an_unreached_file() {
+    stage_reports("stage-dir", Some(MD), true);
 }

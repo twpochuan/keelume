@@ -416,12 +416,16 @@ pub(crate) fn lock(root: &Path, wait: bool) -> Result<fs::File, String> {
 /// once all are staged. Readers always see a whole file (STORE-04).
 pub(crate) fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
     let temporary = |path: &Path| path.with_added_extension(format!("{}.tmp", process::id()));
+    let mut created = 0;
     let stage = |(path, text): &(PathBuf, String)| {
         path.parent().map_or(Ok(()), fs::create_dir_all)?;
-        fs::write(temporary(path), format!("{text}\n"))
+        let mut file = fs::File::create_new(temporary(path))?;
+        // Cleanup includes partial writes but never a name we failed to create.
+        created += 1;
+        file.write_all(format!("{text}\n").as_bytes())
     };
     let mut written = files.iter().try_for_each(stage);
-    for (path, _) in files {
+    for (path, _) in &files[..created] {
         written = written.and_then(|()| fs::rename(temporary(path), path));
         if written.is_err() {
             let _ = fs::remove_file(temporary(path));
