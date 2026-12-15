@@ -56,7 +56,7 @@ jobs:
           target/debug/keelume check --base "$BASE" --head "$CANDIDATE" \
             "${run_flags[@]}" --report-dir "$reports" --format json || check=$?
           {
-            echo "### Advisory only"
+            echo "### Advisory only for the PR head"
             echo "- impact exited $impact"
             echo "- check exited $check"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -68,6 +68,7 @@ jobs:
                if .schema_version != 2 then error("Expected Keelume check schema 2") else . end
                | .comparison.base_sha == env.BASE and .comparison.head_sha == env.CANDIDATE
                  and .execution.run and .inputs and .verdict and .as_of and .obligations and .findings and .notices
+                 and all(.obligations[]; .input_indices | type == "array")
              ' "$json" >/dev/null; then
             echo "- Report unavailable for $BASE -> $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::Keelume report unavailable. Check exited $check."
@@ -78,14 +79,31 @@ jobs:
             # Keep the CLI's comparison, violations and evidence summary from this run.
             sed '/^$/q' "$markdown"
             jq -r '
+              def public_id: type == "string" and test("\\A[A-Za-z0-9_-]{1,64}\\z");
               "- As of \(.as_of)",
-              "- Run: \(.execution.run)",
-              (if .counts == null then "- No measured results" else
-                .counts | "- \(.passed) passed, \(.failed) failed, \(.skipped) skipped" end),
+              "- Execution: \(.execution.run)",
+              (.execution.checks[]?
+                | select(.outcome != "retained" and (.check_id | public_id) and (.outcome | public_id))
+                | "- No retained run result for `\(.check_id)` (\(.outcome))"),
+              (.obligations | length as $total
+                | (map(select(.verdict != "PASS")) | length) as $unresolved
+                | (map(select(.verdict == "PASS" and .input_indices == [])) | length) as $waived
+                | ($total - $unresolved - $waived) as $verified
+                | "- Obligations: \($total) total, \($verified) verified, \($waived) waived, \($unresolved) unresolved",
+                  (if $total == 0 then "- Case detail: not applicable"
+                   elif all(.[]; .cases | type == "array") then
+                     "- Case detail: \(map(.cases | length) | add) required references"
+                   else "- Case detail: unavailable" end)),
+              (if .counts == null then "- Effective input results: No measured results" else
+                .counts | "- Effective input results: \(.passed) passed, \(.failed) failed, \(.skipped) skipped" end),
               ([.findings[] | select(.verdict != "VIOLATION") | .code] | unique[] | "- Finding: \(.)"),
               ([.obligations[].missing[].code] | unique[] | select(. != "failed_case") | "- Gap: \(.)"),
-              ([.notices[].code] | unique[] | "- Notice: \(.)")
+              ([.notices[] | if .code == "unlisted_failed_case" and (.subject | public_id)
+                 then "\(.code) for `\(.subject)`" else .code end] | unique[] | "- Notice: \(.)")
             ' "$reports/check.json"
+            echo
+            echo "Check the merge candidate, native job outcomes and producer identity separately."
+            echo "Explicitly check any completed work package this PR delivers."
           } >> "$GITHUB_STEP_SUMMARY"
           if (( impact || check )) || jq -e '.notices | length > 0' "$reports/check.json" >/dev/null; then
             echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."

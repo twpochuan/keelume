@@ -240,13 +240,21 @@ Keelume compares two endpoints directly. Pairing a newer base with an old head
 can make another PR's changes look like reversions. Update the branch or check a clean merge candidate
 against the intended base. Verify the combined result even when both heads passed separately.
 
+Read the PR head verdict alongside its findings and notices. The advisory counts a passing
+obligation with evidence as verified, including eligible receipts. A pass without evidence is
+waived. All other obligations are unresolved, including conflicts. Findings count separately.
+An attempted run can leave no usable result for a check. A retained result can include failures.
+Check the native job outcome even on PASS. An `unlisted_failed_case` notice names the check
+to inspect. Several failures can share one notice.
+
 When the PR binary lists `[--coverage]` in `check --help`, the advisory requests
-[case coverage](#which-cases-depended-on-history) in the same run. In the
-`advisory-reports` artifact, read the verdict, counts, execution, findings,
-notices and obligation gaps in `check.json` first. Follow each
+[case coverage](#which-cases-depended-on-history) in the same run. Case detail counts required
+references. The same test can appear more than once. With no obligations, detail is inapplicable.
+Older reports without `cases` show unavailable detail. Empty lists contribute zero references.
+A bare check can fail even when every named case passes. In `check.json` from the
+`advisory-reports` artifact, inspect the gaps and follow each
 `obligations[].cases[].matches[].input_index` into that report's `inputs`.
-A bare check can fail even when every named case passes. Older heads may omit
-`cases`. The artifact excludes raw JUnit and architecture output.
+The artifact excludes raw JUnit and architecture output.
 
 Independent branches can allocate the same decision ID or update the same review seat. Resolve the
 conflict against the accepted history. Keep the accepted decision, record the other authorized decision
@@ -564,8 +572,9 @@ that scope. Summarize the change, verify examples, link policy checks and explai
 
 For every other PR, including code, specifications, tests, tooling, mixed or uncertain changes, give the
 production and test line counts, production file count, four-host CI link and relevant CLI commands,
-exit codes and output. Check the advisory comparison and findings. The reporting rule is independent
-of whether the change needs a new governance record.
+exit codes and output. Check the advisory comparison and findings when available. If the PR head
+took the prose-only route, report that no advisory verdict was produced. The reporting rule is
+independent of whether the change needs a new governance record.
 
 For full verification, run these with the pinned Rust toolchain before opening a pull request.
 
