@@ -239,6 +239,14 @@ Keelume compares two endpoints directly. Pairing a newer base with an old head
 can make another PR's changes look like reversions. Update the branch or check a clean merge candidate
 against the intended base. Verify the combined result even when both heads passed separately.
 
+When the PR binary lists `[--coverage]` in `check --help`, the advisory requests
+[case coverage](#which-cases-depended-on-history) in the same run. In the
+`advisory-reports` artifact, read the verdict, counts, execution, findings,
+notices and obligation gaps in `check.json` first. Follow each
+`obligations[].cases[].matches[].input_index` into that report's `inputs`.
+A bare check can fail even when every named case passes. Older heads may omit
+`cases`. The artifact excludes raw JUnit and architecture output.
+
 Independent branches can allocate the same decision ID or update the same review seat. Resolve the
 conflict against the accepted history. Keep the accepted decision, record the other authorized decision
 under a free ID with `decide` and update references such as an exception's `decision`.
