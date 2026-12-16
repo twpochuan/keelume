@@ -66,9 +66,14 @@ producer finished successfully. Check dependency inputs, platform and profile at
 
 ### Upgrading an existing project
 
-This is a breaking development version. Keep a known-good old commit, its matching CLI and
-original native reports available. A published v3.0.0 binary and a later v3 checkout may differ.
-Record the actual revision. Inspect the old checklist before changing it.
+**Keelume 4.0.0 breaks compatibility with v3.** Before upgrading, save a known-good commit,
+the old policy, the matching CLI and the original native reports. Record the CLI revision or
+executable hash. A published v3.0.0 binary and a later v3 checkout may differ.
+
+If the base commit has no tracked `.keelume/` files, v4 can report first adoption. This can
+happen even if you committed the old policy in a separate repository. A passing first check
+cannot tell you which old promises were lost. Compare the saved checklist with the new
+commitments before accepting the migration.
 
 - Inventory active invariants and lasting requirements from plans, including work that has ended.
   Resolve each old name against its actual native report. Check ambiguous names, whole checks,
@@ -79,9 +84,14 @@ Record the actual revision. Inspect the old checklist before changing it.
 - Policy in a commit must use a single format. The v4 CLI rejects legacy or mixed trees with exit 3.
   A comparison across the switch is unavailable. Review that transition directly. Check the new
   commit against itself for current evidence, then use an agreed new-format base going forward.
-- Replace callers of old commands, local receipts and report directories. The only commands are
-  `impact` and `check`. Migrate report consumers to [JSON schema 3](docs/REQUIREMENTS.md).
-  Evidence maps still use schema 1. A v3 judgment or receipt is never native input.
+- Unset `KEELUME_DIR` and remove `--governance-dir`. The only commands are `impact` and `check`.
+  Both read committed `.keelume/` files and require `--base`. Use `keelume --version` for the
+  version and target in place of `doctor`.
+- Replace `--run` with the project's native test command. Pass the original reports to `check`
+  with `--evidence`. A v3 judgment or receipt is never native input. Replace `--report-dir` by
+  capturing stdout in a fresh file. Discard that output if the command exits 3.
+- Migrate `impact` and `check` readers to [JSON schema 3](docs/REQUIREMENTS.md). Evidence maps
+  still use schema 1. Have the producer bind each new set of reports to the candidate commit.
 - Use UTF-8 reports. Omit the XML encoding declaration or specify UTF-8. An explicit
   `us-ascii` declaration is rejected even for plain ASCII. Configure the producer accordingly.
 - JUnit now treats `status="notrun"` with or without `result="suppressed"` and
