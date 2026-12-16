@@ -6,7 +6,7 @@ A new contributor or coding agent should be able to answer four questions withou
 every earlier discussion. What behavior did we promise? Did this change reduce its protection?
 Which required cases have evidence for this candidate? What failed or still needs verification?
 
-## Direction of the development build
+## What Keelume 4 does
 
 Keep one invariant per lasting behavior in Git. Ordinary maintenance needs no new records.
 Compare commitments at two commits, then check the original reports from the project's own tools.

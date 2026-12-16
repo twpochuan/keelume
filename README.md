@@ -57,12 +57,32 @@ including the meaning of a conflicting edit. Keep the native job's final result.
 
 ## For the agent
 
-This checkout builds **4.0.0-dev.0**. It uses a new policy and report format.
-For the published binary, use the [v3.0.0 instructions](https://github.com/twpochuan/keelume/blob/v3.0.0/README.md).
-See [upgrading an existing project](CONTRIBUTING.md#upgrading-an-existing-project) before changing its policy.
+**Upgrading from v3?** Read the [migration guide](CONTRIBUTING.md#upgrading-an-existing-project)
+before replacing the CLI. Keelume 4 uses a new policy format and new JSON reports.
+Keep the [v3.0.0 instructions](https://github.com/twpochuan/keelume/blob/v3.0.0/README.md)
+with the old binary and policy.
 
-Build with `cargo build --release --locked` in this checkout using the pinned Rust toolchain.
-Put the binary from `target/release/` on your PATH. Run `keelume --version` and `keelume --help`.
+### Install Keelume 4.0.0
+
+Download one archive and [SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v4.0.0/SHA256SUMS)
+from the [v4.0.0 release](https://github.com/twpochuan/keelume/releases/tag/v4.0.0).
+
+| Platform | Archive |
+| --- | --- |
+| macOS on Apple silicon | [keelume-v4.0.0-aarch64-apple-darwin.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-aarch64-apple-darwin.tar.gz) |
+| Linux ARM64, glibc 2.35 or later | [keelume-v4.0.0-aarch64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-aarch64-unknown-linux-gnu.tar.gz) |
+| Linux x64, glibc 2.35 or later | [keelume-v4.0.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-x86_64-unknown-linux-gnu.tar.gz) |
+| Windows x64 | [keelume-v4.0.0-x86_64-pc-windows-msvc.zip](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-x86_64-pc-windows-msvc.zip) |
+
+Replace `FILE` with the archive name. Run `shasum -a 256 FILE` on macOS, `sha256sum FILE` on
+Linux or `Get-FileHash FILE -Algorithm SHA256` in PowerShell. Compare the hash with the entry
+for that exact filename in `SHA256SUMS`, ignoring letter case in the hash. Extract only if it matches.
+
+To build from source, use the pinned Rust toolchain and run `cargo build --release --locked`
+in this checkout. The executable will be in `target/release/`.
+
+Put `keelume` or `keelume.exe` on your PATH. Run `keelume --version` to confirm the version and
+target, then `keelume --help`.
 For handoffs, record the Keelume source revision or the executable's SHA-256 separately
 from the project commit. Run the commands below in the project you are protecting.
 
