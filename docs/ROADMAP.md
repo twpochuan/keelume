@@ -1,13 +1,16 @@
 # Keelume roadmap
 
-A maintainer returning months later should be able to tell what must still work, who approved a change
-and which evidence supports the version about to ship. A new contributor or coding agent should be able
-to reach the same conclusion from Git and the handoff, without the original conversation.
+Keep track of what must keep working as software changes. A returning maintainer or a new coding
+agent should be able to answer four questions from Git and the verification results.
 
-**Keep the extra work per change low as commitments accumulate.** A contributor should quickly find
-which behaviors a change could affect, which have evidence for this version and which still need
-verification. Reuse eligible evidence so a handoff alone requires no new test run or full history review.
-When existing commitments and permissions suffice, it should need no new Plan, work package or review record.
+- Which behaviors did the project promise to protect?
+- What protection changed between the agreed base and this candidate?
+- Which required cases ran on this candidate, and which relied on earlier evidence?
+- What failed, went missing, was waived or remains uncertain?
+
+**Keep the extra work per change low as commitments accumulate.** Use the project's existing tools for
+planning, task assignment and PR review. Ordinary fixes should add no records. Record a new lasting
+behavior once, in an invariant. Reuse eligible evidence when its inputs still apply.
 
 Test that goal with 1,000 independently specified behaviors whose failure would cause serious harm,
 10,000 tests and 20 agents working in parallel. These numbers describe a workload to evaluate.
@@ -62,8 +65,10 @@ and confirm the fix on the combined candidate.
 
 ## Next decisions
 
-Prioritize decisions a fresh contributor can get wrong even with green checks. Release decisions
-stay with the owner.
+Prioritize evidence that can mislead a contributor even with green checks. Keep existing records
+and their protections in force. Pause expansion of work management. Before retiring a feature,
+show how to preserve its effective checks, open findings, decisions and closure history.
+Release decisions stay with the owner.
 
 1. **Measure the cost of keeping a promise.** Compare a prose edit, an ordinary fix and a cross-module
    change against the cheapest reliable native workflow. Count extra records, commands, producer starts,
@@ -109,8 +114,8 @@ decisions and their references when resolving the conflict.
 ## Project commitments
 
 People and agents choose how to implement and test a change. Changing what counts as success takes
-separate authority. Keep an invariant for a lasting behavior. Add a Plan when requirements need owners.
-Work packages share the Plan's checks and declare scope and dependencies.
+separate authority. [Start with an invariant](../CONTRIBUTING.md#choosing-what-to-record).
+For projects using Plans, work packages share the Plan's checks and declare scope and dependencies.
 
 - **Coverage.** Each selected requirement needs one active or completed owner and positive and negative
   checks on every declared surface. A passing WP can coexist with an unassigned sibling requirement.
