@@ -56,7 +56,7 @@ impl Repo {
         repo
     }
 
-    fn process(&self, program: &str) -> Command {
+    pub(super) fn process(&self, program: &str) -> Command {
         let mut c = Command::new(program);
         c.current_dir(&self.path);
         for (key, _) in env::vars_os() {
@@ -100,7 +100,11 @@ impl Repo {
     }
 
     pub fn run(&self, code: i32, args: &[&str]) -> Output {
-        let out = self.command().args(args).output().unwrap();
+        Self::run_command(self.command(), code, args)
+    }
+
+    pub(super) fn run_command(mut command: Command, code: i32, args: &[&str]) -> Output {
+        let out = command.args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
         for stream in [&out.stdout, &out.stderr] {
             let text = std::str::from_utf8(stream).unwrap();
