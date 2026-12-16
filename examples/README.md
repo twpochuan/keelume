@@ -58,9 +58,13 @@ keelume check --base "$BASE" --head "$CANDIDATE" --format json \
   --evidence "unit=$XML" --evidence-map "$MAP" > "$OUT/check.json"
 ```
 
-On exit 3, inspect current stderr and discard the output. On 0, 1 or 2, compare the reported
-SHAs and project ID to the review record. Only 0 indicates an overall PASS.
-Check failures even on 2 and inspect `unlisted_failures` even on PASS.
+On exit 3, inspect current stderr and discard the output. If the candidate dropped the check,
+`keelume impact --base "$BASE" --head "$CANDIDATE"` can still show the removals.
+Its exit 0 means only that the comparison ran.
+
+On 0, 1 or 2 from `check`, compare the reported SHAs and project ID to the review record.
+Only 0 indicates an overall PASS. Check failures even on 2 and inspect `unlisted_failures`
+even on PASS.
 
 For complementary shards, repeat `--evidence` and include every original in the producer
 map. Verify their common run and attempt separately.
