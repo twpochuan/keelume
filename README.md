@@ -65,23 +65,23 @@ Ordinary fixes need no new Keelume records.
 ## For the agent
 
 - **Existing v4 project?** Read the committed `.keelume/` files and [check the change](#check-a-change).
-- **Adding Keelume for the first time?** [Install it](#install-keelume-400) and
+- **Adding Keelume for the first time?** [Install it](#install-keelume-401) and
   [record one lasting behavior](#record-a-lasting-behavior).
 - **Upgrading from v3?** Read the [migration guide](CONTRIBUTING.md#upgrading-an-existing-project)
   before replacing the CLI. Keep the [v3 instructions](https://github.com/twpochuan/keelume/blob/v3.0.0/README.md)
   with the old binary and policy. Keelume 4 changes the policy and JSON report formats.
 
-### Install Keelume 4.0.0
+### Install Keelume 4.0.1
 
-Download one archive and [SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v4.0.0/SHA256SUMS)
-from the [v4.0.0 release](https://github.com/twpochuan/keelume/releases/tag/v4.0.0).
+Download one archive and [SHA256SUMS](https://github.com/twpochuan/keelume/releases/download/v4.0.1/SHA256SUMS)
+from the [v4.0.1 release](https://github.com/twpochuan/keelume/releases/tag/v4.0.1).
 
 | Platform | Archive |
 | --- | --- |
-| macOS on Apple silicon | [keelume-v4.0.0-aarch64-apple-darwin.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-aarch64-apple-darwin.tar.gz) |
-| Linux ARM64, glibc 2.35 or later | [keelume-v4.0.0-aarch64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-aarch64-unknown-linux-gnu.tar.gz) |
-| Linux x64, glibc 2.35 or later | [keelume-v4.0.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-x86_64-unknown-linux-gnu.tar.gz) |
-| Windows x64 | [keelume-v4.0.0-x86_64-pc-windows-msvc.zip](https://github.com/twpochuan/keelume/releases/download/v4.0.0/keelume-v4.0.0-x86_64-pc-windows-msvc.zip) |
+| macOS on Apple silicon | [keelume-v4.0.1-aarch64-apple-darwin.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.1/keelume-v4.0.1-aarch64-apple-darwin.tar.gz) |
+| Linux ARM64, glibc 2.35 or later | [keelume-v4.0.1-aarch64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.1/keelume-v4.0.1-aarch64-unknown-linux-gnu.tar.gz) |
+| Linux x64, glibc 2.35 or later | [keelume-v4.0.1-x86_64-unknown-linux-gnu.tar.gz](https://github.com/twpochuan/keelume/releases/download/v4.0.1/keelume-v4.0.1-x86_64-unknown-linux-gnu.tar.gz) |
+| Windows x64 | [keelume-v4.0.1-x86_64-pc-windows-msvc.zip](https://github.com/twpochuan/keelume/releases/download/v4.0.1/keelume-v4.0.1-x86_64-pc-windows-msvc.zip) |
 
 Replace `FILE` with the archive name. Run `shasum -a 256 FILE` on macOS, `sha256sum FILE` on
 Linux or `Get-FileHash FILE -Algorithm SHA256` in PowerShell. Compare the hash with the entry
