@@ -127,6 +127,7 @@ fn junit_requires_both_original_identity_fields() {
     );
     for attrs in [
         r#"classname="different" name="cost::rebate""#,
+        r#"classname="module" name="other::cost::rebate""#,
         r#"classname="keelume-user-canary::module" name="cost::rebate""#,
         r#"classname="module::cost" name="rebate""#,
         r#"name="module::cost::rebate""#,
@@ -370,12 +371,14 @@ all = true
     let args = [PASS, ["--evidence", "go=out/go.json"]].concat();
     let complete = format!("{pass}\n{finish}");
     let wrong = complete.replace("ex/demo", "ex/other");
+    let subtest = complete.replace("TestOk", "TestParent/TestOk");
     let replay = format!("{pass}\n{cached}\n{finish}");
     // TestMain may fail after TestOk has passed.
     let failed = format!("{pass}\n{}", finish.replace("pass", "fail"));
     for (text, code, named, whole) in [
         (complete.as_str(), 0, json!([]), json!([])),
         (&wrong, 2, json!(["missing_required_id"]), json!([])),
+        (&subtest, 2, json!(["missing_required_id"]), json!([])),
         (&replay, 2, json!(["not_executed"]), json!(["not_executed"])),
         (pass, 2, json!(["not_executed"]), json!(["not_executed"])),
         (&failed, 2, json!([]), json!(["not_executed"])),
