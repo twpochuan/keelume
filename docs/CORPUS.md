@@ -27,7 +27,9 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   `--format markdown`, a duplicate selector or `--evidence receipt=out/old.json`.
 - P01a (GEN-01, GEN-04) Outside Git with an empty PATH and `KEELUME_DIR` set, compare `-h` and `--help`
   globally and after each command -> 0, identical pages per pair and exact usage. `help check` -> 3.
-  Both command pages describe the defaults. Omitting `--head HEAD --format text` leaves both outputs unchanged.
+  Root help names `.keelume/keelume.toml` and `.keelume/invariants/INV-*.toml` and describes the version output.
+  Both command pages give the defaults next to the matching options.
+  Omitting `--head HEAD --format text` leaves both outputs unchanged.
   In the checkout, setting `KEELUME_DIR` on either product command -> 3.
 - P02 (GEN-01, GEN-03) On every native target, run `--version` and `-V` without Git -> 0, identical version
   and correct target lines. Add a second argument -> 3.

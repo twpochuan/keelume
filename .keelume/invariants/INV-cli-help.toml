@@ -1,4 +1,4 @@
-statement = "Offline help shows every command, option and default. Its examples work and the version identifies the build."
+statement = "Offline help lists every command and option. Its examples work and its documented defaults match the CLI. The CLI reports its package version and target."
 
 [verify.syntax]
 check = "tests"

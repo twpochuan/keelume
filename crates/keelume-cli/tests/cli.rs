@@ -59,6 +59,9 @@ fn offline_help_matches_the_public_command_syntax() {
     let overview = help(&[]);
     assert!(overview.contains("Usage: keelume <command> [options]"));
     assert!(overview.contains("keelume <command> --help"));
+    assert!(overview.contains("--version for the version and target"));
+    assert!(overview.contains(".keelume/keelume.toml"));
+    assert!(overview.contains(".keelume/invariants/INV-*.toml"));
     let commands = labels(&overview);
     assert_eq!(commands, ["impact", "check"]);
 
@@ -83,8 +86,14 @@ fn offline_help_matches_the_public_command_syntax() {
             .filter(|s| s.starts_with("--"))
             .collect();
         assert_eq!(labels(&page), flags);
-        assert!(page.contains("Defaults to HEAD"));
-        assert!(page.contains("text summary (default)"));
+        for (option, description) in [
+            ("--head ", "Defaults to HEAD,"),
+            ("--format ", "text summary (default)"),
+        ] {
+            assert!(page.lines().any(|line| {
+                line.trim_start().starts_with(option) && line.contains(description)
+            }));
+        }
         actual.push(usage.to_owned());
     }
     public.sort_unstable();

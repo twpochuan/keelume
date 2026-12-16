@@ -7,6 +7,7 @@ This compares committed files only. An import without a map is unbound.
 
 Use [handoff.py](handoff.py) when someone else supplies the reports. A map ties bytes and check IDs
 to a commit. It cannot identify the job, prove the environment or tell whether teardown succeeded.
+Verify that the command ran the tests. A map can also match a test listing with no execution.
 This example pairs the map with protected job records. Keep all native checks and owner review.
 
 From the repository root with Python 3.11+ and Git, run

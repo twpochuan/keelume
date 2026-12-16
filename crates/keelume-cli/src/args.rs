@@ -86,8 +86,9 @@ const HELP: &str = "Keep track of what your software is supposed to do.\n\n\
     Usage: keelume <command> [options]\n\n  \
     impact    Compare commitments and required tests in two Git commits.\n  \
     check     Show the same changes and check the supplied native reports.\n\n\
-    Use keelume <command> --help for options or --version for the build and target.\n\
-    Start with keelume impact --base HEAD~1 after committing your changes.";
+    Use keelume <command> --help for options or --version for the version and target.\n\
+    To protect a behavior, commit .keelume/keelume.toml and\n\
+    .keelume/invariants/INV-*.toml. See the Keelume README for an example.";
 
 pub(crate) fn parse(args: &[&str]) -> Option<Command> {
     let (check, rest) = match args {

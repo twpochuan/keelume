@@ -46,9 +46,11 @@ out of the input set. The producers need the components listed [below](#checks).
    Follow `requirements[].matches[].input_index` into `inputs`. The same result can protect
    several behaviors. Input counts describe original cases, including unlisted ones.
    An empty set of requirements cannot pass. A missing report is one cause of many gaps.
-4. Match each input to the original job, commit, attempt, environment and final outcome.
-   A passing subset can coexist with a failed job or an `unlisted_failures` notice. Keep the
-   original private logs. Exit 3 means no verdict. Discard any previous output.
+4. Match each input to the original job, commit, attempt, environment, command and final outcome.
+   Submit execution reports only. GoogleTest `--gtest_list_tests` XML can satisfy `all = true`
+   or a matching named case without running any tests. A passing subset can coexist with a failed
+   job or an `unlisted_failures` notice. Keep the original private logs. Exit 3 means no verdict.
+   Discard any previous output.
 
 Use exact JUnit class and name, or Go package and test, in that order. Include every necessary
 negative case. Each verification intent selects one check. Repeat `--evidence` for complementary

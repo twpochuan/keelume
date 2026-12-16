@@ -13,10 +13,10 @@ intent. A passing check covers only the declared requirements and the evidence p
 
 ## Command line and output
 
-- GEN-01 A sole `--help` or `-h` lists the two commands. Either flag alone after a command shows its syntax and
-  options, including the default candidate and format. A sole `--version` or `-V` prints `keelume VERSION`
-  and `Target: TRIPLE` on separate lines. These pages work without Git, a project or a working network, even
-  with `KEELUME_DIR` set. They exit 0.
+- GEN-01 A sole `--help` or `-h` lists both commands, the project file and the invariant file pattern.
+  Either flag alone after a command shows its syntax and options, including the default candidate and format.
+  A sole `--version` or `-V` prints `keelume VERSION` and `Target: TRIPLE` on separate lines.
+  These pages work without Git, a project or a working network, even with `KEELUME_DIR` set. They exit 0.
   Options take separate nonempty values in any order. Only `--evidence` can repeat. Arguments must be Unicode.
   Missing or unknown commands, positional arguments, malformed option pairs and extra flags exit 3 before
   Git runs. The sole diagnostic is `keelume: invalid arguments; see 'keelume --help'`.
@@ -87,6 +87,7 @@ intent. A passing check covers only the declared requirements and the evidence p
 - EVID-03 Read each native report using its declared format. Keep repeated results.
   JUnit requires XML rooted at `testsuite` or `testsuites`, without a DOCTYPE. Use only each `testcase`
   element's own unqualified `classname`, `name`, `status` and `result` attributes. Use decoded values.
+  Match XML elements by local name, ignoring namespace prefixes.
   The identity is `[classname, name]` with absent classname treated as empty. Require a nonempty name.
   A `failure` child fails, else `error` errors. Otherwise skip for `skipped`, `status="disabled"`, or both
   `status="notrun"` and `result="suppressed"`. Other cases pass.
