@@ -284,9 +284,16 @@ fn report_location(path: &Path) -> io::Result<(PathBuf, PathBuf)> {
     through(path, at)
 }
 
+/// A trailing separator can hide a link from symlink_metadata on macOS.
+/// Look up the entry itself, keeping the original path for file access.
+fn final_link(path: &Path) -> Option<&Path> {
+    let entry = path.components().as_path();
+    entry.is_symlink().then_some(entry)
+}
+
 fn remember(path: &Path, required: bool, locations: &mut Vec<PathBuf>) -> Result<(), String> {
-    if path.is_symlink() {
-        locations.push(link_entry(path).ok_or(WRITE_ERROR)?);
+    if let Some(link) = final_link(path) {
+        locations.push(link_entry(link).ok_or(WRITE_ERROR)?);
     }
     if required {
         locations.push(path.canonicalize().map_err(|_| WRITE_ERROR)?);
@@ -302,8 +309,8 @@ fn remember(path: &Path, required: bool, locations: &mut Vec<PathBuf>) -> Result
 }
 
 fn write_entry(path: &Path) -> Result<(PathBuf, PathBuf), String> {
-    if path.is_symlink() {
-        let entry = link_entry(path).ok_or(WRITE_ERROR)?;
+    if let Some(link) = final_link(path) {
+        let entry = link_entry(link).ok_or(WRITE_ERROR)?;
         Ok((entry.clone(), entry))
     } else {
         report_location(path).map_err(|_| WRITE_ERROR.to_owned())
@@ -324,10 +331,10 @@ impl IndexLocations {
         let mut locations = Vec::new();
         for source in index {
             locations.push(write_entry(source)?);
-            if source.is_symlink() {
-                let target = link_target(source)?;
+            if let Some(link) = final_link(source) {
+                let target = link_target(link)?;
                 locations.push(write_entry(&target)?);
-                if target.is_symlink() {
+                if final_link(&target).is_some() {
                     locations.push(report_location(&target).map_err(|_| WRITE_ERROR)?);
                 }
             }

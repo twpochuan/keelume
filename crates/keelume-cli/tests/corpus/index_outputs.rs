@@ -138,6 +138,11 @@ fn p10b_reports_may_replace_separate_links_but_not_the_index_entry() {
     link_file(&index, out.join(JSON)).unwrap();
     fs::hard_link(&index, out.join(MD)).unwrap();
     refused_before_run(&demo, &out.join(JSON), &SAVE);
+    let entry = out.join(format!("{JSON}/"));
+    if fs::read(&entry).is_ok() {
+        assert_eq!(git(&demo, &entry, &["show", ":src/a.rs"]), b"staged only");
+        refused_before_run(&demo, &entry, &SAVE);
+    }
     refused_before_run(&demo, &out.join(MD), &SAVE);
     assert!(fs::symlink_metadata(out.join(JSON)).unwrap().is_symlink());
     let run = check(&demo, &index, &SAVE);
@@ -145,6 +150,26 @@ fn p10b_reports_may_replace_separate_links_but_not_the_index_entry() {
     assert_eq!(reported(&out, JSON), run.stdout);
     assert!(reported(&out, MD).contains("- verdict: PASS"));
     assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[test]
+fn p10b_protects_a_direct_index_target_that_is_itself_a_link() {
+    let demo = Demo::new("index-target-slash", false, |_| {});
+    let index = staged(&demo, "index");
+    let out = demo.dir.join("out");
+    link_file(&index, out.join(JSON)).unwrap();
+    // Some hosts can open a file through a symlink with a trailing slash.
+    let trailing = format!("{JSON}/");
+    let target = if fs::read(out.join(&trailing)).is_ok() {
+        &trailing
+    } else {
+        JSON
+    };
+    let live = out.join("live");
+    link_file(target, &live).unwrap();
+    assert_eq!(git(&demo, &live, &["show", ":src/a.rs"]), b"staged only");
+    refused_before_run(&demo, &live, &SAVE);
+    assert!(out.join(JSON).is_symlink());
 }
 
 fn two_checks(name: &str) -> Demo {
