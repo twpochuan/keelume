@@ -1,23 +1,105 @@
 # Optional handoff between CI jobs
 
-For one local check, run your tests, keep their exit status and give Keelume the report directly.
-With a committed `unit` check and the intended base and candidate already selected, run
-`keelume check --base "$BASE" --head "$HEAD" --evidence unit=unit.xml`.
-This compares committed files only. An import without a map is unbound.
+For a local check, keep the test command's exit code and use its report directly.
+With the [editor policy](../README.md#record-a-lasting-behavior) committed, run
+`keelume check --base "$BASE" --head "$CANDIDATE" --evidence unit=unit.xml`.
+Keelume compares committed policy only. Without a map, the report is unbound.
 
-Use [handoff.py](handoff.py) when someone else supplies the reports. A map ties bytes and check IDs
-to a commit. It cannot identify the job, prove the environment or tell whether teardown succeeded.
-Verify that the command ran the tests. A map can also match a test listing with no execution.
-This example pairs the map with protected job records. Keep all native checks and owner review.
+## Hand off one JUnit report
 
-From the repository root with Python 3.11+ and Git, run
-`python3 -B -m unittest discover -s tests -p test_handoff.py` for the example tests.
-Run `python3 -B tests/test_handoff.py "$CLI"` to exercise the compiled CLI on two Git commits.
-The JUnit test includes two jobs that write identical passing XML but finish with different exits.
+The editor must save offline and reject a conflicting overwrite. Hand the next agent the
+results from the existing test run. Keep all native checks and owner review.
+
+**Choose the commits.** Get two full SHAs from the review record. Use the accepted commit
+that required **both** tests for `BASE`. Even an earlier configured ancestor can hide a
+removal. Set `CANDIDATE` to the exact commit being tested. A PR head and its test merge can
+differ. For [first adoption](../README.md#check-a-change), review the whole new list.
+
+**Producer.** Set `REPORTS` to a fresh private directory outside the checkout. Export
+`REPORTS` and `CANDIDATE`. In a clean checkout, verify `git rev-parse HEAD` matches
+`CANDIDATE` before and after the run. Have the existing test command write `$REPORTS/unit.xml`
+once. Keep its original exit code, command, relevant build settings, XML and diagnostics
+private even on failure. Exclude secrets.
+
+Confirm the command ran the tests. A listing can also produce XML. Name required cases by
+exact `[classname, name]` pairs. `all = true` cannot detect an omitted case. Changing pytest's
+`--rootdir` can change `classname`. Keep assertions enabled, including in imported modules.
+
+After a successful test command, have the trusted producer hash the original bytes.
+This Python example writes a [schema 1 map](../docs/REQUIREMENTS.md#evidence).
+
+```python
+import hashlib, json, os
+from pathlib import Path
+
+reports = Path(os.environ["REPORTS"])
+digest = hashlib.sha256((reports / "unit.xml").read_bytes()).hexdigest()
+entry = {"check_id": "unit", "raw_sha256": digest}
+with (reports / "map.json").open("x", encoding="utf-8") as f:
+    json.dump({"schema_version": 1, "commit_sha": os.environ["CANDIDATE"], "inputs": [entry]}, f)
+```
+
+Save the map and original XML read-only. Index the map by run, attempt, candidate and job ID
+in a trusted store independent of the delivery.
+The map binds the bytes and check to the commit. It cannot prove who ran the tests,
+which environment they used or whether the job succeeded.
+
+**Receiver.** Independently confirm the expected job, command and environment. Require both
+the original test exit of zero and a successful final job after teardown and upload. A job
+can hide a command failure, and a passing report can precede a failed step.
+
+Get `BASE` and `CANDIDATE` from the review record and `MAP` from that job's protected index.
+Never rebuild the map from the files you received. Set `XML` to the delivered report and
+`OUT` to a fresh private directory. In a checkout with both commits, run the following
+command and save its exit code before querying the output.
+
+```sh
+keelume check --base "$BASE" --head "$CANDIDATE" --format json \
+  --evidence "unit=$XML" --evidence-map "$MAP" > "$OUT/check.json"
+```
+
+On exit 3, inspect current stderr and discard the output. On 0, 1 or 2, compare the reported
+SHAs and project ID to the review record. Only 0 indicates an overall PASS.
+Check failures even on 2 and inspect `unlisted_failures` even on PASS.
+
+For complementary shards, repeat `--evidence` and include every original in the producer
+map. Verify their common run and attempt separately.
+
+### Find the evidence for one intent
+
+This optional jq query reads the schema 3 report from the command above. Set `id` to an
+`INV-.../intent` to see its current cases, removed requirements and all matching inputs.
+
+```sh
+jq -sc --arg id 'INV-save/conflict' '
+  if length == 1 and .[0].schema_version == 3 and (.[0].requirements | type) == "array"
+  then .[0] else error("expected one schema 3 check report") end
+  | . as $r
+  | def chosen: select(.id == $id);
+  {comparison, verdict, evidence_verdict, unlisted_failures,
+   needs_review: .impact.needs_review,
+   removed: [.impact.removed[] | chosen],
+   current: [.requirements[] | chosen |
+     .matches |= map(. + ($r.inputs[.input_index] | {source, raw_sha256}))]}
+  | if .removed == [] and .current == []
+    then . + {not_found: $id} else . end
+' "$OUT/check.json"
+```
+
+- A missing match calls for checking the original reports, case identity and test selection.
+  One missing shard can explain many gaps. Match digests to the producer's file list.
+- Review `removed` against the Git diff with the owner, even when the remaining evidence
+  passes. Inspect `impact.changed_statements` in the full report for changes to the promise.
+- `not_found` means the ID matched neither list. Check the spelling and commits.
+  A successful query says nothing about whether the requirement passed.
 
 ## Capture the original in each CrateLens job
 
-This example targets the [CrateLens v0.1.3 driver](https://github.com/twpochuan/cratelens/blob/c4427d2ff30746b70d3243d6b3db4c80aa0ddec1/tests/stage1_self.py).
+Review the [native policy diff](../CONTRIBUTING.md#reviewing-protection), waivers, scope and
+scenario coverage. CrateLens can pass after a rule disappears or narrows. Keelume's
+`needs_review` covers changes to Keelume commitments only.
+
+This [helper](handoff.py) targets the [CrateLens v0.1.3 driver](https://github.com/twpochuan/cratelens/blob/c4427d2ff30746b70d3243d6b3db4c80aa0ddec1/tests/stage1_self.py).
 Its renderer loop and arguments differ from later drivers using `--report-dir`. Review the new
 command and original files before adapting the example. Keep the exact command check.
 
@@ -91,10 +173,14 @@ A mislabeled original or identical bytes from different jobs cannot be detected 
 
 ## Verify at the receiver
 
+The optional `accept()` helper is stricter than the CLI. It expects one original per check,
+so it rejects complementary shards. `native_exits()` reads final job conclusions only.
+Verify the original command exits separately.
+
 Pin the binary, project ID and two distinct full commit IDs independently. Distinguish the tested
-merge from the PR head. Both commits must have a configuration. This example expects unchanged
-commitments, one original per check, and no failed, skipped or errored tests. It also rejects
-additions and self-comparisons, even when the CLI returns PASS.
+merge from the PR head. Both commits must have a configuration. This example requires unchanged
+commitments and no failed, skipped or errored tests. It rejects additions and self-comparisons,
+even when the CLI returns PASS.
 
 Obtain the protected index directly from the producer. Independently confirm each job's matrix
 role and final conclusion, including teardown. A set of job IDs cannot detect swapped roles.
@@ -119,8 +205,14 @@ accept(result, protected_maps, expected_jobs=expected, exits=exits, base=base, h
        requirements=[("INV-boundary/" + key, key, fmt, None) for key, fmt in checks.items()])
 ```
 
-For a single JUnit job use its own protected map, one job tuple and a reviewed requirement such as
-`[("INV-test/save", "unit", "junit", ["", "save"])]`. Keep the actual job identity together with
-its integer final exit. A successful sibling job or a different retry cannot supply that result.
+To use `accept()` with the editor, supply the protected JUnit map, one job tuple and both
+reviewed case tuples. A successful sibling job or a different retry cannot supply that result.
 On exit 3 inspect current stderr and ignore saved reports. On 1 or 2 inspect the comparison and
 evidence gaps. Only accept the current schema 3 output when all independent checks succeed.
+
+## Run the example tests
+
+From the repository root with Python 3.11+ and Git, run
+`python3 -B -m unittest discover -s tests -p test_handoff.py` for the example tests.
+Run `python3 -B tests/test_handoff.py "$CLI"` to exercise the compiled CLI on two Git commits.
+The JUnit test includes two jobs that write identical passing XML but finish with different exits.
