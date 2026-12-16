@@ -1,0 +1,24 @@
+statement = "A producer map binds every supplied report to the candidate and its check without changing case outcomes."
+
+[verify.binding]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence_map::binds_each_check_on_a_shared_surface"],
+  ["keelume-cli::corpus", "evidence_map::requires_the_resolved_commit_even_for_identical_trees"],
+  ["keelume-cli::corpus", "evidence_map::matches_shard_multiplicity_before_deduplication"],
+]
+
+[verify.reports]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence_map::reports_the_map_digest_and_mapped_assignments"],
+  ["keelume-cli::corpus", "evidence_map::preserves_failures_and_conflicts"],
+]
+
+[verify.rejection]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence_map::invalid_evidence_maps_preserve_reports_and_private_inputs"],
+  ["keelume-cli::corpus", "evidence_map::evidence_map_requires_native_reports_and_a_commit"],
+  ["keelume-cli::cli", "a_map_without_evidence_is_rejected_before_git"],
+]

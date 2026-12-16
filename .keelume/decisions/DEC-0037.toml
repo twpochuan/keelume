@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0037"
-action = "amend"
-target = "PLAN-001"
-target_revision = 2
-target_digest = "6b8039dc6673b5b764eb440afaddafadc340a7522b1f74f25150fd54540ac966"
-by = "codex-agent"
-reason = "Add the owner-approved check for new withdrawals with a mismatched decision digest. Keep both existing requirements and the effect of withdrawal by ID."

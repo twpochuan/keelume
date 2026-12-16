@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0018"
-action = "amend"
-target = "PLAN-help"
-target_revision = 2
-target_digest = "d64de62b2115d552e2b0aa27ea1bc8c80b858d127be9fd382c9098e663de8b4e"
-by = "help-agent"
-reason = "Extend the authorized help examples to tool inputs, report lifetime and zero pending items. Owner PR acceptance is pending."

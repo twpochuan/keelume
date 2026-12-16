@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0026"
-action = "approve"
-target = "WP-parallel"
-target_revision = 1
-target_digest = "99c6696e64a6879440d887fafb9ccdc839e98a904a31a443725963ef7aee6268"
-by = "parallel-agent"
-reason = "Limit the selection change to the CLI, work checks, report, specifications, guidance and verification. Require independent review and native CI."

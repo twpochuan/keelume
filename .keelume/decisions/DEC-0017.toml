@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0017"
-action = "approve"
-target = "WP-help"
-target_revision = 1
-target_digest = "dd515a6e4ba4d5492d6a8ee607c3917aadc415f501605e6d2b75f7ccb8cf3e66"
-by = "help-agent"
-reason = "Limit delivery to CLI usage, option parsing, specifications, tests and module declarations. Release preparation stays separate."

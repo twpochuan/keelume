@@ -1,6 +1,4 @@
-//! The outputs of checks to their cases (EVID-03), from bytes that the caller read. Each reader
-//! keeps the cases in the order the output reports them, a repeated ID too, and returns `None`
-//! for an output that is malformed in its format. No I/O.
+//! Decode native reports without merging repeated cases or joining their ID fields.
 
 use keelume_model::records::{CaseResult, Format, Outcome};
 use serde::Deserialize;
@@ -15,9 +13,7 @@ pub(crate) fn cases(format: &Format, bytes: &[u8]) -> Option<Vec<CaseResult>> {
     }
 }
 
-/// JUnit XML of cargo-nextest, pytest or vitest: each `<testcase>`, named
-/// `<classname>::<name>`, or `name` without a classname. A `<failure>` fails it; else an
-/// `<error>` errs and `<skipped>` or an unqualified `status="disabled"` skips it.
+/// In JUnit XML from cargo-nextest, pytest or Vitest, either field can contain `::`.
 /// roxmltree refuses a DOCTYPE, so no entity is ever declared or expanded.
 fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
     let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
@@ -37,10 +33,10 @@ fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
                 .map(|attr| attr.value())
         };
         let name = plain("name").filter(|name| !name.is_empty())?;
-        let id = match plain("classname") {
-            Some(classname) if !classname.is_empty() => format!("{classname}::{name}"),
-            _ => name.to_owned(),
-        };
+        let id = (
+            plain("classname").unwrap_or_default().to_owned(),
+            name.to_owned(),
+        );
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
         // A reporter can list an unexecuted case without a skipped child.
         let disabled = plain("status") == Some("disabled");
@@ -107,8 +103,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
                     cases[index].outcome = if skip { Outcome::Skip } else { Outcome::Pass };
                 }
                 if action == "fail" && !done.failed_test {
-                    let outcome = Outcome::Error;
-                    errors.push(CaseResult { id: name, outcome });
+                    errors.push(CaseResult {
+                        id: (name, String::new()),
+                        outcome: Outcome::Error,
+                    });
                 }
             }
             continue;
@@ -122,9 +120,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
             _ => continue,
         };
         if index == cases.len() {
-            let id = format!("{name}::{}", event.test);
-            let outcome = Outcome::Error;
-            cases.push(CaseResult { id, outcome });
+            cases.push(CaseResult {
+                id: (name, event.test),
+                outcome: Outcome::Error,
+            });
         }
         match action {
             "pass" => state.passes.push(index),
@@ -159,7 +158,7 @@ fn cratelens(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         _ => Outcome::Error,
     };
     Some(vec![CaseResult {
-        id: String::new(),
+        id: (String::new(), String::new()),
         outcome,
     }])
 }

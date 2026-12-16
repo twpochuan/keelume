@@ -1,0 +1,23 @@
+statement = "Each requirement cites the current native inputs that support it. Missing and conflicting results remain visible."
+
+[verify.sources]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::only_current_reports_for_the_same_check_can_supply_a_case"],
+  ["keelume-cli::corpus", "evidence::shards_keep_exact_sources_after_deduplication"],
+  ["keelume-cli::corpus", "configuration::evidence_arguments_split_only_at_the_first_equals_sign"],
+]
+
+[verify.conflicts]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::ambiguous_cases_neither_create_nor_erase_conflicts"],
+  ["keelume-cli::corpus", "summary::whole_report_matches_are_summaries_not_conflict_witnesses"],
+]
+
+[verify.gaps]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::whole_checks_require_results_from_every_shard"],
+  ["keelume-cli::corpus", "impact::incomplete_evidence_and_review_do_not_hide_confirmed_failures"],
+]

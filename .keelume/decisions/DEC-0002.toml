@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0002"
-action = "approve"
-target = "WP-001"
-target_revision = 1
-target_digest = "bd7e77c614b745637ac6c8fb24841cacc5f9eec827e651e325c227aeb794c088"
-by = "adoption-agent"
-reason = "Record the implemented advisory workflow and isolated fixture within the authorized draft. Merge remains with the owner."

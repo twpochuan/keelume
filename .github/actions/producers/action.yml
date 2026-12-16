@@ -1,9 +1,15 @@
 name: Install Keelume producers
 description: Install the pinned Linux x86_64 test and architecture tools.
+inputs:
+  nextest-only:
+    description: The native job installs CrateLens through its own action.
+    default: 'false'
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        NEXTEST_ONLY: ${{ inputs.nextest-only }}
       run: |
         set -euo pipefail
         # Downloads URL, checks its SHA-256, unpacks it into DIR and puts DIR on PATH.
@@ -17,11 +23,10 @@ runs:
         host=x86_64-unknown-linux-gnu
         fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-$host.tar.gz" \
           d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
+        if [[ "$NEXTEST_ONLY" == true ]]; then exit 0; fi
         fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.3/cratelens-v0.1.3-x86_64-unknown-linux-gnu.tar.gz" \
           37dbdf01f13abae3331ec3c8b4fdb39acc7d885b04d0f20430150097ab49ee86 "$RUNNER_TEMP/cratelens"
-        # CrateLens 0.1.3 loads its driver into exactly this compiler. The components that
-        # rust-toolchain.toml names come with it: rustup would else install them inside the
-        # first check that Keelume runs here, which failed in half of the runs.
+        # Install the pinned driver and workspace components together before the first build.
         rustup toolchain install 1.97.1 --profile minimal --no-self-update \
           --component rustc-dev --component llvm-tools-preview \
           --component clippy --component rustfmt

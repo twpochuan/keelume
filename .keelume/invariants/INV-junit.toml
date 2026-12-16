@@ -1,0 +1,15 @@
+statement = "JUnit uses each case's own class and name. A disabled or skipped test cannot satisfy a required case."
+
+[verify.identity]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::junit_requires_both_original_identity_fields"],
+  ["keelume-cli::corpus", "evidence::junit_uses_only_plain_attributes_for_identity_and_execution"],
+]
+
+[verify.execution]
+check = "tests"
+cases = [
+  ["keelume-cli", "adapters::evidence::formats::tests::junit_distinguishes_unqualified_status_from_extension_attributes"],
+  ["keelume-cli", "adapters::evidence::formats::tests::a_failure_fails_a_junit_case_whatever_else_it_holds"],
+]

@@ -22,9 +22,11 @@ def verify(executable):
         governance.mkdir()
         installed = Path(shutil.copy2(executable, checkout / executable.name))
         private = [ACCOUNT, SECRET, GOVERNANCE, str(root)]
-        environment = dict(os.environ, USER=ACCOUNT, USERNAME=ACCOUNT, LOGNAME=ACCOUNT,
+        environment = {k: v for k, v in os.environ.items()
+                       if not k.upper().startswith("GIT_") and k.upper() != "KEELUME_DIR"}
+        environment.update(USER=ACCOUNT, USERNAME=ACCOUNT, LOGNAME=ACCOUNT,
                            HOME=str(root / ACCOUNT), USERPROFILE=str(root / ACCOUNT),
-                           KEELUME_DIR=str(governance), KEELUME_TEST_SECRET=SECRET)
+                           KEELUME_TEST_SECRET=SECRET)
 
         def run(expected_code, *args, **overrides):
             result = subprocess.run([installed, *args], cwd=checkout, capture_output=True,
@@ -36,12 +38,18 @@ def verify(executable):
                 raise AssertionError(f"keelume {args[0]} printed a planted private value")
             return output
 
-        run(0, "--help")
-        run(0, "--version")
-        run(0, "doctor")
-        for value in private:
-            run(3, "doctor", value)
-        run(3, "doctor", PATH=str(governance))
+        offline = {"PATH": str(governance), "KEELUME_DIR": str(governance)}
+        run(0, "--help", **offline)
+        run(0, "--version", **offline)
+        for command in ("impact", "check"):
+            run(0, command, "--help", **offline)
+            error = run(3, command, "--base", "HEAD", KEELUME_DIR=str(governance))
+            if "KEELUME_DIR" not in error:
+                raise AssertionError(f"{command} ignored the external policy setting")
+            run(3, command, "--base", "HEAD", PATH=str(governance))
+            for value in private:
+                run(3, command, value)
+                run(3, command, "--base", value)
     print("CLI privacy checks passed.")
 
 

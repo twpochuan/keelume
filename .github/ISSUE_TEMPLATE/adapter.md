@@ -1,12 +1,13 @@
 ---
-name: Adapter proposal
-about: Propose a new evidence source, report consumer, or built-in adapter.
+name: Evidence integration
+about: Propose a native report format or a way to use the results.
 ---
 
 ## Use case
 
-What tool, format, or workflow would this integration support?
+Which behavior is hard to verify with the current tools? What is the simplest way to check it today?
 
 ## Contract and examples
 
-Identify the receipt or report protocol, or the Rust port and registry category. Give a small public example that should succeed and one that should fail, with their expected results.
+Identify the tool, version and report format. Include small public examples that should pass and fail,
+with their expected results. Remove private data.

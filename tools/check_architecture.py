@@ -9,6 +9,8 @@ import sys
 
 RULE = "cli-reachable-only"
 ENTRY = "keelume::main"
+PURE = {"pure-core": "keelume_core::**", "pure-model": "keelume_model::**"}
+HOST_TARGETS = {f"std::{module}::**" for module in ("fs", "process", "env", "time", "io", "thread")}
 
 
 def check_report(report, host, commit):
@@ -36,13 +38,21 @@ def check_report(report, host, commit):
             or settings["include_tests"] is not False or settings["severity"] != "error"
             or settings["roots"] != [ENTRY]):
         raise ValueError(f"Restore the production scope, severity and root of {RULE}")
+    for rule_id, source in PURE.items():
+        rule = policy["rules"][rule_id]
+        settings = rule["settings"]
+        if (rule["kind"] != "forbid" or settings["id"] != rule_id or settings["from"] != source
+                or not isinstance(settings["to"], list) or not HOST_TARGETS.issubset(settings["to"])):
+            raise ValueError(f"Restore the source and forbidden host targets of {rule_id}")
     waivers = policy["waivers"]
     if not isinstance(waivers, list):
         raise ValueError("Missing the CrateLens waiver list")
     for waiver in waivers:
         rule_id = waiver["rule"]
-        if not isinstance(rule_id, str) or not rule_id.strip() or rule_id == RULE:
-            raise ValueError(f"Expected valid waivers without exemptions for {RULE}")
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("Expected a rule ID for each CrateLens waiver")
+        if rule_id == RULE or rule_id in PURE:
+            raise ValueError(f"Remove the waiver for {rule_id}")
 
     for name, result in scenarios.items():
         execution = result["execution"]

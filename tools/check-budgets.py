@@ -25,7 +25,7 @@ ACTIVE = "slice-4"
 
 # Crates that local packages may depend on directly, named as in Cargo.lock.
 # Only the owner may extend this list, and every entry must be in use.
-ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml", "unicode-normalization")
+ALLOWED_DEPENDENCIES = ("roxmltree", "serde", "serde_json", "toml")
 
 # The entry limits apply to each ID separately, including suffixed cases such as P13b.
 SPECIFICATIONS = {

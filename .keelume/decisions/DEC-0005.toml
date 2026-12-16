@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0005"
-action = "approve"
-target = "WP-002"
-target_revision = 2
-target_digest = "7b68db9df16f4463d88d79773438c56cea9d8fd308952112c7aad50f265a41a0"
-by = "slice4-agent"
-reason = "Include the external Git baseline corrections requested in the Slice 4 review. Owner acceptance is pending."

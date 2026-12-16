@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0024"
-action = "approve"
-target = "WP-peer-visibility"
-target_revision = 1
-target_digest = "ea9e7c304ca25413f7d8a0395f633d9959174b1f878f64b7e287b31f8be86a45"
-by = "peer-agent"
-reason = "Limit the correction to visibility, pinned receipt guidance and regression cases. Require independent review and native CI before integration."

@@ -1,0 +1,7 @@
+statement = "An observed, incompatible or failing CrateLens report cannot certify an architecture check."
+
+[verify.gating]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::cratelens_requires_a_gating_schema_two_pass"],
+]

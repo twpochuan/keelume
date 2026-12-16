@@ -40,96 +40,73 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           CANDIDATE: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -eu
-          # Only publish files from this invocation, even if a previous check left a PASS.
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
           staging=$(mktemp -d "$RUNNER_TEMP/advisory.XXXXXXXX")
-          reports="$staging/verified"
+          reports="$staging/reports"
           mkdir "$reports"
           echo "directory=$reports" >> "$GITHUB_OUTPUT"
+
+          # Save both native outcomes even if one producer fails after writing a passing report.
+          tests=0
+          architecture=0
+          xml=target/nextest/ci/junit.xml
+          test ! -e "$xml"
+          timeout 30m cargo nextest run --workspace --locked --profile ci \
+            --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail \
+            > "$reports/nextest.log" 2>&1 || tests=$?
+          if [[ -f "$xml" ]]; then cp "$xml" "$reports/junit.xml"; fi
+          timeout 15m cratelens check --strict-waivers --format json \
+            > "$reports/cratelens.json" 2> "$reports/cratelens.stderr" || architecture=$?
+
+          pair=(--base "$BASE" --head "$CANDIDATE" --format json)
           impact=0
           check=0
-          target/debug/keelume impact "$BASE" "$CANDIDATE" --format json > "$staging/impact.json" || impact=$?
-          if (( impact == 0 || impact == 2 )) && [[ -s "$staging/impact.json" ]]; then
+          target/debug/keelume impact "${pair[@]}" \
+            > "$staging/impact.json" 2> "$reports/impact.stderr" || impact=$?
+          target/debug/keelume check "${pair[@]}" --evidence "tests=$reports/junit.xml" \
+            --evidence "architecture=$reports/cratelens.json" \
+            > "$staging/check.json" 2> "$reports/check.stderr" || check=$?
+          {
+            echo "### PR head advisory for $BASE -> $CANDIDATE"
+            echo "- Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+            echo "- Native exits: nextest $tests, CrateLens $architecture"
+            echo "- Keelume exits: impact $impact, check $check"
+            echo "- Verify the final job outcomes and merge candidate separately."
+          } | tee "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep a valid impact even if an input prevents check from producing a report.
+          validate() {
+            jq -ser --arg kind "$1" --argjson code "$2" '
+              select(length == 1) | .[0]
+              | select(.schema_version == 3 and .comparison.base_sha == env.BASE
+                       and .comparison.head_sha == env.CANDIDATE and (.impact.needs_review | type == "boolean"))
+              | if $kind == "impact" then select($code == 0) | "needs_review=\(.impact.needs_review)"
+                else .verdict | select(($code == 0 and . == "PASS") or ($code == 1 and . == "VIOLATION")
+                       or ($code == 2 and (. == "INCOMPLETE" or . == "CONFLICT"))) end
+            ' "$staging/$1.json"
+          }
+          if review=$(validate impact "$impact"); then
             mv "$staging/impact.json" "$reports/impact.json"
-            cat "$reports/impact.json"
+            echo "- Impact: $review" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # Older PR heads can emit schema 2 without case coverage.
-          run_flags=(--run)
-          if usage=$(target/debug/keelume check --help) &&
-             [[ $usage == *'[--coverage]'* ]]; then
-            run_flags+=(--coverage)
+          if (( tests || architecture )) || [[ ! -s "$reports/impact.json" ]] ||
+             ! jq -e '.execution.checked_sha == env.CANDIDATE' "$reports/cratelens.json" >/dev/null ||
+             ! verdict=$(validate check "$check"); then
+            echo "- Advisory verdict unavailable. Inspect the native exits and diagnostics." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No usable PR head verdict. Impact exited $impact and check exited $check."
+            exit 1
           fi
-
-          target/debug/keelume check --base "$BASE" --head "$CANDIDATE" \
-            "${run_flags[@]}" --report-dir "$staging" --format json > "$staging/stdout.json" || check=$?
-          {
-            echo "### Advisory only for the PR head"
-            echo "- impact exited $impact"
-            echo "- check exited $check"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          json="$staging/keelume-report.json"
-          markdown="$staging/keelume-report.md"
-          if (( check >= 3 )) || [[ ! -s "$markdown" ]] || ! cmp -s "$json" "$staging/stdout.json" ||
-             ! verdict=$(jq -ser --argjson code "$check" '
-               select(length == 1) | .[0]
-               | select(.schema_version == 2
-                   and .comparison.base_sha == env.BASE and .comparison.head_sha == env.CANDIDATE
-                   and .execution.run and .inputs and .as_of and .obligations and .findings and .notices
-                   and all(.obligations[]; .input_indices | type == "array"))
-               | .verdict
-               | select(($code == 0 and . == "PASS") or ($code == 1 and . == "VIOLATION") or
-                        ($code == 2 and (. == "INCOMPLETE" or . == "CONFLICT")))
-             ' "$json") ||
-             ! head -n 2 "$markdown" | cmp -s - <(
-               printf '%s\n' "- comparison: $BASE -> $CANDIDATE" "- verdict: $verdict"
-             ); then
-            echo "- Report unavailable for $BASE -> $CANDIDATE" >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Keelume report unavailable. Check exited $check."
-            exit 0
+          mv "$staging/check.json" "$reports/check.json"
+          echo "- Check: $verdict" >> "$GITHUB_STEP_SUMMARY"
+          if (( check )) || jq -e '.unlisted_failures | length > 0' "$reports/check.json" >/dev/null; then
+            echo "::warning::Review the PR head requirements and native failures."
           fi
-          mv "$json" "$reports/check.json"
-          mv "$markdown" "$reports/keelume-report.md"
-          cat "$reports/check.json"
-          {
-            # Keep the CLI's comparison, violations and evidence summary from this run.
-            sed '/^$/q' "$reports/keelume-report.md"
-            jq -r '
-              def public_id: type == "string" and test("\\A[A-Za-z0-9_-]{1,64}\\z");
-              "- As of \(.as_of)",
-              "- Execution: \(.execution.run)",
-              (.execution.checks[]?
-                | select(.outcome != "retained" and (.check_id | public_id) and (.outcome | public_id))
-                | "- No retained run result for `\(.check_id)` (\(.outcome))"),
-              (.obligations | length as $total
-                | (map(select(.verdict != "PASS")) | length) as $unresolved
-                | (map(select(.verdict == "PASS" and .input_indices == [])) | length) as $waived
-                | ($total - $unresolved - $waived) as $verified
-                | "- Obligations: \($total) total, \($verified) verified, \($waived) waived, \($unresolved) unresolved",
-                  (if $total == 0 then "- Case detail: not applicable"
-                   elif all(.[]; .cases | type == "array") then
-                     "- Case detail: \(map(.cases | length) | add) required references"
-                   else "- Case detail: unavailable" end)),
-              (if .counts == null then "- Effective input results: No measured results" else
-                .counts | "- Effective input results: \(.passed) passed, \(.failed) failed, \(.skipped) skipped" end),
-              ([.findings[] | select(.verdict != "VIOLATION") | .code] | unique[] | "- Finding: \(.)"),
-              ([.obligations[].missing[].code] | unique[] | select(. != "failed_case") | "- Gap: \(.)"),
-              ([.notices[] | if .code == "unlisted_failed_case" and (.subject | public_id)
-                 then "\(.code) for `\(.subject)`" else .code end] | unique[] | "- Notice: \(.)")
-            ' "$reports/check.json"
-            echo
-            echo "Check the merge candidate, native job outcomes and producer identity separately."
-            echo "Explicitly check any completed work package this PR delivers."
-          } >> "$GITHUB_STEP_SUMMARY"
-          if (( impact || check )) || jq -e '.notices | length > 0' "$reports/check.json" >/dev/null; then
-            echo "::warning::Review the advisory reports. impact exited $impact and check exited $check."
-          fi
+          exit "$check"
       - uses: actions/upload-artifact@v7
-        if: steps.compare.outputs.directory != ''
+        if: always() && steps.compare.outputs.directory != ''
         with:
           name: advisory-reports
-          path: |
-            ${{ steps.compare.outputs.directory }}/impact.json
-            ${{ steps.compare.outputs.directory }}/check.json
-            ${{ steps.compare.outputs.directory }}/keelume-report.md
-          if-no-files-found: ignore
+          path: ${{ steps.compare.outputs.directory }}
+          if-no-files-found: error
+          overwrite: true
