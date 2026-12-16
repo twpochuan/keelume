@@ -14,6 +14,8 @@ fn git(args: &[&str]) -> Command {
     command
         .arg("--no-replace-objects")
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Older Git may try to fetch missing objects. An empty list denies every transport.
+        .env("GIT_ALLOW_PROTOCOL", "")
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null());

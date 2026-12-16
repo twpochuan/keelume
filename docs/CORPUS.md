@@ -35,11 +35,15 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   and correct target lines. Add a second argument -> 3.
 - P10 (CHECK-01, GEN-04) Select `B` for both endpoints. Leave invalid edits and untracked files in the checkout,
   install local Git replacements for the commit and an invariant blob, and remove the index. From `out/`,
-  `check --head B --evidence unit=pass.xml` -> 0 with the original commit and no new index. In a partial clone
-  missing the policy blobs, `impact` -> 3 with no change to object counts.
-- P24 (CHECK-01, CHECK-04, CHECK-07) Pass two names resolving to the same commit -> 0 on `impact`. Text
-  identifies a self-comparison and both full IDs. A missing ref, a path selector or `WORKTREE` even with a
-  branch of that name -> 3. An unreadable base must never turn into a first adoption.
+  `check --head B --evidence unit=pass.xml` -> 0 with the original commit and no new index.
+  Allow `file` transport in the caller. In a full clone, `impact` -> 0 and `check` with `pass` -> 0.
+  Repeat in partial clones missing policy blobs or trees -> 3, even when those objects are available
+  from a local source over Git's file transport.
+  Neither command contacts the source or changes the object store, index, existing `FETCH_HEAD` or checkout.
+- P24 (CHECK-01, CHECK-04, CHECK-07) Compare `B` and `HEAD` at the same commit with `impact` -> 0. Text
+  identifies a self-comparison and prints the full commit ID twice. Add an empty commit and repeat -> 0,
+  both full IDs and no self-comparison. A missing ref, a path selector or `WORKTREE` even with a branch of
+  that name -> 3. An unreadable base must never turn into a first adoption.
 
 ## Policy and changes
 

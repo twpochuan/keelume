@@ -64,7 +64,11 @@ See [upgrading an existing project](CONTRIBUTING.md#upgrading-an-existing-projec
 Build with `cargo build --release --locked` in this checkout using the pinned Rust toolchain.
 Put the binary from `target/release/` on your PATH. Run `keelume --version` and `keelume --help`.
 For handoffs, record the Keelume source revision or the executable's SHA-256 separately
-from the project commit. The commands below run in the project you are protecting, with Git available.
+from the project commit. Run the commands below in the project you are protecting.
+
+Use a maintained Git with both commits, the required trees and policy files already available locally.
+Missing objects give exit 3. Older Git may start a local `fetch` process, but Keelume disables Git
+transports so the process cannot retrieve objects from the source.
 
 ### Record a lasting behavior
 
