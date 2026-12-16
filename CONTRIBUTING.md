@@ -70,9 +70,10 @@ producer finished successfully. Check dependency inputs, platform and profile at
 the old policy, the matching CLI and the original native reports. Record the CLI revision or
 executable hash. A published v3.0.0 binary and a later v3 checkout may differ.
 
-If the old policy lived outside Git or was ignored and never committed, v4 can report first
-adoption. A passing first check cannot tell you which old promises were lost. Compare the
-saved checklist with the new commitments before accepting the migration.
+If the base commit has no tracked `.keelume/` files, v4 can report first adoption. This can
+happen even if you committed the old policy in a separate repository. A passing first check
+cannot tell you which old promises were lost. Compare the saved checklist with the new
+commitments before accepting the migration.
 
 - Inventory active invariants and lasting requirements from plans, including work that has ended.
   Resolve each old name against its actual native report. Check ambiguous names, whole checks,
