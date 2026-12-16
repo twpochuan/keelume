@@ -22,41 +22,25 @@ separate zero obligations, evidence-backed passes, waivers and unresolved work. 
 for deferred issues or a truncated list.
 A fresh checkout usually lacks local evidence.
 
-- For small edits within existing commitments, including routine CI maintenance, skip new records.
-- For a bug fix, use the existing requirement and add a regression test where needed.
-- For a new or revised commitment, read the relevant decisions and reviews, update or create a Plan
-  and assign each requirement to a scoped WP. Keep the paired checks in the Plan.
+### Choosing what to record
 
-These active Plans retain regression checks after their WPs finished. The completed WPs limit paths
-only when selected.
+Fix a bug or refactor within existing commitments using the usual tests and independent PR review.
+Add a regression test when needed. Leave the records alone if the promises and required checks still fit.
 
-| Plan | Completed WP | Coverage |
-| --- | --- | --- |
-| [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-001](.keelume/work/WP-001.toml) | Findings, status, comparison bases and receipt reuse |
-| [PLAN-001](.keelume/plans/PLAN-001.toml) | [WP-withdrawal-target](.keelume/work/WP-withdrawal-target.toml) | Catch a new withdrawal paired with the wrong decision |
-| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-002](.keelume/work/WP-002.toml) | Comparison details and visible violations in reports |
-| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report](.keelume/work/WP-report.toml) | Check report context, execution and evidence sources |
-| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-coverage](.keelume/work/WP-coverage.toml) | Required case sources and compact obligation counts |
-| [PLAN-002](.keelume/plans/PLAN-002.toml) | [WP-report-sources](.keelume/work/WP-report-sources.toml) | Protect original evidence and native outputs from report writes |
-| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-no-auto-receipts](.keelume/work/WP-no-auto-receipts.toml) | Check explicit inputs without automatic receipts |
-| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-evidence-map](.keelume/work/WP-evidence-map.toml) | Check report assignments against a producer map |
-| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-receipt-comparison](.keelume/work/WP-receipt-comparison.toml) | Compare one receipt without adding evidence |
-| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-junit-disabled](.keelume/work/WP-junit-disabled.toml) | Treat disabled JUnit cases as unexecuted |
-| [PLAN-evidence](.keelume/plans/PLAN-evidence.toml) | [WP-junit-identity](.keelume/work/WP-junit-identity.toml) | Keep JUnit case names independent of attribute order |
-| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-scope](.keelume/work/WP-scope.toml) | Show selected work, empty checks and unfinished prerequisites |
-| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-peer-visibility](.keelume/work/WP-peer-visibility.toml) | Keep active and named work visible and identify pinned receipt sources |
-| [PLAN-scope](.keelume/plans/PLAN-scope.toml) | [WP-parallel](.keelume/work/WP-parallel.toml) | Check shared requirements while limiting path authority to named WPs |
-| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-help](.keelume/work/WP-help.toml) | Discover commands offline and run the printed examples |
-| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-tool-handoff](.keelume/work/WP-tool-handoff.toml) | Keep tool inputs visible and interpret saved results |
-| [PLAN-help](.keelume/plans/PLAN-help.toml) | [WP-project-location](.keelume/work/WP-project-location.toml) | Locate project TOML errors without revealing values |
+For a new behavior whose loss would matter across releases, add one active invariant using existing
+checks. See [INV-cli-help](.keelume/invariants/INV-cli-help.toml). Name the behavior and the specific
+cases that distinguish success from failure. Use qualified case names to reduce accidental matches.
+Matching still permits suffixes. An invariant does not enforce positive and negative pairs, and an
+active exception can waive the whole invariant. Review the assertions and any waiver.
+Adding the invariant itself requires no Plan, work package (WP), decision or review record.
 
-At handoff, identify which checks must remain in the default selection. Prefer an invariant for lasting
-behavior. Before marking a Plan done, verify continued coverage of its commitments or record the owner's
-decision to change them. Completing a WP alone leaves its Plan active.
+When revising a commitment, update the original and follow the [authorization rules](docs/REQUIREMENTS.md#authorization-scope-and-decisions).
+Keep paired checks in existing [Plans](.keelume/plans/). Completing a [WP](.keelume/work/) leaves its
+Plan active. [Check both on the completing PR](#parallel-pull-requests). Before marking a Plan done,
+verify that its promises remain covered by default or record the owner's decision to change them.
+Preserve unresolved findings, deferred issues and the evidence supporting prior closures.
 
-Choose how to implement and test within the agreed constraints. Describe the observable behavior that
-must survive the change and how the checks distinguish success from failure. If a promise or its proof
-needs to change, surface that decision separately. Keep explicit project checks in force.
+### Existing decisions and reviews
 
 Use `decide` to record actual authority and reasons. New Plans and WPs need unscoped approval for the
 version that reaches the PR head. Use `review` after an independent reader checks the assertions and
@@ -114,7 +98,12 @@ the PR advisory collect evidence when it runs. Exit 2 can mean CONFLICT or INCOM
 verdict INCOMPLETE even with a VIOLATION such as `unauthorized_change`. Investigate failures and timeouts.
 
 When requirements or checks change, run `"$k" impact "$base" HEAD` at the checked-out PR head.
-One missing governance side makes impact unknown (exit 2). By default, `check` selects active Plans and WPs.
+One missing governance side makes impact unknown (exit 2). Compare the default obligations and required
+cases on both revisions too. A completed Plan can drop cases from the default check while `impact`
+shows unchanged definitions. A still-valid older decision can authorize a shorter list. Confirm the
+owner's intent for the actual change and [inspect the tests](#did-the-protection-change).
+
+By default, `check` selects active Plans and WPs.
 Explicit selectors replace that selection. For example, run `"$k" check --base "$base" --plan PLAN-001 --wp WP-001`
 separately to revisit adoption. This leaves out the other Plans and applies WP-001's old scope and review.
 Active invariants and global guards still apply.
@@ -178,7 +167,8 @@ Its `verified` includes eligible receipts, and `unresolved` excludes separate fi
 **Start with the saved result.** Check the [original exit and comparison](#what-travels-with-a-handoff)
 and the final status of the latest applicable native job. A lookup with `--head HEAD` can return an
 earlier PASS even after a local failure. Disregard old files on exit 3. To see what happened, read the report
-from that attempt. For a new judgment, check again with eligible receipts or verified native reports.
+from that attempt. A later `status` cannot tell you what an import proved. To judge only this batch
+of native reports, verify their origin, use `--no-auto-receipts` and omit both `--run` and explicit receipts.
 A run on edited product files can pass without leaving a receipt. Rerun the necessary checks when
 inputs change or you cannot establish that the evidence applies.
 
