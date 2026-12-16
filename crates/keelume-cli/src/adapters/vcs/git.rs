@@ -73,6 +73,10 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
         "rev-parse",
         "--show-toplevel",
         "--absolute-git-dir",
+        // A check can move the caller's subdirectory. Ask for paths from the work tree top.
+        "--is-inside-work-tree",
+        "--prefix",
+        "",
         // The absolute form can resolve a final index symlink. Keep its name too.
         "--git-path",
         "index",
@@ -89,8 +93,13 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
     let fields = paths.lines();
     #[cfg(not(windows))]
     let fields = paths.split_terminator('\n');
-    let [top, private, entry, index, objects] = fields.collect::<Vec<_>>()[..] else {
+    let [top, private, inside, entry, index, objects] = fields.collect::<Vec<_>>()[..] else {
         return Err("cannot resolve Git paths".to_owned());
+    };
+    let anchor = match inside {
+        "true" => Path::new(top),
+        "false" => dir,
+        _ => return Err("cannot resolve Git paths".to_owned()),
     };
     // One C-style quoted entry, so that Git splits the path at no colon or semicolon.
     let alternates = format!("\"{}\"", objects.replace('\\', "\\\\").replace('"', "\\\""));
@@ -98,7 +107,7 @@ pub(crate) fn worktree(dir: &Path) -> Result<Worktree, String> {
         top: top.into(),
         private: private.into(),
         index: index.into(),
-        index_entry: dir.join(entry),
+        index_entry: anchor.join(entry),
         alternates,
     })
 }

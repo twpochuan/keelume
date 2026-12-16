@@ -1,4 +1,4 @@
-//! P10b: output removal and publication preserve the index selected by Git.
+//! P10b and P10c: output removal and publication preserve the index selected by Git.
 
 use super::fixture::{AS_OF, CHECK, Demo, INV, PROJECT, Run, edit, emit, put};
 use super::{UNWRITTEN, WITH_PASS, files_under, receipts, reported, taken};
@@ -150,6 +150,94 @@ fn p10b_reports_may_replace_separate_links_but_not_the_index_entry() {
     assert_eq!(reported(&out, JSON), run.stdout);
     assert!(reported(&out, MD).contains("- verdict: PASS"));
     assert_eq!(taken(&demo), "emit.py\n");
+}
+
+#[cfg(unix)]
+fn moving_caller(name: &str) -> Demo {
+    let demo = Demo::new(name, false, |files| {
+        let body = "import os\nos.rename('out/wd', 'out/archive/wd')\n\
+                    shutil.copy('out/pass.xml', 'out/unit.xml')\n";
+        files.insert("emit.py", emit(body));
+    });
+    for dir in ["out/wd", "out/archive"] {
+        fs::create_dir(demo.dir.join(dir)).unwrap();
+    }
+    demo
+}
+
+#[cfg(unix)]
+#[test]
+fn p10c_moving_the_caller_cannot_redirect_index_protection() {
+    let demo = moving_caller("index-moved");
+    let out = demo.dir.join("out");
+    let index = staged(&demo, "index");
+    let before = fs::read(&index).unwrap();
+    let entry = Path::new("out/archive").join(JSON);
+    link_file(&index, demo.dir.join(&entry)).unwrap();
+
+    let args = [&CHECK[..], &AS_OF, &["--run", "--report-dir", ".."]].concat();
+    let run = demo
+        .scratch
+        .keelume(&out.join("wd"), &args, &[("GIT_INDEX_FILE", &entry)]);
+    assert_eq!(run.config_error(), CLASH);
+    assert_eq!(taken(&demo), "emit.py\n");
+    assert_eq!(fs::read_link(demo.dir.join(&entry)).unwrap(), index);
+    assert_eq!(fs::read(index).unwrap(), before);
+    assert_eq!(git(&demo, &entry, &["show", ":src/a.rs"]), b"staged only");
+    assert!(!fs::exists(out.join("archive").join(MD)).unwrap());
+    assert!(receipts(&demo.dir.join(".keelume")).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn p10c_moving_the_caller_cannot_select_an_unrelated_link() {
+    let demo = moving_caller("index-neighbor");
+    let out = demo.dir.join("out");
+    let index = staged(&demo, "index");
+    let before = fs::read(&index).unwrap();
+    fs::copy(&index, out.join(JSON)).unwrap();
+    link_file(out.join(JSON), out.join("archive/index")).unwrap();
+
+    let args = [
+        &CHECK[..],
+        &AS_OF,
+        &["--run", "--report-dir", out.to_str().unwrap()],
+    ]
+    .concat();
+    let run = demo.scratch.keelume(
+        &out.join("wd"),
+        &args,
+        &[("GIT_INDEX_FILE", Path::new("out/index"))],
+    );
+    run.report(0);
+    assert_eq!(reported(&out, JSON), run.stdout);
+    assert!(reported(&out, MD).contains("- verdict: PASS"));
+    assert_eq!(fs::read(index).unwrap(), before);
+    assert_eq!(receipts(&demo.dir.join(".keelume")).len(), 1);
+}
+
+#[test]
+fn p10c_an_external_caller_keeps_its_relative_index_entry() {
+    let demo = Demo::new("index-external", false, |_| {});
+    let outside = demo.dir.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    let index = staged(&demo, "index");
+    let entry = outside.join(JSON);
+    link_file(&index, &entry).unwrap();
+    let args = [&CHECK[..], &AS_OF, &["--head", "HEAD", "--report-dir", "."]].concat();
+    let run = demo.scratch.keelume(
+        &outside,
+        &args,
+        &[
+            ("GIT_DIR", &demo.dir.join(".git")),
+            ("GIT_WORK_TREE", &demo.dir),
+            ("GIT_INDEX_FILE", Path::new(JSON)),
+        ],
+    );
+    assert_eq!(run.config_error(), CLASH);
+    assert_eq!(fs::read_link(&entry).unwrap(), index);
+    assert_eq!(git(&demo, &entry, &["show", ":src/a.rs"]), b"staged only");
+    assert!(!fs::exists(outside.join(MD)).unwrap());
 }
 
 #[test]

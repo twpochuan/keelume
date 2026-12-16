@@ -87,6 +87,9 @@ Variants change `B`; `status` shows digests; `--as-of` is 2027-01-15. `check` is
   Protect a marker link used as the index, but allow the opposite direction. Opening an existing lock preserves it.
   C: without reports, an inaccessible native output gives `not_run`. An output below an existing index also fails.
   In both cases the next check runs and a later lookup cannot reuse the failed check's earlier pass.
+- P10c (CHECK-01, RUN-04) A check moves the caller's ignored subdirectory. C: an unrelated link at the new
+  location cannot block a safe report -> 0. N: the report would replace the relative index link -> 3, no new
+  reports or receipts. A pinned lookup from outside the work tree also protects the caller's index link.
 ## Execution, evidence and authorization
 - P11 (RUN-01, RUN-02, STORE-04, CHECK-08) C: `check --run --report-dir out/r` -> 0, `attempted`, `emit.py` once,
   `retained`, one receipt per STORE-04 unchanged on rerun and `out/r/keelume-report.json`, `.md` matching stdout in
