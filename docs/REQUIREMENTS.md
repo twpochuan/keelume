@@ -119,8 +119,8 @@ evidence/EV-<12 hex>.json  id check_id check_digest tree_sha execution_env(os ar
 - CHECK-01 `--base` defaults to `HEAD`, `--head` to `WORKTREE`: index, unstaged edits and untracked files
   hidden by neither Git nor `ignore` paths (which never hide tracked or staged files). `tree_sha` is the Git tree of the
   head's files but `.keelume/` and `.keelume-local.toml`. Read the in-repo root at both refs. Keep Git's selected index
-  byte-identical. Protect its entry, direct link target and initial and current resolved locations. Exit 3 if an
-  output, marker, receipt, report or lock would replace the index or create a file or directory at its missing path.
+  byte-identical. At each write, protect its entry, direct link target and initial and current resolved locations.
+  Exit 3 if an output, marker, receipt, report or lock would replace it or occupy its missing path (file or directory).
   Leave each missing parent of the selected index available as a directory. Compare missing names under the same
   existing ancestor by component using NFD, lowercase, uppercase and NFC on every host. For an existing index, protect
   the exact locations above. A static pinned check needs no index file. Before locking the work tree a run requires

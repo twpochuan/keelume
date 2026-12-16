@@ -457,11 +457,13 @@ Keep unrelated files and intermediate links out of the two report paths. A repor
 link. Keelume checks the named source and its resolved file, but a chain through that link can break.
 
 Keep Git's index, including any alternate `GIT_INDEX_FILE`, separate from outputs and governance files.
-In this checkout, `check` protects the selected entry and its initial and current targets from its
-scheduled outputs, attempt markers, reports, receipts and locks (exit 3 on conflict). Other commands
-can still write governance files and locks there. For missing paths, names that differ only in case
-or Unicode spelling can conflict even on a case-sensitive volume. Choose a distinct name and avoid
-chains of links through output paths.
+In this checkout, `check` protects the selected index entry and its direct link target at each write,
+along with the initial and current resolved index locations. Conflicting scheduled outputs, attempt
+markers, reports, receipts or locks cause exit 3. Keep intermediate links and previously selected
+aliases out of output paths. Replacing an intermediate link can leave Git unable to read the index
+even when its bytes survive. An unresolved chain can also block an unrelated report.
+Other commands can still write governance files and locks there. For missing paths, names that differ
+only in case or Unicode spelling can conflict even on a case-sensitive volume.
 
 Reused process IDs can collide with staging files left by an interrupted run. For report collisions,
 use a fresh report directory. Otherwise, verify that the staging entry is no longer in use before
