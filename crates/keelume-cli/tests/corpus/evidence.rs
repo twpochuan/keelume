@@ -206,13 +206,28 @@ fn junit_uses_only_plain_attributes_for_identity_and_execution() {
             }
         }
     }
-    write(&format!("{plain} status='notrun' result='suppressed'"), "");
-    let suppressed = repo.check(2, &PASS);
-    for i in [1, 2] {
+    // GoogleTest can report a skipped case without a skipped child.
+    for marker in [
+        "status='run' result='skipped'",
+        "status='notrun'",
+        "status='notrun' result='suppressed'",
+    ] {
+        write(&format!("{plain} {marker}"), "");
+        let report = repo.check(2, &PASS);
         assert_eq!(
-            suppressed["requirements"][i]["gaps"],
-            json!(["not_executed"])
+            report["inputs"][0]["counts"],
+            json!({"passed": 1, "failed": 0, "skipped": 1, "errors": 0})
         );
+        let rows = &report["requirements"];
+        assert_eq!(rows[0]["verdict"], "PASS");
+        for i in [1, 2] {
+            assert_eq!(rows[i]["verdict"], "INCOMPLETE");
+            assert_eq!(rows[i]["gaps"], json!(["not_executed"]));
+            assert_eq!(
+                rows[i]["matches"],
+                json!([{"input_index": 0, "outcome": "skip"}])
+            );
+        }
     }
     for attrs in [
         "x:name='ok' name='different' classname='demo'",
