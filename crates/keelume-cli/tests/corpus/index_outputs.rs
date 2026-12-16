@@ -169,7 +169,7 @@ fn p10b_protects_a_direct_index_target_that_is_itself_a_link() {
     link_file(target, &live).unwrap();
     assert_eq!(git(&demo, &live, &["show", ":src/a.rs"]), b"staged only");
     refused_before_run(&demo, &live, &SAVE);
-    assert!(out.join(JSON).is_symlink());
+    assert!(fs::symlink_metadata(out.join(JSON)).unwrap().is_symlink());
 }
 
 fn two_checks(name: &str) -> Demo {

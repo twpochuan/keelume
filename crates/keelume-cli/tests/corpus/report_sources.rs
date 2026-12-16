@@ -62,7 +62,7 @@ fn p11d_protects_the_input_link_and_its_target_but_allows_separate_links() {
     let trailing = format!("{MD}/");
     if fs::read(out.join(&trailing)).is_ok() {
         assert_eq!(check(&trailing).config_error(), CLASH);
-        assert!(out.join(MD).is_symlink());
+        assert!(fs::symlink_metadata(out.join(MD)).unwrap().is_symlink());
         assert_eq!(reported(&out, JSON), junit(""));
     }
     if same_entry {
