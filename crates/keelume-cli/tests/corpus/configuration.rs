@@ -244,6 +244,15 @@ fn help_examples_compare_the_previous_commit_and_require_the_named_cases() {
     for position in ["B", "HEAD"] {
         assert!(impact.contains(&repo.git(&["rev-parse", position])));
     }
+    for (command, code) in [("impact", 0), ("check", 2)] {
+        let default = repo.run(code, &[command, "--base", "B"]);
+        let explicit = repo.run(
+            code,
+            &[command, "--base", "B", "--head", "HEAD", "--format", "text"],
+        );
+        assert_eq!(default.stdout, explicit.stdout);
+        assert!(!default.stdout.starts_with(b"{"));
+    }
     repo.write("tests.xml", &junit(""));
     let pass: serde_json::Value = serde_json::from_str(&example("check", 0)).unwrap();
     assert_eq!(pass["verdict"], "PASS");

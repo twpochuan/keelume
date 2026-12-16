@@ -27,6 +27,7 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   `--format markdown`, a duplicate selector or `--evidence receipt=out/old.json`.
 - P01a (GEN-01, GEN-04) Outside Git with an empty PATH and `KEELUME_DIR` set, compare `-h` and `--help`
   globally and after each command -> 0, identical pages per pair and exact usage. `help check` -> 3.
+  Both command pages describe the defaults. Omitting `--head HEAD --format text` leaves both outputs unchanged.
   In the checkout, setting `KEELUME_DIR` on either product command -> 3.
 - P02 (GEN-01, GEN-03) On every native target, run `--version` and `-V` without Git -> 0, identical version
   and correct target lines. Add a second argument -> 3.
@@ -105,15 +106,20 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   `PASS` -> 0 with `pass`. A non-gating `PASS` or different schema -> 2. Schema 2 `VIOLATION` -> 1 even
   with `gating` false. Supply it with a gating pass -> 2 CONFLICT.
 - P15a (EVID-03) Both supported JUnit roots parse. Wrong root, DOCTYPE, malformed XML,
-  invalid UTF-8, Go test without package, event without action or CrateLens report without gating -> 3.
+  invalid UTF-8 (even in unused Go or CrateLens fields), Go test without package, event without action or
+  CrateLens report without gating -> 3. A matching non-ASCII case in UTF-8 XML -> 0. Change the declaration
+  to ISO-8859-1 so the same bytes name a different case -> 3, even beside a valid shard.
 - P15b (EVID-03) An ordinary Go log containing `(cached)` leaves an uncached pass intact. A cached package
   summary or stopping after a test pass before the package result -> 2 `not_executed`. A different package
   cannot supply a named result. A package failing after its only test passed -> 0 with a notice for the
   named requirement alone. Add a whole check -> 2 `not_executed`, no notice. Empty Go output has no cases.
+  Append a fresh `start` and successful package run without the required case after an unfinished pass -> 2.
+  Another package interleaved across the restart still uses its own result.
 - P15c (EVID-03) Append an unknown nonblank action with package and test to a complete Go pass -> 0.
   Replace the action with whitespace -> 3.
 - P15d (EVID-03, CHECK-10) A parent marker or `x:status="disabled"` alone leaves `ok` passing. On the case,
   `status="disabled"` or `status="disab&#108;ed"` -> 2 `not_executed` even without a skipped child.
+  `status="notrun"` together with `result="suppressed"` -> 2. Either alone or one prefixed -> 0.
   Error wins over disabled and failure wins over both. A separate pass conflicts with disabled.
 - P15e (EVID-03, GEN-03) Put conflicting extension attributes before or after the unqualified case attributes.
   A plain matching pair passes. A match only in `x:name` or `x:classname` -> 2 `missing_required_id`.

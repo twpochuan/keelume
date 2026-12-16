@@ -83,6 +83,23 @@ fn interleaved_go_tests_only_take_their_own_package_result() {
     let finished = format!(r#"{go}{{"Action":"pass","Package":"ex/a"}}"#);
     let cases = read(Format::GoTest, &finished).unwrap();
     assert_eq!(cases[0], ("ex/a".to_owned(), "TestX".to_owned(), "pass"));
+
+    let restarted = r#"{"Action":"pass","Package":"ex/a","Test":"Previous"}
+{"Action":"output","Package":"ex/a","Output":"ok  \tex/a\t(cached)\n"}
+{"Action":"pass","Package":"ex/b","Test":"Concurrent"}
+{"Action":"start","Package":"ex/a"}
+{"Action":"pass","Package":"ex/a","Test":"Current"}
+{"Action":"pass","Package":"ex/a"}
+{"Action":"pass","Package":"ex/b"}
+"#;
+    assert_eq!(
+        read(Format::GoTest, restarted),
+        expected(&[
+            ("ex/a", "Previous", "error"),
+            ("ex/b", "Concurrent", "pass"),
+            ("ex/a", "Current", "pass"),
+        ])
+    );
 }
 
 #[test]
@@ -152,7 +169,6 @@ fn go_test_output_with_a_line_that_is_no_event_is_malformed() {
     }
 }
 
-/// A CrateLens v2 report with the top-level fields in the order CrateLens writes them.
 #[test]
 fn a_go_package_that_fails_without_a_failed_test_is_not_hidden_by_a_longer_package_name() {
     let go = r#"{"Action":"fail","Package":"ex/a","Elapsed":0}

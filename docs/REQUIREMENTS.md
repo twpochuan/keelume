@@ -14,8 +14,9 @@ intent. A passing check covers only the declared requirements and the evidence p
 ## Command line and output
 
 - GEN-01 A sole `--help` or `-h` lists the two commands. Either flag alone after a command shows its syntax and
-  options. A sole `--version` or `-V` prints `keelume VERSION` and `Target: TRIPLE` on separate lines. These pages
-  work without Git, a project or a working network, even with `KEELUME_DIR` set. They exit 0.
+  options, including the default candidate and format. A sole `--version` or `-V` prints `keelume VERSION`
+  and `Target: TRIPLE` on separate lines. These pages work without Git, a project or a working network, even
+  with `KEELUME_DIR` set. They exit 0.
   Options take separate nonempty values in any order. Only `--evidence` can repeat. Arguments must be Unicode.
   Missing or unknown commands, positional arguments, malformed option pairs and extra flags exit 3 before
   Git runs. The sole diagnostic is `keelume: invalid arguments; see 'keelume --help'`.
@@ -80,18 +81,20 @@ intent. A passing check covers only the declared requirements and the evidence p
 
 - EVID-01 Read only this call's `--evidence CHECK=PATH` files. Split at the first `=`. CHECK may begin with
   `-` and must be declared by the candidate. Resolve relative paths from the invocation directory. Reject
-  unreadable or malformed reports, non-files and native reports over 16 MiB. An earlier invocation, an
-  untracked receipt or an unsupplied file contributes no evidence.
+  unreadable or malformed reports, non-files and native reports over 16 MiB. The entire report must be UTF-8.
+  An XML encoding declaration, if present, must specify UTF-8, ignoring ASCII case.
+  An earlier invocation, an untracked receipt or an unsupplied file contributes no evidence.
 - EVID-03 Read each native report using its declared format. Keep repeated results.
-  JUnit requires UTF-8 XML rooted at `testsuite` or `testsuites`, without a DOCTYPE. Use only each `testcase`
-  element's own unqualified `classname`, `name` and `status` attributes in any order. Use decoded values.
+  JUnit requires XML rooted at `testsuite` or `testsuites`, without a DOCTYPE. Use only each `testcase`
+  element's own unqualified `classname`, `name`, `status` and `result` attributes. Use decoded values.
   The identity is `[classname, name]` with absent classname treated as empty. Require a nonempty name.
-  A `failure` child fails, else `error` errors, else `skipped` or exactly `status="disabled"` skips, else pass.
+  A `failure` child fails, else `error` errors. Otherwise skip for `skipped`, `status="disabled"`, or both
+  `status="notrun"` and `result="suppressed"`. Other cases pass.
   Go reads `go test -json` events, one object per nonblank line. Require a nonblank `Action` and a nonempty
   `Package` except for build events without a test. Use `[Package, Test]`, including the full subtest name.
   A test's final action determines its result. An unfinished test or a pass without a final package action
-  errors. Treat passes replayed from a cached package or ending in a skipped package as skipped. A package
-  failure without a failed test adds a package error.
+  errors. A package `start` leaves any unfinished results from that package in error and starts a new run.
+  Passes in cached or skipped packages count as skipped. A package failure without a failed test adds an error.
   A CrateLens JSON object counts as one result. With `schema_version` 2, `gating` true and `verdict`
   `"PASS"` it passes. With schema 2 and `"VIOLATION"` it fails regardless of gating. Other well-formed
   combinations error. Require the three fields to be an unsigned integer, boolean and string respectively.

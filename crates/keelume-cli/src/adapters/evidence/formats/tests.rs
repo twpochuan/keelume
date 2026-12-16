@@ -198,6 +198,18 @@ fn junit_that_is_not_well_formed_or_declares_a_doctype_is_malformed() {
     ] {
         assert_eq!(read(Format::Junit, text), None, "{text}");
     }
+    for declaration in [
+        "<?xml version='1.0' encoding='us-ascii'?>",
+        "\u{feff}<?xml\tversion=\"1.0\" encoding = \"utf-16\"?>",
+    ] {
+        assert_eq!(
+            read(Format::Junit, &format!("{declaration}<testsuite/>")),
+            None
+        );
+    }
+    let stylesheet = r#"<?xml-stylesheet encoding="other" href="view.xsl"?>
+        <!-- encoding="other" --><testsuite encoding="other"/>"#;
+    assert_eq!(read(Format::Junit, stylesheet), Some(Vec::new()));
     let latin1 = b"<testsuites><testcase name=\"caf\xe9\"/></testsuites>";
     assert!(cases(&Format::Junit, latin1).is_none());
     let utf16: Vec<u8> = "<testsuites/>"
@@ -298,6 +310,14 @@ fn junit_distinguishes_unqualified_status_from_extension_attributes() {
         ("x:status='run' status='disabled'", "", "skip"),
         ("status='disabled' x:status='run'", "", "skip"),
         ("status='disab&#108;ed'", "", "skip"),
+        ("status='notrun'", "", "pass"),
+        ("result='suppressed'", "", "pass"),
+        ("status='notrun' x:result='suppressed'", "", "pass"),
+        ("x:status='notrun' result='suppressed'", "", "pass"),
+        ("status='notrun' result='Suppressed'", "", "pass"),
+        ("result='suppressed' status='notr&#117;n'", "", "skip"),
+        ("status='notrun' result='suppressed'", "<error/>", "error"),
+        ("status='notrun' result='suppressed'", "<failure/>", "fail"),
         ("status='run'", "<skipped/>", "skip"),
         ("status='disabled'", "<error/>", "error"),
         ("status='disabled'", "<skipped/><error/>", "error"),

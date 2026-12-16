@@ -16,6 +16,13 @@ The JUnit test includes two jobs that write identical passing XML but finish wit
 
 ## Capture the original in each CrateLens job
 
+This example targets the [CrateLens v0.1.3 driver](https://github.com/twpochuan/cratelens/blob/c4427d2ff30746b70d3243d6b3db4c80aa0ddec1/tests/stage1_self.py).
+Its renderer loop and arguments differ from later drivers using `--report-dir`. Review the new
+command and original files before adapting the example. Keep the exact command check.
+
+Check [the committed files](../README.md#record-a-lasting-behavior) at both endpoints before
+running the jobs. A project may ignore `.keelume/`. Commit only the intended public policy files.
+
 Use a trusted copy of the helper. Start from a clean candidate checkout with controlled ignored
 inputs and no inherited Git overrides. Unset `KEELUME_DIR`. Check submodule commits and inputs
 separately. A clean status can miss ignored files and edits hidden by index flags. Use Python

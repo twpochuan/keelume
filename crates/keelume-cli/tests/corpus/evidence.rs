@@ -148,6 +148,24 @@ fn junit_requires_both_original_identity_fields() {
     let pass = repo.check(0, &PASS);
     assert_eq!(pass["requirements"][2]["verdict"], "PASS");
     assert_eq!(pass["unlisted_failures"], json!(["unit"]));
+
+    // An ISO-8859-1 producer can write a different name with these same UTF-8 bytes.
+    repo.write(
+        INV,
+        &format!("{PROMISE}\n[verify.text]\ncheck='unit'\ncases=[['demo','caf\u{e9}']]\n"),
+    );
+    repo.commit("Require the original non-ASCII case");
+    let body = extra("<testcase classname='demo' name='caf\u{e9}'/>");
+    let xml = format!("\u{feff}<?xml version='1.0'\r\nencoding = 'uTf-8'?>{body}");
+    repo.write("out/pass.xml", &xml);
+    repo.check(0, &PASS);
+    repo.write(
+        "out/other.xml",
+        &xml.replace("\u{feff}", "").replace("uTf-8", "iso-8859-1"),
+    );
+    let other = ["--evidence", "unit=out/other.xml"];
+    repo.run(3, &[CHECK.as_slice(), &other].concat());
+    repo.run(3, &[CHECK.as_slice(), &PASS, &other].concat());
 }
 
 #[test]
@@ -187,6 +205,14 @@ fn junit_uses_only_plain_attributes_for_identity_and_execution() {
                 );
             }
         }
+    }
+    write(&format!("{plain} status='notrun' result='suppressed'"), "");
+    let suppressed = repo.check(2, &PASS);
+    for i in [1, 2] {
+        assert_eq!(
+            suppressed["requirements"][i]["gaps"],
+            json!(["not_executed"])
+        );
     }
     for attrs in [
         "x:name='ok' name='different' classname='demo'",
@@ -373,6 +399,11 @@ all = true
     let wrong = complete.replace("ex/demo", "ex/other");
     let subtest = complete.replace("TestOk", "TestParent/TestOk");
     let replay = format!("{pass}\n{cached}\n{finish}");
+    let start = r#"{"Action":"start","Package":"ex/demo"}"#;
+    let restarted = format!(
+        "{pass}\n{start}\n{}",
+        complete.replace("TestOk", "TestOther")
+    );
     // TestMain may fail after TestOk has passed.
     let failed = format!("{pass}\n{}", finish.replace("pass", "fail"));
     for (text, code, named, whole) in [
@@ -380,6 +411,12 @@ all = true
         (&wrong, 2, json!(["missing_required_id"]), json!([])),
         (&subtest, 2, json!(["missing_required_id"]), json!([])),
         (&replay, 2, json!(["not_executed"]), json!(["not_executed"])),
+        (
+            &restarted,
+            2,
+            json!(["not_executed"]),
+            json!(["not_executed"]),
+        ),
         (pass, 2, json!(["not_executed"]), json!(["not_executed"])),
         (&failed, 2, json!([]), json!(["not_executed"])),
         ("", 2, json!(["missing_required_id"]), json!(["no_cases"])),
@@ -391,6 +428,9 @@ all = true
         assert_eq!(rows[2]["gaps"], named);
         assert_eq!(rows[3]["gaps"], whole);
     }
+    let damaged = [b"{\"Time\":\"\xff\",".as_slice(), &complete.as_bytes()[1..]].concat();
+    std::fs::write(repo.path.join("out/go.json"), damaged).unwrap();
+    repo.run(3, &[CHECK.as_slice(), &args].concat());
     let bad = r#"{"Action":"  ","Package":"keelume-user-canary"}"#;
     repo.write("out/go.json", &format!("{complete}\n{bad}"));
     repo.run(3, &[CHECK.as_slice(), &args].concat());
@@ -429,6 +469,12 @@ fn cratelens_requires_a_gating_schema_two_pass() {
         json!(["contradictory_evidence", "failed_case"])
     );
     assert_eq!(row["matches"].as_array().unwrap().len(), 2);
+    std::fs::write(
+        repo.path.join("out/pass.json"),
+        b"{\"schema_version\":2,\"gating\":true,\"verdict\":\"PASS\",\"extra\":\"\xff\"}",
+    )
+    .unwrap();
+    repo.run(3, &[CHECK.as_slice(), &PASS, &arch].concat());
     repo.write(
         "out/pass.json",
         r#"{"schema_version": 2, "verdict": "keelume-secret-canary"}"#,

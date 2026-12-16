@@ -6,17 +6,42 @@ use std::collections::BTreeMap;
 
 /// The cases of an output in `format`, or `None` when it does not decode.
 pub(crate) fn cases(format: &Format, bytes: &[u8]) -> Option<Vec<CaseResult>> {
+    // Validate even fields that a reader ignores.
+    let text = std::str::from_utf8(bytes).ok()?;
     match format {
-        Format::Junit => junit(bytes),
-        Format::GoTest => go_test(bytes),
-        Format::CratelensV2 => cratelens(bytes),
+        Format::Junit => junit(text),
+        Format::GoTest => go_test(text),
+        Format::CratelensV2 => cratelens(text),
     }
 }
 
+/// Parse XML without a DOCTYPE or an alternate character encoding.
+fn utf8_xml(text: &str) -> Option<roxmltree::Document<'_>> {
+    let document = roxmltree::Document::parse(text).ok()?;
+    // roxmltree consumes text and ignores the declared byte encoding. A different
+    // encoding can give a different case name even when the bytes are valid UTF-8.
+    let start = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if let Some(rest) = start.strip_prefix("<?xml")
+        && rest.starts_with([' ', '\t', '\n', '\r'])
+        && let Some((_, attr)) = rest.split_once("?>")?.0.split_once("encoding")
+    {
+        let value = attr
+            .trim_ascii_start()
+            .strip_prefix('=')?
+            .split_ascii_whitespace()
+            .next()?;
+        if attr.contains("encoding")
+            || !(value.eq_ignore_ascii_case("'UTF-8'") || value.eq_ignore_ascii_case("\"UTF-8\""))
+        {
+            return None;
+        }
+    }
+    Some(document)
+}
+
 /// In JUnit XML from cargo-nextest, pytest or Vitest, either field can contain `::`.
-/// roxmltree refuses a DOCTYPE, so no entity is ever declared or expanded.
-fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
-    let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
+fn junit(text: &str) -> Option<Vec<CaseResult>> {
+    let document = utf8_xml(text)?;
     let root = document.root_element();
     if !root.has_tag_name("testsuite") && !root.has_tag_name("testsuites") {
         return None;
@@ -39,7 +64,9 @@ fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         );
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
         // A reporter can list an unexecuted case without a skipped child.
-        let disabled = plain("status") == Some("disabled");
+        let status = plain("status");
+        let disabled = status == Some("disabled")
+            || (status == Some("notrun") && plain("result") == Some("suppressed"));
         let outcome = match () {
             _ if has("failure") => Outcome::Fail,
             _ if has("error") => Outcome::Error,
@@ -72,15 +99,14 @@ struct Package {
     cached: bool,
 }
 
-fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
+fn go_test(text: &str) -> Option<Vec<CaseResult>> {
     let mut cases: Vec<CaseResult> = Vec::new();
     let mut packages = BTreeMap::<String, Package>::new();
     let mut errors = Vec::new();
-    let lines = bytes.split(|byte| *byte == b'\n');
-    for line in lines.filter(|line| !line.trim_ascii().is_empty()) {
+    for line in text.lines().filter(|line| !line.trim_ascii().is_empty()) {
         // serde would read a struct from an array of its fields too, which no event is.
-        line.trim_ascii_start().starts_with(b"{").then_some(())?;
-        let event: Event = serde_json::from_slice(line).ok()?;
+        line.trim_ascii_start().starts_with('{').then_some(())?;
+        let event: Event = serde_json::from_str(line).ok()?;
         let name = event.package;
         let action = event.action.as_str();
         if event.test.is_empty() && action.starts_with("build-") {
@@ -92,7 +118,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         }
         let state = packages.entry(name.clone()).or_default();
         if event.test.is_empty() {
-            if action == "output"
+            if action == "start" {
+                // A new run cannot finish an earlier one. Pending cases stay errors.
+                *state = Package::default();
+            } else if action == "output"
                 && let Some(time) = event.output.strip_prefix(&format!("ok  \t{name}\t"))
             {
                 state.cached = time.split_ascii_whitespace().next() == Some("(cached)");
@@ -149,9 +178,9 @@ struct Lens {
 
 /// A CrateLens report, a JSON object, as one case with an empty ID: passed on a gating schema 2
 /// `PASS`, failed on a schema 2 `VIOLATION` whether it gates or not, else errored.
-fn cratelens(bytes: &[u8]) -> Option<Vec<CaseResult>> {
-    bytes.trim_ascii_start().starts_with(b"{").then_some(())?;
-    let lens: Lens = serde_json::from_slice(bytes).ok()?;
+fn cratelens(text: &str) -> Option<Vec<CaseResult>> {
+    text.trim_ascii_start().starts_with('{').then_some(())?;
+    let lens: Lens = serde_json::from_str(text).ok()?;
     let outcome = match (lens.schema_version, lens.gating, lens.verdict.as_str()) {
         (2, true, "PASS") => Outcome::Pass,
         (2, _, "VIOLATION") => Outcome::Fail,

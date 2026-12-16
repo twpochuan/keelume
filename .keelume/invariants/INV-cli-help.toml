@@ -1,4 +1,4 @@
-statement = "Every command and option is discoverable offline. The printed examples work and the version identifies the build."
+statement = "Offline help shows every command, option and default. Its examples work and the version identifies the build."
 
 [verify.syntax]
 check = "tests"

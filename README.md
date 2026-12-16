@@ -91,9 +91,12 @@ check = "unit"
 cases = [["editor.files", "test_reject_overwrite"]]
 ```
 
-Commit the files. The same [fixture](tests/fixtures/dogfood) runs in this repository's CI.
-JUnit, `go test -json` and CrateLens reports are supported. No agent instructions, task records
-or access to a hosted service are required.
+Some projects ignore `.keelume/`. After committing, run
+`git ls-tree -r --full-tree --name-only HEAD -- .keelume` and confirm the configuration
+and every intended invariant are listed. This [example](tests/fixtures/dogfood) runs in CI.
+
+Keelume reads [JUnit, `go test -json` and CrateLens reports](docs/REQUIREMENTS.md#evidence) in UTF-8.
+No agent instructions, task records or access to a hosted service are required.
 
 ### Check a change
 

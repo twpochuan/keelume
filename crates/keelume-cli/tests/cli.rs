@@ -83,6 +83,8 @@ fn offline_help_matches_the_public_command_syntax() {
             .filter(|s| s.starts_with("--"))
             .collect();
         assert_eq!(labels(&page), flags);
+        assert!(page.contains("Defaults to HEAD"));
+        assert!(page.contains("text summary (default)"));
         actual.push(usage.to_owned());
     }
     public.sort_unstable();

@@ -52,7 +52,9 @@ out of the input set. The producers need the components listed [below](#checks).
 
 Use exact JUnit class and name, or Go package and test, in that order. Include every necessary
 negative case. Each verification intent selects one check. Repeat `--evidence` for complementary
-files. Use `all = true` for a whole report, including CrateLens. It checks what was supplied.
+files from the same attempt. Never concatenate retries. Older Go output may lack the `start`
+event that separates runs. Use `all = true` for a whole report, including CrateLens. It checks
+what was supplied.
 A different passing suite can satisfy it. Use specific cases to detect missing tests.
 
 For reports that travel between jobs, see the [optional producer and receiver](examples/README.md).
@@ -78,6 +80,12 @@ Record the actual revision. Inspect the old checklist before changing it.
 - Replace callers of old commands, local receipts and report directories. The only commands are
   `impact` and `check`. Migrate report consumers to [JSON schema 3](docs/REQUIREMENTS.md).
   Evidence maps still use schema 1. A v3 judgment or receipt is never native input.
+- Use UTF-8 reports. Omit the XML encoding declaration or specify UTF-8. An explicit
+  `us-ascii` declaration is rejected even for plain ASCII. Configure the producer accordingly.
+  A JUnit case with both `status="notrun"` and `result="suppressed"` counts as skipped, even
+  if a producer such as pytest uses that pair for custom data. Check the
+  [supported markers](docs/REQUIREMENTS.md#evidence) for your producer. Elements match by
+  local name. Avoid extensions that reuse `testcase`, `failure`, `error` or `skipped`.
 
 ### Reviewing protection
 
@@ -148,8 +156,9 @@ checked-out candidate's own promises to pass against that job's JUnit and CrateL
 This self-comparison cannot reveal a protection removed in that candidate. The independent
 [PR advisory](.github/workflows/advisory.yml) checks the actual PR base and head. Verify both
 producer exits, the diagnostics and final job outcomes, even when the workflow appears green.
-The advisory-reports artifact includes raw JUnit, CrateLens output and producer diagnostics.
-Use only public test data for this repository's workflows. The Linux job also uploads native-junit.
+The advisory-reports artifact keeps diagnostics and the native reports the producers emitted.
+A nonzero producer exit or missing `check.json` leaves no usable advisory verdict, even when
+`outcomes.md` shows `check 0`. Use public test data only. The Linux job also uploads native-junit.
 
 The [heldout gate](docs/CORPUS.md#heldout-gate) runs three pinned upstream projects and exactly
 three comparisons. Preserve commands, commits, versions and original report hashes. H-2 and H-3
