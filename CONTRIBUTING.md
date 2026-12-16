@@ -84,10 +84,15 @@ Record the actual revision. Inspect the old checklist before changing it.
   Evidence maps still use schema 1. A v3 judgment or receipt is never native input.
 - Use UTF-8 reports. Omit the XML encoding declaration or specify UTF-8. An explicit
   `us-ascii` declaration is rejected even for plain ASCII. Configure the producer accordingly.
-  A JUnit case with both `status="notrun"` and `result="suppressed"` counts as skipped, even
-  if a producer such as pytest uses that pair for custom data. Check the
-  [supported markers](docs/REQUIREMENTS.md#evidence) for your producer. Elements match by
-  local name. Avoid extensions that reuse `testcase`, `failure`, `error` or `skipped`.
+- JUnit now treats `status="notrun"` with or without `result="suppressed"` and
+  `status="run" result="skipped"` as skips even without a `skipped` child. This covers disabled
+  tests in GoogleTest 1.8.1 and runtime skips in 1.10.0. A lone `result="skipped"` still passes.
+  If you use [these markers](docs/REQUIREMENTS.md#evidence) for custom data, for example with
+  pytest xunit1, move that data to other attributes or properties. Elements match by local
+  name. Avoid extensions that reuse `testcase`, `failure`, `error` or `skipped`.
+- GoogleTest can skip tests during global setup yet report `status="run" result="completed"`.
+  Keelume cannot detect that skip. For required suites, make missing prerequisites fail a
+  native check or have the producer emit a skip for each affected case.
 
 ### Reviewing protection
 

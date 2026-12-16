@@ -89,11 +89,11 @@ intent. A passing check covers only the declared requirements and the evidence p
   element's own unqualified `classname`, `name`, `status` and `result` attributes. Use decoded values.
   Match XML elements by local name, ignoring namespace prefixes.
   The identity is `[classname, name]` with absent classname treated as empty. Require a nonempty name.
-  A `failure` child fails, else `error` errors. Otherwise skip for `skipped`, `status="disabled"`, or both
-  `status="notrun"` and `result="suppressed"`. Other cases pass.
+  A `failure` child fails, else an `error` child errors. Otherwise skip for a `skipped` child, `status="disabled"`,
+  `status="notrun"`, or `status="run"` with `result="skipped"`. Other cases pass.
   Go reads `go test -json` events, one object per nonblank line. Require a nonblank `Action` and a nonempty
   `Package` except for build events without a test. Use `[Package, Test]`, including the full subtest name.
-  A test's final action determines its result. An unfinished test or a pass without a final package action
+  Each test `pass`, `fail` or `skip` ends one occurrence. An unfinished test or a pass without a final package action
   errors. A package `start` leaves any unfinished results from that package in error and starts a new run.
   Passes in cached or skipped packages count as skipped. A package failure without a failed test adds an error.
   A CrateLens JSON object counts as one result. With `schema_version` 2, `gating` true and `verdict`

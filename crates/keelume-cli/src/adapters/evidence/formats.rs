@@ -63,14 +63,13 @@ fn junit(text: &str) -> Option<Vec<CaseResult>> {
             name.to_owned(),
         );
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
-        // A reporter can list an unexecuted case without a skipped child.
-        let status = plain("status");
-        let disabled = status == Some("disabled")
-            || (status == Some("notrun") && plain("result") == Some("suppressed"));
-        let outcome = match () {
+        let outcome = match plain("status") {
             _ if has("failure") => Outcome::Fail,
             _ if has("error") => Outcome::Error,
-            _ if has("skipped") || disabled => Outcome::Skip,
+            _ if has("skipped") => Outcome::Skip,
+            // Older GoogleTest reports can mark a skip with attributes alone.
+            Some("disabled" | "notrun") => Outcome::Skip,
+            Some("run") if plain("result") == Some("skipped") => Outcome::Skip,
             _ => Outcome::Pass,
         };
         cases.push(CaseResult { id, outcome });

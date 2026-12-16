@@ -121,8 +121,11 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   Replace the action with whitespace -> 3.
 - P15d (EVID-03, CHECK-10) A parent marker or `x:status="disabled"` alone leaves `ok` passing. On the case,
   `status="disabled"` or `status="disab&#108;ed"` -> 2 `not_executed` even without a skipped child.
-  `status="notrun"` together with `result="suppressed"` -> 2. Either alone or one prefixed -> 0.
-  Error wins over disabled and failure wins over both. A separate pass conflicts with disabled.
+  `status="notrun"` -> 2 `not_executed` regardless of `result`, even if absent.
+  `x:status="notrun"` or `result="suppressed"` alone or together -> 0.
+  `status="run" result="skipped"` -> 2 `not_executed`. Reverse the order or encode a letter -> same result.
+  Omit either attribute of that pair or prefix one with `x:` -> 0.
+  Error wins over a skip and failure wins over both. A separate pass conflicts with each skip marker.
 - P15e (EVID-03, GEN-03) Put conflicting extension attributes before or after the unqualified case attributes.
   A plain matching pair passes. A match only in `x:name` or `x:classname` -> 2 `missing_required_id`.
   Missing or empty plain name -> 3. Swapping only prefixed names cannot redirect a failure to another case.
