@@ -1,5 +1,6 @@
 """The heldout gate of docs/CORPUS.md: three pinned public projects in one Git checkout, their
-own test tools run on them unmodified, then exactly three calls of the compiled keelume binary.
+own test tools and exactly three calls of the compiled keelume binary. H-2 and H-3 reuse some
+H-1 reports as unbound inputs. Each producer records its actual commit.
 
     python tests/heldout.py produce DIR          # compose DIR/work and run every producer
     python tests/heldout.py judge DIR KEELUME    # print the record, then make H-1, H-2 and H-3
@@ -30,7 +31,7 @@ from test_dogfood import check_fixture, check_report, clean_environment, expect,
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "heldout"
 REPOSITORY = FIXTURE.parents[2]
-# Raw outputs live under hexyl's ignored /target, so they never change `tree_sha`.
+# Raw outputs stay under hexyl's ignored /target across all three commits.
 OUT = "target/heldout"
 # prefix, repository, tag, commit, tree of that commit. hexyl is at the top, where both Rust
 # producers find its Cargo workspace; the others keep their trees under a prefix.
@@ -54,9 +55,9 @@ VERSIONS = {"git": ["git", "--version"], "rustc": ["rustc", "--version"],
 DEFECT = ("go/humanize/ordinals.go", '\t\t\tsuffix = "st"\n', '\t\t\tsuffix = "th"\n')
 DESELECT = "--deselect=tests/test_markupsafe.py::test_adding[markupsafe._native]"
 GO_PACKAGES = {"github.com/dustin/go-humanize", "github.com/dustin/go-humanize/english"}
-ORDINALS = "gotest:github.com/dustin/go-humanize::TestOrdinals"
-ADDING = "pytest:tests.test_markupsafe::test_adding[markupsafe._native]"
-SPEEDUPS = "pytest:tests.test_markupsafe::test_adding[None]"
+ORDINALS = ["github.com/dustin/go-humanize", "TestOrdinals"]
+ADDING = ["tests.test_markupsafe", "test_adding[markupsafe._native]"]
+SPEEDUPS = ["tests.test_markupsafe", "test_adding[None]"]
 # Producer configuration outside every project, copied beside the checkout.
 CONFIGS = ("nextest.toml", "hexyl-policy.toml")
 STAMP = "2026-12-11T00:00:00Z"
@@ -77,13 +78,17 @@ CALLS = {"H-1": (RUST | {"pytest": "pytest-h1", "gotest": "gotest-h1"}, 0, "PASS
 INPUT_COUNTS = {"nextest": (50, 0, 0), "cratelens": (1, 0, 0), "pytest-h1": (39, 0, 39),
                 "pytest-h3": (38, 0, 39), "gotest-h1": (32, 0, 0), "gotest-h2": (31, 1, 0),
                 "gotest-h3": (0, 0, 32)}
+# SHA-256 of the sorted native identities (intent, check, format, case), fixed independently
+# of the candidate fixture. Dropping an invariant or replacing a case must fail the gate.
+BASE_CASES = "b1c7210abbd15b989cb0e060a0e1f1ddaa7bce06f4ffb68bb440d808450a43b6"
+H3_CASES = "f1a63c580d45bfa71ac0ee352f2e23f3647e0a4aa2cfc4eea1e4d5a17ca9ed35"
 
 
-def git(work, *args, stdin=None):
+def git(work, *args):
     """Git in the composed checkout, free of the host's settings, with a fixed identity and date."""
     command = ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0",
                "-c", "commit.gpgsign=false", *args]
-    return subprocess.run(command, cwd=work, env=clean_environment() | GIT, input=stdin, check=True,
+    return subprocess.run(command, cwd=work, env=clean_environment() | GIT, check=True,
                           capture_output=True, text=True).stdout.strip()
 
 
@@ -92,10 +97,8 @@ def sha256(path):
 
 
 def compose(work):
-    """One repository with every project's pinned tree, unchanged, the root as `.keelume/` and a
-    side branch `h3` whose one more commit adds the H-3 invariant. Returns the commits and the
-    product tree, which is the expected `tree_sha` of a clean checkout of either."""
-    git(work, "init", "-q", "-b", "heldout")
+    """H-2 and H-3 each change just one file from H-1, in separate commits."""
+    git(work, "init", "-q", "-b", "H-1")
     for prefix, url, _, commit, tree in PROJECTS:
         git(work, "fetch", "-q", "--depth=1", "--no-tags", url, commit)
         expect(git(work, "rev-parse", f"{commit}^{{tree}}") == tree, f"{url}: not the pinned tree")
@@ -112,22 +115,22 @@ def compose(work):
                           for ref in (PROJECTS[0][3], "HEAD"))
     added = {line.split("\t")[1] for line in composed - upstream}
     expect(upstream <= composed and added == {".keelume", "go", "python"}, "hexyl's tree changed")
-    product = "\n".join(line for line in composed if not line.endswith("\t.keelume")) + "\n"
-    git(work, "checkout", "-q", "-b", "h3")
-    shutil.copy(FIXTURE / "h3" / "INV-PYTHON-SPEEDUPS.toml", work / ".keelume" / "invariants")
-    git(work, "add", ".keelume")
-    git(work, "commit", "-q", "-m", "Require the case that markupsafe skips")
-    git(work, "checkout", "-q", "heldout")
-    return {"heldout": git(work, "rev-parse", "heldout"), "h3": git(work, "rev-parse", "h3"),
-            "product_tree": git(work, "mktree", stdin=product)}
-
-
-def inject(work):
-    """Applies the H-2 defect to the work tree; `git checkout -- <path>` takes it out again."""
+    git(work, "checkout", "-q", "-b", "H-2")
     name, old, new = DEFECT
     text = (work / name).read_text(encoding="utf-8")
     expect(text.count(old) == 1, f"{name}: the line to edit is not there exactly once")
     (work / name).write_text(text.replace(old, new), encoding="utf-8")
+    git(work, "commit", "-q", "-m", "Break the ordinal suffix", "--", name)
+
+    git(work, "checkout", "-q", "-b", "H-3", "H-1")
+    added = ".keelume/invariants/INV-PYTHON-SPEEDUPS.toml"
+    shutil.copyfile(FIXTURE / "h3" / Path(added).name, work / added)
+    git(work, "add", added)
+    git(work, "commit", "-q", "-m", "Require the case that markupsafe skips")
+    git(work, "checkout", "-q", "H-1")
+    for head, path in [("H-2", name), ("H-3", added)]:
+        expect(git(work, "diff", "--name-only", "H-1", head) == path, f"unexpected {head} edit")
+    return {head: git(work, "rev-parse", head) for head in CALLS}
 
 
 def events(path):
@@ -137,7 +140,7 @@ def events(path):
 def outcome(path, entry):
     """`absent`, `passed`, or the first of `failure`, `error` and `skipped` that the one JUnit
     case named in full by `entry` holds."""
-    classname, _, name = entry.partition(":")[2].partition("::")
+    classname, name = entry
     cases = [case for case in ElementTree.parse(path).iter("testcase")
              if (case.get("classname"), case.get("name")) == (classname, name)]
     expect(len(cases) <= 1, f"{path.name}: {entry} is reported twice")
@@ -146,7 +149,7 @@ def outcome(path, entry):
     return "absent" if not cases else (found + ["passed"])[0]
 
 
-def preconditions(work, outputs):
+def preconditions(work, outputs, base):
     """What each call relies on, read from the outputs only: the defect fails TestOrdinals
     alone, only the rerun is cached in both Go packages, the deselected case is absent, the
     required case is skipped, CrateLens applied the policy, gates and passes, and no producer
@@ -154,7 +157,7 @@ def preconditions(work, outputs):
     go = {name: events(work / path) for name, path in outputs.items() if name.startswith("gotest")}
     failed = {(e["Package"], e["Test"]) for e in go["gotest-h2"]
               if e["Action"] == "fail" and "Test" in e}
-    expect(failed == {("github.com/dustin/go-humanize", "TestOrdinals")},
+    expect(failed == {tuple(ORDINALS)},
            f"the defect fails {sorted(failed)}")
     for name, packages in [("gotest-h1", set()), ("gotest-h2", set()), ("gotest-h3", GO_PACKAGES)]:
         finished = {e["Package"] for e in go[name]
@@ -171,6 +174,7 @@ def preconditions(work, outputs):
     lens = json.loads((work / outputs["cratelens"]).read_text(encoding="utf-8"))
     shown = (lens["schema_version"], lens["gating"], lens["verdict"], lens["rule_ids"])
     expect(shown == (2, True, "PASS", ["no-child-process"]), f"CrateLens reports {shown}")
+    expect(lens["execution"]["checked_sha"] == base, "CrateLens did not check H-1")
     expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
            "a producer changed the work tree")
 
@@ -179,41 +183,43 @@ def produce(top):
     check_fixture(FIXTURE)
     work = top / "work"
     work.mkdir(parents=True)
-    for name in CONFIGS:  # the root names each as ../<name>
+    for name in CONFIGS:
         shutil.copyfile(FIXTURE / name, top / name)
     composed = compose(work)
-    checks = tomllib.loads((work / ".keelume/keelume.toml").read_text(encoding="utf-8"))["checks"]
     (work / OUT).mkdir(parents=True)
     runs = []
     environment = clean_environment() | PRODUCER_ENV
 
     def run(name, check, argv, code, output):
-        # A producer without `output` prints into its file through its stdout descriptor; a
-        # declared `output` is renamed so that each run keeps its own bytes.
-        declared = checks[check].get("output")
-        with (work / output).open("xb") if declared is None else nullcontext() as sink:
-            exit_code = subprocess.run(argv, cwd=work, env=environment,
-                                       stdout=sink).returncode
+        stdout = check in {"cratelens", "gotest"}
+        with (work / output).open("xb") if stdout else nullcontext() as sink:
+            exit_code = subprocess.run(argv, cwd=work, env=environment, stdout=sink).returncode
         expect(exit_code == code, f"{name}: exit {exit_code}, expected {code}")
-        if declared not in (None, output):
-            os.replace(work / declared, work / output)
+        if check == "pytest":
+            os.replace(work / OUT / "pytest.xml", work / output)
         runs.append({"name": name, "check": check, "argv": argv, "exit": exit_code,
+                     "commit": git(work, "rev-parse", "HEAD"),
                      "output": output, "sha256": sha256(work / output)})
 
-    command = {name: check["command"] for name, check in checks.items()}
-    rerun = [argument for argument in command["gotest"] if argument != "-count=1"]
-    run("nextest", "nextest", command["nextest"], 0, checks["nextest"]["output"])
-    run("cratelens", "cratelens", command["cratelens"], 0, f"{OUT}/cratelens.json")
-    run("pytest-h1", "pytest", command["pytest"], 0, f"{OUT}/pytest-h1.xml")
-    run("gotest-h1", "gotest", command["gotest"], 0, f"{OUT}/gotest-h1.json")
-    inject(work)
-    run("gotest-h2", "gotest", command["gotest"], 1, f"{OUT}/gotest-h2.json")
-    git(work, "checkout", "--", DEFECT[0])
-    run("pytest-h3", "pytest", [*command["pytest"], DESELECT], 0, f"{OUT}/pytest-h3.xml")
+    nextest = ["cargo", "nextest", "run", "--locked", "--config-file", "../nextest.toml",
+               "--profile", "heldout"]
+    lens = ["cratelens", "check", "--config", "../hexyl-policy.toml", "--format", "json"]
+    pytest = ["python", "-m", "pytest", f"--junitxml={OUT}/pytest.xml", "python/markupsafe/tests"]
+    go = ["go", "-C", "go/humanize", "test", "-json"]
+    uncached = [*go, "-count=1", "./..."]
+    run("nextest", "nextest", nextest, 0, "target/nextest/heldout/junit.xml")
+    run("cratelens", "cratelens", lens, 0, f"{OUT}/cratelens.json")
+    run("pytest-h1", "pytest", pytest, 0, f"{OUT}/pytest-h1.xml")
+    run("gotest-h1", "gotest", uncached, 0, f"{OUT}/gotest-h1.json")
+    git(work, "checkout", "-q", "H-2")
+    run("gotest-h2", "gotest", uncached, 1, f"{OUT}/gotest-h2.json")
+    git(work, "checkout", "-q", "H-3")
+    run("pytest-h3", "pytest", [*pytest, DESELECT], 0, f"{OUT}/pytest-h3.xml")
     # Only a run without -count stores results in Go's test cache, which the next one replays.
-    run("gotest-warm", "gotest", rerun, 0, f"{OUT}/gotest-warm.json")
-    run("gotest-h3", "gotest", rerun, 0, f"{OUT}/gotest-h3.json")
-    preconditions(work, {run["name"]: run["output"] for run in runs})
+    run("gotest-warm", "gotest", [*go, "./..."], 0, f"{OUT}/gotest-warm.json")
+    run("gotest-h3", "gotest", [*go, "./..."], 0, f"{OUT}/gotest-h3.json")
+    git(work, "checkout", "-q", "H-1")
+    preconditions(work, {run["name"]: run["output"] for run in runs}, composed["H-1"])
 
     versions = {}
     for tool, argv in VERSIONS.items():
@@ -232,50 +238,43 @@ def produce(top):
     (work / OUT / "record.json").write_text(text, encoding="utf-8")
 
 
-def surfaces(work):
-    """Each obligation of the checked-out root, `<INV>/<surface>`, to its check list."""
-    entries = {}
-    for path in sorted((work / ".keelume" / "invariants").glob("INV-*.toml")):
-        invariant = tomllib.loads(path.read_text(encoding="utf-8"))
-        for surface, listed in invariant["surface_checks"].items():
-            entries[f"{invariant['id']}/{surface}"] = listed
-    return entries
+def check_inputs(call, inputs, runs):
+    """Each file counts once even when named cases overlap a whole check."""
+    given, _, _, total = CALLS[call]
+    fields = ("passed", "failed", "skipped")
+    wanted = []
+    for check, name in sorted(given.items()):
+        counts = dict(zip(fields, INPUT_COUNTS[name]), errors=0)
+        wanted.append({"check_id": check, "raw_sha256": runs[name]["sha256"],
+                       "source": "unbound_import", "counts": counts})
+    expect(inputs == wanted, f"{call}: unexpected inputs {inputs}, expected {wanted}")
+    actual = tuple(sum(row["counts"][field] for row in inputs) for field in fields)
+    expect(actual == total, f"{call}: totals {actual}, expected {total}")
 
 
-def view(report):
-    """Read the input assignments and each obligation's citations independently."""
-    def counts(row):
-        return tuple(row["counts"][key] for key in ("passed", "failed", "skipped"))
-
-    inputs = [(row["check_id"], row["raw_sha256"], row["source"], row["receipt_relation"], counts(row))
-              for row in report["inputs"]]
-    obligations = sorted((item["id"], item["verdict"], item["input_indices"],
-                          sorted((gap["code"], gap["id"]) for gap in item["missing"]))
-                         for item in report["obligations"])
-    return counts(report), inputs, obligations
-
-
-def expected(call, entries, runs):
-    """Each check has one native import. Each obligation cites its checks even with gaps."""
-    given, _, _, counts = CALLS[call]
-    inputs = [(check, runs[name]["sha256"], "unbound_import", None, INPUT_COUNTS[name])
-              for check, name in sorted(given.items())]
+def check_requirements(call, rows):
+    """Verify the complete inventory before checking the result and source of each row."""
+    given = CALLS[call][0]
     indices = {check: index for index, check in enumerate(sorted(given))}
-    others = {}
-    if call == "H-2":
-        others["INV-GO/ordinals"] = ("VIOLATION", [("failed_case", ORDINALS)])
-    if call == "H-3":
-        for key, listed in entries.items():
-            if key.startswith("INV-GO/"):  # a cached package ran none of its tests now
-                others[key] = ("INCOMPLETE", sorted(("not_executed", entry) for entry in listed))
-        others["INV-PYTHON/concatenation"] = ("INCOMPLETE", [("missing_required_id", ADDING)])
-        others["INV-PYTHON-SPEEDUPS/speedups"] = ("INCOMPLETE", [("not_executed", SPEEDUPS)])
-    obligations = []
-    for key, listed in sorted(entries.items()):
-        verdict, gaps = others.get(key, ("PASS", []))
-        cited = sorted({indices[entry.partition(":")[0]] for entry in listed})
-        obligations.append((key, verdict, cited, gaps))
-    return counts, inputs, obligations
+    identities = sorted((r["id"], r["check_id"], r["format"], r["case"]) for r in rows)
+    whole = sum(r["case"] is None for r in rows)
+    named, digest = (16, H3_CASES) if call == "H-3" else (15, BASE_CASES)
+    expect((len(rows) - whole, whole) == (named, 2), f"{call}: expected {named} named and 2 whole")
+    raw = json.dumps(identities, separators=(",", ":")).encode()
+    expect(hashlib.sha256(raw).hexdigest() == digest, f"{call}: changed requirements {identities}")
+
+    for row in rows:
+        check, case = row["check_id"], row["case"]
+        verdict, outcome, gaps = "PASS", "pass", []
+        if call == "H-2" and case == ORDINALS:
+            verdict, outcome, gaps = "VIOLATION", "fail", ["failed_case"]
+        elif call == "H-3" and case == ADDING:
+            verdict, outcome, gaps = "INCOMPLETE", None, ["missing_required_id"]
+        elif call == "H-3" and (check == "gotest" or case == SPEEDUPS):
+            verdict, outcome, gaps = "INCOMPLETE", "skip", ["not_executed"]
+        matches = [] if outcome is None else [{"input_index": indices[check], "outcome": outcome}]
+        shown = row["verdict"], row["matches"], row["gaps"]
+        expect(shown == (verdict, matches, gaps), f"{call}: unexpected result {row}")
 
 
 def absolute(value):
@@ -297,9 +296,11 @@ def judge(top, keelume):
     record["keelume"] = {"version": manifest["workspace"]["package"]["version"],
                          "sha256": sha256(keelume)}
     runs = {run["name"]: run for run in record["runs"]}
+    commits = record["composed"]
     record["calls"] = {}
     for call, (given, *_) in CALLS.items():
-        argv = ["keelume", "check", "--format", "json"]
+        argv = ["keelume", "check", "--base", commits["H-1"], "--head", commits[call],
+                "--format", "json"]
         for check, name in given.items():
             argv += ["--evidence", f"{check}={runs[name]['output']}"]
         record["calls"][call] = argv
@@ -311,48 +312,37 @@ def judge(top, keelume):
     environment = isolated_environment(top / "home")
     places = [str(top), str(Path.home()), str(REPOSITORY), str(keelume.parent),
               *filter(None, map(os.environ.get, ("RUNNER_TEMP", "GITHUB_WORKSPACE")))]
-    expect(git(work, "rev-parse", "HEAD") == record["composed"]["heldout"], "HEAD is not heldout")
+    expect(git(work, "rev-parse", "HEAD") == commits["H-1"], "HEAD is not H-1")
     expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
            "the work tree is not clean before the first call")
-    reports = {}
     for call, (_, code, verdict, _) in CALLS.items():
-        if call == "H-2":
-            inject(work)
-        if call == "H-3":
-            git(work, "checkout", "-q", "h3")
         argv = record["calls"][call]
         result = subprocess.run([str(keelume), *argv[1:]], cwd=work, env=environment,
                                 capture_output=True, text=True, timeout=60)
-        if call == "H-2":
-            git(work, "checkout", "--", DEFECT[0])
         print(f"$ {' '.join(argv)}\n{result.stdout}{result.stderr}exit {result.returncode}\n")
         (work / OUT / f"{call}.json").write_text(result.stdout, encoding="utf-8")
         expect(result.returncode == code and result.stderr == "",
                f"{call}: exit {result.returncode}, not {code}, or a diagnostic")
         expect(not any(place in result.stdout for place in places), f"{call}: shows a local path")
-        report = reports[call] = check_report(result.stdout)
+        report = check_report(result.stdout)
         expect(not absolute(report), f"{call}: shows the absolute paths {absolute(report)}")
-        header = (report["trust_tier"], report["governance_changes"], report["verdict"],
-                  report["findings"], report["notices"], report["evidence_map_sha256"],
-                  report["rejected_receipts"])
-        expect(header == ("advisory-in-repo", [], verdict, [], [], None, []), f"{call}: shows {header}")
-        base = record["composed"]["h3" if call == "H-3" else "heldout"]
-        expect(report["comparison"] == {"base_sha": base, "head_sha": None, "base_explicit": False,
-                                        "head_explicit": False, "receipt_reference_sha": base,
-                                        "external_base_sha": None, "base_policy_present": True},
-               f"{call}: unexpected comparison")
-        expect(report["selection"] == {"mode": "default", "targets": []}, f"{call}: wrong selection")
-        expect(report["execution"] == {"run": "not_requested", "auto_receipts_enabled": True,
-                                       "checks": []}, f"{call}: unexpected execution")
-        shown, wanted = view(report), expected(call, surfaces(work), runs)
-        expect(shown == wanted, f"{call}: shows\n{shown}\nnot\n{wanted}")
+        header = (report["verdict"], report["evidence_verdict"], report["unlisted_failures"],
+                  report["evidence_map_sha256"])
+        expect(header == (verdict, verdict, [], None), f"{call}: shows {header}")
+        expect(report["comparison"] == {"base_sha": commits["H-1"], "head_sha": commits[call],
+                                        "base_configured": True, "head_configured": True,
+                                        "project_id": "heldout"}, f"{call}: unexpected comparison")
+        added = {"id": "INV-PYTHON-SPEEDUPS/speedups", "check_id": "pytest",
+                 "format": "junit", "case": SPEEDUPS}
+        impact = {"needs_review": False, "removed_invariants": [], "removed": [],
+                  "changed_statements": [], "added": [added] if call == "H-3" else [],
+                  "added_invariants": ["INV-PYTHON-SPEEDUPS"] if call == "H-3" else []}
+        expect(report["impact"] == impact, f"{call}: unexpected impact {report['impact']}")
+        check_inputs(call, report["inputs"], runs)
+        check_requirements(call, report["requirements"])
+        expect(git(work, "rev-parse", "HEAD") == commits["H-1"], f"{call}: changed HEAD")
         expect(git(work, "status", "--porcelain", "--untracked-files=all") == "",
                f"{call}: a file changed in the work tree")
-
-    one, two, three = reports.values()
-    product = record["composed"]["product_tree"]
-    expect(one["tree_sha"] == three["tree_sha"] == product != two["tree_sha"], "tree_sha")
-    expect(one["policy_digest"] == two["policy_digest"] != three["policy_digest"], "policy_digest")
     print("Heldout gate passed.")
 
 

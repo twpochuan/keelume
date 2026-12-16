@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0035"
-action = "approve"
-target = "WP-junit-identity"
-target_revision = 1
-target_digest = "4a0a649a14b6081e4979917a21ee75782bd390e9d0a60e7b9b66d27c4354d29f"
-by = "evidence-agent"
-reason = "Limit delivery to unqualified JUnit case attributes, regression tests, the CLI contract and migration guidance. Preserve closure and element rules."

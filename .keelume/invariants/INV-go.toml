@@ -1,0 +1,14 @@
+statement = "A Go test needs a result from its own package. Cached passes and incomplete runs leave gaps."
+
+[verify.packages]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::go_needs_the_exact_package_and_an_uncached_finish"],
+  ["keelume-cli", "adapters::evidence::formats::tests::go::interleaved_go_tests_only_take_their_own_package_result"],
+]
+
+[verify.errors]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "summary::go_package_errors_do_not_disappear_behind_named_passes"],
+]

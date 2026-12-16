@@ -28,6 +28,12 @@ def report(host=HOST):
 
     settings = {"id": RULE, "from": "**", "include_tests": False, "roots": [ENTRY], "severity": "error"}
     policy = {"rules": {RULE: {"kind": "unreferenced", "settings": settings}}, "waivers": []}
+    for crate in ("core", "model"):
+        name = f"pure-{crate}"
+        targets = ["std::fs::**", "std::process::**", "std::env::**",
+                   "std::time::**", "std::io::**", "std::thread::**"]
+        settings = {"id": name, "from": f"keelume_{crate}::**", "to": targets}
+        policy["rules"][name] = {"kind": "forbid", "settings": settings}
     data = dict(passed(), schema_version=2, gating=True, policy_snapshot=policy, scenarios={})
     for name in ("dev", "release"):
         scenario = passed()
@@ -90,6 +96,32 @@ class ReportTest(unittest.TestCase):
                 del config[key]
                 with self.subTest(profile=profile, missing=key), self.assertRaises((KeyError, ValueError)):
                     check_report(data, HOST, SHA)
+
+    def test_purity_rules_can_be_strengthened_but_not_weakened_or_waived(self):
+        for name, wrong_source in [("pure-core", "keelume_model::**"), ("pure-model", "keelume_core::**")]:
+            data = report()
+            policy = data["policy_snapshot"]
+            rules = policy["rules"]
+            rule = rules[name]
+            settings = rule["settings"]
+            with self.subTest(missing=name), patch.dict(rules), self.assertRaises((KeyError, ValueError)):
+                del rules[name]
+                check_report(data, HOST, SHA)
+            for row, key, value in [
+                (rule, "kind", "gateway"), (settings, "id", "other"), (settings, "from", wrong_source),
+                (settings, "to", dict.fromkeys(settings["to"])),
+                (policy, "waivers", [{"rule": name, "scenario": "release"}]),
+            ]:
+                with self.subTest(rule=name, key=key), patch.dict(row, {key: value}), self.assertRaises(ValueError):
+                    check_report(data, HOST, SHA)
+            targets = settings["to"]
+            for target in targets:
+                remaining = [item for item in targets if item != target]
+                with self.subTest(rule=name, missing=target), patch.dict(settings, to=remaining):
+                    with self.assertRaises(ValueError):
+                        check_report(data, HOST, SHA)
+            settings.update(to=["std::sync::**", *reversed(targets)], reason="Stricter boundary")
+            check_report(data, HOST, SHA)
 
     def test_reject_weaker_reachability_or_waivers(self):
         for field, value in [

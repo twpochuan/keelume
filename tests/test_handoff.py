@@ -48,11 +48,7 @@ class HandoffTest(unittest.TestCase):
         self.sha = handoff.clean_head(self.repo)
         self.job = dict(run_id=8, job_id=9, attempt=1, name="linux", host="native", commit_sha=self.sha)
         self.identity = (8, 1, self.sha, 9)
-        self.checks = {}
-        for profile in ("dev", "release"):
-            command = ["cratelens", "check", "--config", "cratelens.toml", "--strict-waivers",
-                       "--profile", profile, "--format", "json"]
-            self.checks["linux_" + profile] = dict(format="cratelens-v2", command=command)
+        self.checks = dict.fromkeys(["linux_dev", "linux_release"], "cratelens-v2")
         self.expected = dict(candidate=self.sha, run_id=8, attempt=1, jobs={"linux": (9, "native")},
                              compiler=["1.2.3", "a" * 40], checks=self.checks, exits=[(self.identity, 0)])
 
@@ -60,8 +56,8 @@ class HandoffTest(unittest.TestCase):
         git(self.repo, "commit", "--allow-empty", "-qm", "Synthetic product")
 
     def sample(self, profile="dev", *, code=0, control=False, strict=True, stale=False, raw=None, **edits):
-        check = self.checks[self.job["name"] + "_" + profile]
-        args = [self.repo / "target/debug/cratelens", *check["command"][1:]]
+        args = [self.repo / "target/debug/cratelens", "check", "--config", "cratelens.toml",
+                "--strict-waivers", "--profile", profile, "--format", "json"]
         if not strict:
             args.remove("--strict-waivers")
         execution = dict(checked_sha=None if control else self.sha,
@@ -114,7 +110,7 @@ class HandoffTest(unittest.TestCase):
                 bad[index] = dict(bad[index], **edit)
                 with self.subTest(index=index, edit=edit), self.assertRaises(ValueError):
                     handoff.issue(bad, **self.expected)
-        self.checks["linux_dev"]["command"].remove("--strict-waivers")
+        self.checks["linux_dev"] = "junit"
         with self.assertRaises(ValueError):
             handoff.issue(rows, **self.expected)
 
@@ -212,51 +208,41 @@ class HandoffTest(unittest.TestCase):
             with self.subTest(strict=strict), self.assertRaisesRegex(ValueError, "dirty checkout"):
                 handoff.clean_head(self.repo, include_ignored=strict)
 
-    def passing_report(self, mapping, obligations):
-        expectations = dict(base="b" * 40, head=self.sha, tree="c" * 40, policy="e" * 64, external_base="d" * 40,
-                            date="2026-01-10", obligations=obligations)
-        rows = [dict(r, source="mapped_import", receipt_relation=None, counts=dict(passed=1, failed=0, skipped=0))
+    def passing_report(self, mapping, requirements):
+        expected = dict(base="b" * 40, head=self.sha, project="demo", requirements=requirements)
+        rows = [dict(r, source="mapped_import", counts=dict(passed=1, failed=0, skipped=0, errors=0))
                 for r in json.loads(mapping)["inputs"]]
-        citations = [dict(id=k, verdict="PASS", missing=[], input_indices=[n]) for n, k in enumerate(obligations)]
-        report = dict(schema_version=2, verdict="PASS", findings=[], notices=[], rejected_receipts=[],
-                      comparison=dict(base_sha="b" * 40, head_sha=self.sha, receipt_reference_sha=self.sha,
-                                      base_explicit=True, head_explicit=True, external_base_sha="d" * 40,
-                                      base_policy_present=True), trust_tier="external-governance-dir",
-                      governance_changes=[], policy_digest="e" * 64, tree_sha="c" * 40, as_of="2026-01-10",
-                      selection=dict(mode="default", targets=[]),
-                      execution=dict(run="not_requested", auto_receipts_enabled=False, checks=[]),
-                      evidence_map_sha256=hashlib.sha256(mapping).hexdigest(), inputs=rows, obligations=citations)
-        return report, expectations
+        citations = [dict(id=name, check_id=check, format=fmt, case=case, verdict="PASS", gaps=[],
+                          matches=[dict(input_index=i, outcome="pass")])
+                     for i, (name, check, fmt, case) in enumerate(requirements)]
+        report = dict(schema_version=3, verdict="PASS", evidence_verdict="PASS", unlisted_failures=[],
+                      comparison=dict(base_sha="b" * 40, head_sha=self.sha, project_id="demo",
+                                      base_configured=True, head_configured=True),
+                      impact=dict(needs_review=False, added_invariants=[], removed_invariants=[],
+                                  changed_statements=[], added=[], removed=[]),
+                      evidence_map_sha256=hashlib.sha256(mapping).hexdigest(), inputs=rows, requirements=citations)
+        return report, expected
 
     def unit_checkout(self):
-        git(self.repo, "add", "unit.py")
-        tree = git(self.repo, "write-tree")
         root = self.repo / ".keelume"
         (root / "invariants").mkdir(parents=True)
-        (root / "keelume.toml").write_text("""schema_version = 1
+        (root / "keelume.toml").write_text("""schema_version = 2
 id = "demo"
-min_keelume_version = "3.0.0"
-[review_seats]
-default = ["maintainer"]
-[checks.unit]
-command = ["python3", "-B", "unit.py"]
-format = "junit"
+[checks]
+unit = "junit"
 """)
-        (root / "invariants/INV-test.toml").write_text("""schema_version = 1
-id = "INV-test"
-revision = 1
-title = "Save"
-status = "active"
-authority = "Test"
-beneficiaries = ["Editor"]
-statement = "Save"
-[surface_checks]
-save = ["unit:save"]
+        (root / "invariants/INV-test.toml").write_text("""statement = "Save"
+[verify.save]
+check = "unit"
+cases = [["", "save"]]
 """)
         git(self.repo, "add", ".keelume")
         self.commit()
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "add", "unit.py")
+        self.commit()
         self.sha = handoff.clean_head(self.repo)
-        return tree
+        return base
 
     def test_identical_passing_xml_with_a_failed_teardown(self):
         (self.repo / "unit.py").write_text("""import sys
@@ -267,7 +253,7 @@ if mode == "fail":
     sys.exit("teardown failed")
 """)
         if self.binary:
-            tree = self.unit_checkout()
+            base = self.unit_checkout()
         good, smoke, bad = [run([sys.executable, "-B", "unit.py"], cwd=self.repo, input=mode, capture_output=True)
                             for mode in (b"required", b"smoke", b"fail")]
         self.assertEqual(good.stdout, bad.stdout)
@@ -282,18 +268,21 @@ if mode == "fail":
             path.write_bytes(json.dumps(dict(schema_version=1, commit_sha=self.sha, inputs=inputs)).encode())
             protected_maps[(identity,)] = path
         producer = protected_maps[(job,)]
-        obligations = {"INV-test/save": "unit"}
+        requirements = [("INV-test/save", "unit", "junit", ["", "save"])]
         if self.binary:
             xml = self.private / "unit.xml"
-            xml.write_bytes(good.stdout)
-            result = run([self.binary, "check", "--base", self.sha, "--head", self.sha, "--as-of", "2026-01-10",
-                          "--evidence-map", producer, "--evidence", f"unit={xml}", "--format", "json"],
-                         cwd=self.repo, capture_output=True)
-            expected = dict(base=self.sha, head=self.sha, tree=tree, external_base=None, date="2026-01-10",
-                            policy="abcb0d922d75666eebbdd9fa7beae15a72624e595d60ece9c7f8d48fb0589865",
-                            obligations=obligations)
+
+            def check(native, mapping):
+                xml.write_bytes(native.stdout)
+                return run([self.binary, "check", "--base", base, "--head", self.sha, "--format", "json",
+                            "--evidence-map", mapping, "--evidence", f"unit={xml}"], cwd=self.repo, capture_output=True)
+
+            self.assertEqual(check(smoke, producer).returncode, 3)
+            self.assertEqual(check(smoke, protected_maps[(sibling,)]).returncode, 2)
+            result = check(good, producer)
+            expected = dict(base=base, head=self.sha, project="demo", requirements=requirements)
         else:
-            report, expected = self.passing_report(producer.read_bytes(), obligations)
+            report, expected = self.passing_report(producer.read_bytes(), requirements)
             result = CompletedProcess(["keelume"], 0, stdout=json.dumps(report).encode())
         handoff.accept(result, protected_maps, expected_jobs=[job], exits=[(job, good.returncode)], **expected)
         # Both smoke jobs succeeded. The full XML with its own map still gives a CLI PASS.
@@ -303,7 +292,8 @@ if mode == "fail":
                                exits=[(selected, smoke.returncode)], **expected)
         with self.assertRaisesRegex(ValueError, "missing producer map"):
             handoff.accept(result, {job[:3]: producer}, expected_jobs=[job], exits=[(job, 0)], **expected)
-        for selected, observed in ((failed, (failed, bad.returncode)), (retry, (job, good.returncode))):
+        for selected, observed in ((job, (job, bad.returncode)), (failed, (failed, bad.returncode)),
+                                   (retry, (job, good.returncode))):
             with self.subTest(observed=observed), self.assertRaisesRegex(ValueError, "native job"):
                 handoff.accept(result, protected_maps, expected_jobs=[selected], exits=[observed], **expected)
 
@@ -327,9 +317,11 @@ if mode == "fail":
         self.assertEqual(key, (self.identity, mac))
         producer = self.private / "map.json"
         producer.write_bytes(mapping)
-        obligations = {"INV-a/dev": "linux_dev", "INV-a/release": "linux_release",
-                       "INV-b/dev": "mac_dev", "INV-b/release": "mac_release"}
-        report, acceptance = self.passing_report(mapping, obligations)
+        requirements = [("INV-a/dev", "linux_dev", "cratelens-v2", None),
+                        ("INV-a/release", "linux_release", "cratelens-v2", None),
+                        ("INV-b/dev", "mac_dev", "cratelens-v2", None),
+                        ("INV-b/release", "mac_release", "cratelens-v2", None)]
+        report, acceptance = self.passing_report(mapping, requirements)
         result = CompletedProcess(["keelume"], 0, stdout=json.dumps(report).encode())
 
         def receive(*selected):
@@ -346,8 +338,9 @@ if mode == "fail":
         producer = self.private / "map.json"
         producer.write_bytes(mapping)
         protected_maps = {job_key: producer}
-        report, expected = self.passing_report(mapping, {"INV-a/dev": "linux_dev", "INV-a/release": "linux_release"})
-        rows, citations = report["inputs"], report["obligations"]
+        report, expected = self.passing_report(mapping, [("INV-a/dev", "linux_dev", "cratelens-v2", None),
+                                                         ("INV-a/release", "linux_release", "cratelens-v2", None)])
+        rows, citations = report["inputs"], report["requirements"]
         counts = rows[1]["counts"]
         job = self.identity
 
@@ -369,22 +362,28 @@ if mode == "fail":
         for edits in (dict(exits=[]), dict(exits=[(job, 0), (job, 0)]),
                       dict(exits=[(job, False)]), dict(exits=[(job, 0.0)]),
                       dict(exits=[((8, 1, self.sha, 8), 0)]), dict(exits=[(job, 1)]),
-                      dict(code=3), dict(code=2), dict(code=1), dict(schema_version=2.0), dict(verdict="OBSERVED"),
-                      dict(notices=[dict(code="collision", subject="shared")]),
-                      dict(governance_changes=[dict(id="EV-123456789012", change="added")]),
-                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, skipped=1))]),
-                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, failed=1))]),
-                      dict(inputs=[rows[0], dict(rows[1], counts=dict(counts, passed=0))]),
-                      dict(comparison=dict(report["comparison"], base_sha=self.sha)), dict(as_of="2026-01-11"),
+                      dict(code=3), dict(code=2), dict(code=1), dict(schema_version=3.0), dict(schema_version=2),
+                      dict(verdict="INCOMPLETE"), dict(evidence_verdict="CONFLICT"), dict(unlisted_failures=["unit"]),
+                      dict(impact=dict(report["impact"], needs_review=True)),
+                      dict(impact=dict(report["impact"], added_invariants=["INV-new"])),
+                      dict(comparison=dict(report["comparison"], base_sha=self.sha)),
                       dict(comparison=dict(report["comparison"], head_sha=None)),
-                      dict(comparison=dict(report["comparison"], external_base_sha=None)),
-                      dict(execution=dict(report["execution"], auto_receipts_enabled=True)),
-                      dict(tree_sha="f" * 40), dict(policy_digest="0" * 64), dict(selection=None),
-                      dict(evidence_map_sha256=None), dict(inputs=[dict(rows[0], source="unbound_import"), rows[1]]),
-                      dict(obligations=[]), dict(obligations=[citations[0], dict(citations[1], input_indices=[-1])]),
-                      dict(obligations=[dict(citations[0], input_indices=[1]), citations[1]])):
+                      dict(comparison=dict(report["comparison"], base_configured=False)),
+                      dict(comparison=dict(report["comparison"], project_id="other")),
+                      dict(evidence_map_sha256=None), dict(inputs=rows[::-1]), dict(requirements=[])):
             with self.subTest(edits=edits), self.assertRaises(ValueError):
                 receive(**edits)
+        for edits in (dict(source="unbound_import"), dict(raw_sha256="f" * 64), dict(check_id="other"),
+                      dict(counts=dict(counts, skipped=1)), dict(counts=dict(counts, failed=1)),
+                      dict(counts=dict(counts, errors=1)), dict(counts=dict(counts, passed=0))):
+            with self.subTest(input=edits), self.assertRaises(ValueError):
+                receive(inputs=[rows[0], dict(rows[1], **edits)])
+        for edits in (dict(id="INV-other/dev"), dict(check_id="linux_release"), dict(format="junit"),
+                      dict(case=["", "save"]), dict(gaps=["no_cases"]), dict(verdict="INCOMPLETE"),
+                      dict(matches=[]), dict(matches=[dict(input_index=0, outcome="fail")]),
+                      *(dict(matches=[dict(input_index=i, outcome="pass")]) for i in [-1, 1, False, 0.0])):
+            with self.subTest(requirement=edits), self.assertRaises(ValueError):
+                receive(requirements=[dict(citations[0], **edits), citations[1]])
 
 
 if __name__ == "__main__":

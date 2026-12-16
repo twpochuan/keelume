@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0006"
-action = "approve"
-target = "PLAN-evidence"
-target_revision = 1
-target_digest = "62d54129062558f34874f84cb778a7ad84c122a8bdbe4dd88ddf03fa037fcbc2"
-by = "evidence-agent"
-reason = "Record the owner-authorized option for checking supplied evidence independently. PR acceptance and release remain separate."

@@ -1,0 +1,9 @@
+statement = "Save an offline draft and reject a conflicting overwrite."
+
+[verify.offline]
+check = "unit"
+cases = [["editor.files", "test_save"]]
+
+[verify.conflict]
+check = "unit"
+cases = [["editor.files", "test_reject_overwrite"]]

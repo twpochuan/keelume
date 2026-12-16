@@ -1,17 +1,14 @@
-schema_version = 1
-id = "INV-cli-help"
-revision = 1
-title = "CLI help stays accurate offline"
-status = "active"
-authority = "Keelume maintainers"
-beneficiaries = ["Contributors", "Coding agents"]
-statement = """
-Every public command and option is discoverable offline. Help examples work as printed \
-and documented defaults agree with the behavior of the shipped binary."""
+statement = "Offline help lists every command and option. Its examples work and its documented defaults match the CLI. The CLI reports its package version and target."
 
-[surface_checks]
-syntax = ["tests:keelume-cli::cli::offline_help_matches_the_public_command_syntax"]
-examples = [
-  "tests:keelume-cli::corpus::help::p01b_init_example_requires_the_named_case",
-  "tests:keelume-cli::corpus::help::p01b_check_defaults_and_committed_example_match_the_report",
+[verify.syntax]
+check = "tests"
+cases = [
+  ["keelume-cli::cli", "offline_help_matches_the_public_command_syntax"],
+  ["keelume-cli::cli", "version_names_the_workspace_version"],
+]
+
+[verify.examples]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "configuration::help_examples_compare_the_previous_commit_and_require_the_named_cases"],
 ]

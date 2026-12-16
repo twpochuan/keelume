@@ -1,6 +1,4 @@
-//! The outputs of checks to their cases (EVID-03), from bytes that the caller read. Each reader
-//! keeps the cases in the order the output reports them, a repeated ID too, and returns `None`
-//! for an output that is malformed in its format. No I/O.
+//! Decode native reports without merging repeated cases or joining their ID fields.
 
 use keelume_model::records::{CaseResult, Format, Outcome};
 use serde::Deserialize;
@@ -8,19 +6,42 @@ use std::collections::BTreeMap;
 
 /// The cases of an output in `format`, or `None` when it does not decode.
 pub(crate) fn cases(format: &Format, bytes: &[u8]) -> Option<Vec<CaseResult>> {
+    // Validate even fields that a reader ignores.
+    let text = std::str::from_utf8(bytes).ok()?;
     match format {
-        Format::Junit => junit(bytes),
-        Format::GoTest => go_test(bytes),
-        Format::CratelensV2 => cratelens(bytes),
+        Format::Junit => junit(text),
+        Format::GoTest => go_test(text),
+        Format::CratelensV2 => cratelens(text),
     }
 }
 
-/// JUnit XML of cargo-nextest, pytest or vitest: each `<testcase>`, named
-/// `<classname>::<name>`, or `name` without a classname. A `<failure>` fails it; else an
-/// `<error>` errs and `<skipped>` or an unqualified `status="disabled"` skips it.
-/// roxmltree refuses a DOCTYPE, so no entity is ever declared or expanded.
-fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
-    let document = roxmltree::Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
+/// Parse XML without a DOCTYPE or an alternate character encoding.
+fn utf8_xml(text: &str) -> Option<roxmltree::Document<'_>> {
+    let document = roxmltree::Document::parse(text).ok()?;
+    // roxmltree consumes text and ignores the declared byte encoding. A different
+    // encoding can give a different case name even when the bytes are valid UTF-8.
+    let start = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if let Some(rest) = start.strip_prefix("<?xml")
+        && rest.starts_with([' ', '\t', '\n', '\r'])
+        && let Some((_, attr)) = rest.split_once("?>")?.0.split_once("encoding")
+    {
+        let value = attr
+            .trim_ascii_start()
+            .strip_prefix('=')?
+            .split_ascii_whitespace()
+            .next()?;
+        if attr.contains("encoding")
+            || !(value.eq_ignore_ascii_case("'UTF-8'") || value.eq_ignore_ascii_case("\"UTF-8\""))
+        {
+            return None;
+        }
+    }
+    Some(document)
+}
+
+/// In JUnit XML from cargo-nextest, pytest or Vitest, either field can contain `::`.
+fn junit(text: &str) -> Option<Vec<CaseResult>> {
+    let document = utf8_xml(text)?;
     let root = document.root_element();
     if !root.has_tag_name("testsuite") && !root.has_tag_name("testsuites") {
         return None;
@@ -37,13 +58,15 @@ fn junit(bytes: &[u8]) -> Option<Vec<CaseResult>> {
                 .map(|attr| attr.value())
         };
         let name = plain("name").filter(|name| !name.is_empty())?;
-        let id = match plain("classname") {
-            Some(classname) if !classname.is_empty() => format!("{classname}::{name}"),
-            _ => name.to_owned(),
-        };
+        let id = (
+            plain("classname").unwrap_or_default().to_owned(),
+            name.to_owned(),
+        );
         let has = |tag: &str| case.children().any(|child| child.has_tag_name(tag));
         // A reporter can list an unexecuted case without a skipped child.
-        let disabled = plain("status") == Some("disabled");
+        let status = plain("status");
+        let disabled = status == Some("disabled")
+            || (status == Some("notrun") && plain("result") == Some("suppressed"));
         let outcome = match () {
             _ if has("failure") => Outcome::Fail,
             _ if has("error") => Outcome::Error,
@@ -76,15 +99,14 @@ struct Package {
     cached: bool,
 }
 
-fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
+fn go_test(text: &str) -> Option<Vec<CaseResult>> {
     let mut cases: Vec<CaseResult> = Vec::new();
     let mut packages = BTreeMap::<String, Package>::new();
     let mut errors = Vec::new();
-    let lines = bytes.split(|byte| *byte == b'\n');
-    for line in lines.filter(|line| !line.trim_ascii().is_empty()) {
+    for line in text.lines().filter(|line| !line.trim_ascii().is_empty()) {
         // serde would read a struct from an array of its fields too, which no event is.
-        line.trim_ascii_start().starts_with(b"{").then_some(())?;
-        let event: Event = serde_json::from_slice(line).ok()?;
+        line.trim_ascii_start().starts_with('{').then_some(())?;
+        let event: Event = serde_json::from_str(line).ok()?;
         let name = event.package;
         let action = event.action.as_str();
         if event.test.is_empty() && action.starts_with("build-") {
@@ -96,7 +118,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
         }
         let state = packages.entry(name.clone()).or_default();
         if event.test.is_empty() {
-            if action == "output"
+            if action == "start" {
+                // A new run cannot finish an earlier one. Pending cases stay errors.
+                *state = Package::default();
+            } else if action == "output"
                 && let Some(time) = event.output.strip_prefix(&format!("ok  \t{name}\t"))
             {
                 state.cached = time.split_ascii_whitespace().next() == Some("(cached)");
@@ -107,8 +132,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
                     cases[index].outcome = if skip { Outcome::Skip } else { Outcome::Pass };
                 }
                 if action == "fail" && !done.failed_test {
-                    let outcome = Outcome::Error;
-                    errors.push(CaseResult { id: name, outcome });
+                    errors.push(CaseResult {
+                        id: (name, String::new()),
+                        outcome: Outcome::Error,
+                    });
                 }
             }
             continue;
@@ -122,9 +149,10 @@ fn go_test(bytes: &[u8]) -> Option<Vec<CaseResult>> {
             _ => continue,
         };
         if index == cases.len() {
-            let id = format!("{name}::{}", event.test);
-            let outcome = Outcome::Error;
-            cases.push(CaseResult { id, outcome });
+            cases.push(CaseResult {
+                id: (name, event.test),
+                outcome: Outcome::Error,
+            });
         }
         match action {
             "pass" => state.passes.push(index),
@@ -150,16 +178,16 @@ struct Lens {
 
 /// A CrateLens report, a JSON object, as one case with an empty ID: passed on a gating schema 2
 /// `PASS`, failed on a schema 2 `VIOLATION` whether it gates or not, else errored.
-fn cratelens(bytes: &[u8]) -> Option<Vec<CaseResult>> {
-    bytes.trim_ascii_start().starts_with(b"{").then_some(())?;
-    let lens: Lens = serde_json::from_slice(bytes).ok()?;
+fn cratelens(text: &str) -> Option<Vec<CaseResult>> {
+    text.trim_ascii_start().starts_with('{').then_some(())?;
+    let lens: Lens = serde_json::from_str(text).ok()?;
     let outcome = match (lens.schema_version, lens.gating, lens.verdict.as_str()) {
         (2, true, "PASS") => Outcome::Pass,
         (2, _, "VIOLATION") => Outcome::Fail,
         _ => Outcome::Error,
     };
     Some(vec![CaseResult {
-        id: String::new(),
+        id: (String::new(), String::new()),
         outcome,
     }])
 }

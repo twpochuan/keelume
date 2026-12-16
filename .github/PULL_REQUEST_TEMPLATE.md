@@ -1,10 +1,10 @@
 ## Change
 
-What changed and why? Include any remaining risk.
+What changed for the user? Identify any protection removed, replaced or weakened and who reviewed it.
 
 ## Verification
 
-Give the command, exit code and relevant output. Link CI and the advisory verdict when available.
+Give commands, exit codes, relevant output and remaining risks. Link CI and the advisory when available.
 
-<!-- For substantive changes, include affected requirement IDs, PLAN/WP, decisions or reviews,
-     base and head, remaining work and the next decision. At the 90% warning, link the budget step. -->
+<!-- For product changes, include the comparison commits, affected requirements, native evidence,
+     production and test line counts and production file count. Link the budget step at the warning line. -->

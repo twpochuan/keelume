@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0030"
-action = "approve"
-target = "WP-junit-disabled"
-target_revision = 1
-target_digest = "1f4f4c1c9dbe9d1c64842102f4925dec19cff1e8feb964372d8cc307bb468903"
-by = "evidence-agent"
-reason = "Limit the approved change to JUnit outcomes, CLI regression tests, contract and migration guidance. Preserve prior receipts and review history."

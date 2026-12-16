@@ -1,16 +1,23 @@
-schema_version = 1
-id = "INV-PYTHON"
-revision = 1
-title = "markupsafe escapes, joins and formats markup"
-status = "active"
-authority = "Heldout gate maintainers"
-beneficiaries = ["Keelume maintainers"]
 statement = """
-markupsafe 3.0.2, run from its source tree with the pure-Python escaping, escapes markup \
-characters, joins and repeats Markup strings and formats them, each shown by named pytest \
-cases."""
+markupsafe 3.0.2 with pure-Python escaping escapes markup characters and joins, repeats and formats Markup strings."""
 
-[surface_checks]
-escaping = ["pytest:tests.test_escape::test_escape[markupsafe._native-abcd&><'\"efgh-abcd&amp;&gt;&lt;&#39;&#34;efgh]", "pytest:test_escape_silent[markupsafe._native]"]
-concatenation = ["pytest:tests.test_markupsafe::test_adding[markupsafe._native]", "pytest:test_mul[markupsafe._native]"]
-formatting = ["pytest:test_format[markupsafe._native]", "pytest:tests.test_markupsafe::test_string_interpolation[markupsafe._native-%.2f-3.14-3.14]"]
+[verify.escaping]
+check = "pytest"
+cases = [
+    ["tests.test_escape", "test_escape[markupsafe._native-abcd&><'\"efgh-abcd&amp;&gt;&lt;&#39;&#34;efgh]"],
+    ["tests.test_markupsafe", "test_escape_silent[markupsafe._native]"],
+]
+
+[verify.concatenation]
+check = "pytest"
+cases = [
+    ["tests.test_markupsafe", "test_adding[markupsafe._native]"],
+    ["tests.test_markupsafe", "test_mul[markupsafe._native]"],
+]
+
+[verify.formatting]
+check = "pytest"
+cases = [
+    ["tests.test_markupsafe", "test_format[markupsafe._native]"],
+    ["tests.test_markupsafe", "test_string_interpolation[markupsafe._native-%.2f-3.14-3.14]"],
+]

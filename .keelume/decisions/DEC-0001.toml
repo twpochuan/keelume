@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0001"
-action = "approve"
-target = "PLAN-001"
-target_revision = 1
-target_digest = "d34e77113e7af2ca189dfc9b70023bf854303d8602e414ea1e6d739848b5a706"
-by = "adoption-agent"
-reason = "Implement the owner-requested handoff with advisory checks. GitHub owner approval remains separate."

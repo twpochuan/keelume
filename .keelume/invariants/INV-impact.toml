@@ -1,0 +1,23 @@
+statement = "Removing or rewriting a promise or its verification stays visible even when all remaining checks pass."
+
+[verify.losses]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "impact::passing_remaining_tests_cannot_hide_a_removed_negative_case"],
+  ["keelume-cli::corpus", "impact::another_invariant_cannot_mask_a_loss_of_coverage"],
+  ["keelume-cli::corpus", "impact::statement_rewrites_require_review_without_disclosing_the_text"],
+]
+
+[verify.replacements]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "impact::replacing_a_case_or_moving_it_between_intents_is_visible"],
+  ["keelume-cli::corpus", "impact::changes_to_the_source_format_or_whole_check_are_not_renames"],
+]
+
+[verify.additions]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "impact::reordering_and_additive_coverage_preserve_success"],
+  ["keelume-cli::corpus", "impact::absence_first_adoption_and_removal_do_not_share_a_verdict"],
+]

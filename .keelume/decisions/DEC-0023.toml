@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0023"
-action = "amend"
-target = "PLAN-scope"
-target_revision = 2
-target_digest = "94f597cd340f5fdf00478e2020dd75ddf40d4397f85b78e398d348cff14d6cc0"
-by = "peer-agent"
-reason = "Keep active and named inputs and pinned commits visible without expanding authority. Verify which policy and receipts a pinned check reads."

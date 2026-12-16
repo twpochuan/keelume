@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0004"
-action = "approve"
-target = "WP-002"
-target_revision = 1
-target_digest = "e3bc6f1bf12b5a9e54153fb935adda6b85da9621bd868a9165aaac188c25b51b"
-by = "slice4-agent"
-reason = "Record the completed work for the two approved reporting changes. Owner acceptance of the PR remains pending."

@@ -1,97 +1,85 @@
-//! Impact and review use the same projection of a commitment and its verification.
-use crate::{digest::digest, root::Root};
-use keelume_model::records::{Digests, Requirement, Status};
-use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+//! Compare the actual verification duties, including where each one belongs.
 
-type Lists = BTreeMap<String, Vec<String>>;
+use crate::root::Policy;
+use keelume_model::report::{Comparison, ComparisonReport, Impact, Requirement};
+use std::collections::BTreeSet;
 
-impl Root {
-    fn verification(&self, lists: &[&Lists]) -> String {
-        let checks: BTreeMap<_, _> = lists
-            .iter()
-            .flat_map(|l| l.values().flatten())
-            .map(|entry| {
-                let name = entry.split(':').next().unwrap();
-                (name, &self.check_digests[name])
-            })
-            .collect();
-        digest(&(lists, checks))
-    }
-    pub(crate) fn pair(&self, r: &Requirement) -> Digests {
-        Digests {
-            requirement: digest(&(&r.id, r.revision, &r.summary, &r.surfaces)),
-            verification: self.verification(&[&r.positive_checks, &r.negative_checks]),
-        }
-    }
-    fn commitments(&self) -> BTreeMap<&str, (Digests, bool)> {
-        let mut map = BTreeMap::new();
-        for i in self.invariants.iter().map(|e| &e.record) {
-            let surfaces: Vec<_> = i.surface_checks.keys().collect();
-            let requirement = digest(&(
-                &i.id,
-                i.revision,
-                &i.statement,
-                &i.beneficiaries,
-                surfaces,
-                &i.exceptions,
-            ));
-            let verification = self.verification(&[&i.surface_checks]);
-            let pair = Digests {
-                requirement,
-                verification,
+fn requirements(policy: Option<&Policy>) -> BTreeSet<Requirement> {
+    let mut rows = BTreeSet::new();
+    let Some(policy) = policy else { return rows };
+    for (id, inv) in &policy.invariants {
+        for (intent, verification) in &inv.verify {
+            let row = |case| Requirement {
+                id: format!("{id}/{intent}"),
+                check_id: verification.check.clone(),
+                format: policy.project.checks[&verification.check],
+                case,
             };
-            map.insert(i.id.as_str(), (pair, i.status == Status::Active));
-        }
-        for plan in self.plans.iter().map(|e| &e.record) {
-            for r in &plan.requirements {
-                map.insert(&r.id, (self.pair(r), plan.status != "withdrawn"));
+            match &verification.cases {
+                Some(cases) => rows.extend(cases.iter().map(|case| row(Some(case.clone())))),
+                None => {
+                    rows.insert(row(None));
+                }
             }
         }
-        map
     }
+    rows
 }
 
-#[derive(Serialize)]
-pub struct Impact {
-    pub entries: Vec<serde_json::Value>,
-    pub unknown_sides: Vec<&'static str>,
-}
-pub fn compare<'a>(base: Option<&'a Root>, head: Option<&'a Root>) -> Impact {
-    let mut unknown_sides = Vec::new();
-    let mut read = |side: Option<&'a Root>, name| match side {
-        Some(r) => r.commitments(),
-        None => {
-            unknown_sides.push(name);
-            BTreeMap::new()
+/// The candidate checklist used for this comparison is also the one handed to the evidence reader.
+pub fn compare(
+    base_sha: String,
+    head_sha: String,
+    base: Option<&Policy>,
+    head: Option<&Policy>,
+) -> Result<(ComparisonReport, BTreeSet<Requirement>), String> {
+    if let (Some(b), Some(h)) = (base, head)
+        && b.project.id != h.project.id
+    {
+        return Err("the two commits name different projects".into());
+    }
+    let project_id = head.or(base).map(|policy| policy.project.id.clone());
+    let comparison = Comparison {
+        base_sha,
+        head_sha,
+        base_configured: base.is_some(),
+        head_configured: head.is_some(),
+        project_id,
+    };
+    let empty = Default::default();
+    let before = base.map_or(&empty, |p| &p.invariants);
+    let after = head.map_or(&empty, |p| &p.invariants);
+    let mut changed_statements = Vec::new();
+    let mut removed_invariants = Vec::new();
+    for (id, inv) in before {
+        match after.get(id) {
+            None => removed_invariants.push(id.clone()),
+            Some(new) if new.statement != inv.statement => changed_statements.push(id.clone()),
+            Some(_) => {}
         }
-    };
-    let before = read(base, "base");
-    let after = read(head, "head");
-    let ids: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
-    let side = |(d, _): &(Digests, bool)| {
-        serde_json::json!({
-            "requirement_digest": d.requirement, "verification_digest": d.verification
-        })
-    };
-    let mut entries = Vec::new();
-    for id in ids {
-        let (a, b) = (before.get(id), after.get(id));
-        let class = match (a, b) {
-            _ if !unknown_sides.is_empty() => "unknown",
-            (_, None | Some((_, false))) => "removed",
-            (Some((x, true)), Some((y, _))) if x == y => "unchanged",
-            (Some((x, true)), Some((y, _))) if x.requirement == y.requirement => {
-                "verification_only_changed"
-            }
-            _ => "requirement_changed",
-        };
-        entries.push(serde_json::json!({
-            "id": id, "base": a.map(side), "head": b.map(side), "class": class
-        }));
     }
-    Impact {
-        entries,
-        unknown_sides,
-    }
+    let added_invariants = after
+        .keys()
+        .filter(|id| !before.contains_key(*id))
+        .cloned()
+        .collect();
+    let old = requirements(base);
+    let current = requirements(head);
+    let removed: Vec<_> = old.difference(&current).cloned().collect();
+    let impact = Impact {
+        needs_review: !changed_statements.is_empty() || !removed.is_empty(),
+        added_invariants,
+        removed_invariants,
+        changed_statements,
+        added: current.difference(&old).cloned().collect(),
+        removed,
+    };
+    Ok((
+        ComparisonReport {
+            schema_version: 3,
+            comparison,
+            impact,
+        },
+        current,
+    ))
 }

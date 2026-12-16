@@ -32,8 +32,9 @@ def save(result, private, **context):
     return folder
 
 
-def flags(profile):
-    return ["check", "--config", "cratelens.toml", "--strict-waivers", "--profile", profile, "--format", "json"]
+def command(host, profile):
+    tool = "target/debug/cratelens" + (".exe" if host.endswith("-msvc") else "")
+    return [tool, "check", "--config", "cratelens.toml", "--strict-waivers", "--profile", profile, "--format", "json"]
 
 
 def record(folder, repo, artifact):
@@ -50,9 +51,8 @@ def record(folder, repo, artifact):
     path = prefix + ("negative-controls/" if control else "") + "cratelens.json"
     raw = (artifact / path).read_bytes()
     require(raw == (folder / "stdout").read_bytes(), "file differs from this invocation")
-    tool = "target/debug/cratelens" + (".exe" if host.endswith("-msvc") else "")
     argv = [Path(args[0]).relative_to(repo).as_posix(), *args[1:]]
-    require(argv == [tool, *flags(profile)], "unexpected command")
+    require(argv == command(host, profile), "unexpected command")
     data = json.loads(raw)
     require(type(data["schema_version"]) is int and data["schema_version"] == 2
             and data["gating"] is True and data["scenarios"] == {}, "expected a single gating scenario")
@@ -117,61 +117,58 @@ def issue(records, *, run_id, attempt, candidate, jobs, compiler, checks, exits)
                 "wrong native job or compiler")
         profile = row["profile"]
         check = name + "_" + profile
-        command = ["cratelens", *flags(profile)]
-        require(row["argv"][1:] == command[1:], "unexpected command")
+        require(row["argv"] == command(host, profile), "unexpected command")
         if row["cwd_role"] == "control":
             require(row["check_id"] is None and row["checked_sha"] is None
                     and (row["exit_code"], row["verdict"]) == (1, "VIOLATION"), "misplaced or failed control")
             continue
         require(row["check_id"] == check and row["checked_sha"] == candidate
                 and (row["exit_code"], row["verdict"]) == (0, "PASS"), "misplaced or failed product")
-        require(checks[check]["format"] == "cratelens-v2" and checks[check]["command"] == command,
-                "check definition mismatch")
         inputs[check] = row["raw_sha256"]
     missing = [f"{name}_{profile} {role}" for (_, profile, role), (name, _) in remaining.items()]
     require(not missing, "missing " + ", ".join(missing))
-    require(inputs and inputs.keys() == checks.keys() and len(inputs) == len(jobs) * 2, "incomplete matrix")
+    require(checks == dict.fromkeys(inputs, "cratelens-v2"), "check definition mismatch")
     rows = [dict(check_id=k, raw_sha256=v) for k, v in sorted(inputs.items())]
     mapping = dict(schema_version=1, commit_sha=candidate, inputs=rows)
     return job_key, (json.dumps(mapping, indent=2) + "\n").encode()
 
 
-def accept(result, protected_maps, *, expected_jobs, exits, base, head, tree, policy, external_base, date, obligations):
-    """Require the final native outcomes and a current mapped PASS with one check per obligation."""
+def accept(result, protected_maps, *, expected_jobs, exits, base, head, project, requirements):
+    """Check one original per source against an independently reviewed, unchanged set of requirements."""
     require(result.returncode != 3, "inspect current stderr and ignore saved reports")
-    require(result.returncode == 0, "check failed, inspect current findings and gaps")
+    require(result.returncode == 0, "check failed, inspect current impact and gaps")
     job_key = check_jobs(expected_jobs, exits)
-    _, _, tested_commit, _ = job_key[0]
-    require(tested_commit == head and job_key in protected_maps, "missing producer map for these jobs and head")
+    require(job_key[0][2] == head and job_key in protected_maps, "missing producer map for these jobs and head")
     mapping = protected_maps[job_key].read_bytes()
     report = json.loads(result.stdout)
-    require(type(report["schema_version"]) is int and report["schema_version"] == 2, "expected schema 2")
-    require(report["verdict"] == "PASS" and not report["findings"] and not report["notices"], "review verdict")
-    comparison = dict(base_sha=base, head_sha=head, receipt_reference_sha=head, external_base_sha=external_base,
-                      base_explicit=True, head_explicit=True, base_policy_present=True)
-    tier = "external-governance-dir" if external_base else "advisory-in-repo"
-    require(report["comparison"] == comparison and report["tree_sha"] == tree and report["as_of"] == date,
-            "wrong comparison, tree or date")
-    require(report["trust_tier"] == tier and report["policy_digest"] == policy
-            and report["governance_changes"] == [], "wrong policy")
-    require(report["selection"] == dict(mode="default", targets=[])
-            and report["execution"] == dict(run="not_requested", auto_receipts_enabled=False, checks=[])
-            and report["rejected_receipts"] == [], "wrong selection or execution")
+    require(type(report["schema_version"]) is int and report["schema_version"] == 3, "expected schema 3")
+    comparison = dict(base_sha=base, head_sha=head, base_configured=True, head_configured=True, project_id=project)
+    require(base != head and report["comparison"] == comparison, "wrong comparison")
+    impact = report["impact"]
+    require(impact["needs_review"] is False and not any(impact.values()), "review changed commitments")
+    require(report["verdict"] == report["evidence_verdict"] == "PASS" and not report["unlisted_failures"],
+            "review verdict")
+
     require(report["evidence_map_sha256"] == hashlib.sha256(mapping).hexdigest(), "wrong producer map")
     rows = report["inputs"]
     pairs = [dict(check_id=r["check_id"], raw_sha256=r["raw_sha256"]) for r in rows]
     producer = json.loads(mapping)
     producer["inputs"].sort(key=lambda row: row["check_id"])
     require(producer == dict(schema_version=1, commit_sha=head, inputs=pairs), "wrong inputs")
+    names = sorted({check for _, check, _, _ in requirements})
+    require(names and [r["check_id"] for r in rows] == names, "unexpected checks")
+    indices = {name: i for i, name in enumerate(names)}
     for row in rows:
-        require(row["source"] == "mapped_import" and row["receipt_relation"] is None, "unexpected source")
+        require(row["source"] == "mapped_import", "unexpected source")
         counts = row["counts"]
-        require(counts["passed"] > 0 and counts["failed"] == counts["skipped"] == 0, "review native results")
-    ids = [item["id"] for item in report["obligations"]]
-    require(ids and sorted(ids) == sorted(obligations), "unexpected obligations")
-    require(sorted(r["check_id"] for r in rows) == sorted(set(obligations.values())), "unexpected checks")
-    for item in report["obligations"]:
-        require(item["verdict"] == "PASS" and not item["missing"], "unverified obligation")
-        indices = item["input_indices"]
-        require(len(indices) == 1 and type(indices[0]) is int and 0 <= indices[0] < len(rows)
-                and rows[indices[0]]["check_id"] == obligations[item["id"]], "wrong or absent citation")
+        require(counts["passed"] > 0 and counts["failed"] == counts["skipped"] == counts["errors"] == 0,
+                "review native results")
+
+    actual = report["requirements"]
+    require([(r["id"], r["check_id"], r["format"], r["case"]) for r in actual] == sorted(requirements),
+            "unexpected requirements")
+    for item in actual:
+        require(item["verdict"] == "PASS" and not item["gaps"], "unverified requirement")
+        matches = item["matches"]
+        require(matches == [dict(input_index=indices[item["check_id"]], outcome="pass")]
+                and type(matches[0]["input_index"]) is int, "wrong or absent citation")

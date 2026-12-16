@@ -1,15 +1,16 @@
-schema_version = 1
-id = "INV-001"
-revision = 1
-title = "Output never shows where a checkout lives"
-status = "active"
-authority = "Keelume maintainers"
-beneficiaries = ["Keelume users", "CI operators"]
-statement = """
-Standard output, standard error and written files name product files by workspace-relative \
-path and governance records by ID. They never show an absolute path, the root's location, a \
-user name or an environment value (GEN-03)."""
+statement = "Output identifies the public checks and cases without exposing host details, private names or report contents."
 
-[surface_checks]
-diagnostics = ["tests:keelume-cli::cli::invalid_invocations_are_configuration_errors_that_never_echo_arguments"]
-reports = ["tests:keelume-cli::corpus::p07_an_external_root_in_another_work_tree_is_trusted"]
+[verify.diagnostics]
+check = "tests"
+cases = [
+  ["keelume-cli::cli", "invalid_invocations_are_configuration_errors_that_never_echo_arguments"],
+  ["keelume-cli::corpus", "configuration::invalid_records_locate_the_side_and_line_without_quoting_private_text"],
+]
+
+[verify.reports]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "evidence::unlisted_failures_are_private_and_reported_once_per_check"],
+  ["keelume-cli::corpus", "summary::unlisted_errors_are_visible_without_exposing_private_cases"],
+  ["keelume-cli::corpus", "impact::statement_rewrites_require_review_without_disclosing_the_text"],
+]

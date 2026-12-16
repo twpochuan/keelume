@@ -1,13 +1,5 @@
-schema_version = 1
-id = "INV-002"
-revision = 1
-title = "The model and the core perform no I/O"
-status = "active"
-authority = "Keelume maintainers"
-beneficiaries = ["Keelume maintainers"]
-statement = """
-keelume-model and keelume-core never touch files, processes, the environment, the clock or \
-the network. The CLI gathers facts through its adapters and hands them over as plain values."""
+statement = "The model and core never touch files, processes, the environment, time or the network. The CLI supplies their facts."
 
-[surface_checks]
-crates = ["architecture"]
+[verify.crates]
+check = "architecture"
+all = true

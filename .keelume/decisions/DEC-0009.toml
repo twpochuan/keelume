@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0009"
-action = "approve"
-target = "WP-scope"
-target_revision = 1
-target_digest = "265fa0bc79fea500379bf344d23eb889e26c828761ed88034a8b40163ce2b255"
-by = "scope-agent"
-reason = "Keep the local candidate limited to scope reporting, checks and documentation. Owner acceptance is pending."

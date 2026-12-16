@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import re
 import shutil
@@ -124,14 +123,10 @@ def smoke(host, version, distribution):
         consumer = root / "empty consumer"
         consumer.mkdir()
         executable = installed / binary
-        observed = output(executable, "--version", cwd=consumer)
-        if observed != f"keelume {version}":
-            raise ValueError(f"Unexpected binary version: {observed}")
-        print(observed, flush=True)
-        doctor = output(executable, "doctor", cwd=consumer)
-        print(doctor)
-        if f"Target: {host}" not in doctor.splitlines():
-            raise ValueError(f"Doctor did not identify the expected native target {host}")
+        observed = subprocess.check_output([executable, "--version"], cwd=consumer, text=True)
+        if observed.splitlines() != [f"keelume {version}", f"Target: {host}"]:
+            raise ValueError(f"Unexpected binary version or native target: {observed}")
+        print(observed, end="", flush=True)
 
 
 def main():

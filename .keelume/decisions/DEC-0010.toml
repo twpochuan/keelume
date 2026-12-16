@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0010"
-action = "approve"
-target = "WP-scope"
-target_revision = 2
-target_digest = "f913b1db4845db3001c44109462def6215f1f9073dc14338b449e27a05dcde26"
-by = "scope-agent"
-reason = "Narrow the proposed WP to eight product paths by grouping selection tests. This WP is new relative to main. Owner acceptance is pending."

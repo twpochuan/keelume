@@ -1,0 +1,17 @@
+statement = "A comparison uses the selected commits and rejects unreadable, ambiguous or incompatible policy."
+
+[verify.commits]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "git_cases::rejects_worktree_branches_and_path_selectors"],
+  ["keelume-cli::corpus", "git_cases::rejects_links_and_gitlinks_in_committed_policy"],
+  ["keelume-cli::corpus", "configuration::legacy_or_mixed_policy_is_never_an_empty_baseline"],
+]
+
+[verify.records]
+check = "tests"
+cases = [
+  ["keelume-cli::corpus", "configuration::records_need_named_fields_even_inside_tables_or_arrays"],
+  ["keelume-cli::corpus", "configuration::exact_case_declarations_and_whole_checks_are_mutually_exclusive"],
+  ["keelume-cli::corpus", "configuration::native_and_policy_limits_accept_the_last_byte_only"],
+]

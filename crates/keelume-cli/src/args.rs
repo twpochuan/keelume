@@ -1,257 +1,146 @@
-//! Hand-written argument parsing (GEN-01). Anything that does not parse is `None`.
+//! Both commands take a pair of commits. Only check accepts evidence.
 
-use keelume_core::root::{is_date, is_name};
-use keelume_model::records::{Action, Decision, Rebind, Review};
+use keelume_core::root::is_name;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use usage::is_value;
-
-mod usage;
 
 pub(crate) enum Command {
     Help(String),
     Version,
-    Doctor,
-    /// `init`: whether `--in-repo` is given, and the `--governance-dir`.
-    Init(bool, Option<PathBuf>),
-    Check(Check),
-    /// `status`: the judgment it shares with `check`, and whether `--compact` is given.
-    Status(Check, bool),
-    Impact(String, String, Check),
-    Write(Box<Record>, Option<PathBuf>),
+    Compare(Options),
 }
 
-pub(crate) enum Record {
-    Decision(Decision),
-    Review(Review, Option<String>),
+pub(crate) struct Options {
+    pub check: bool,
+    pub base: String,
+    pub head: String,
+    pub json: bool,
+    pub evidence: Vec<(String, PathBuf)>,
+    pub evidence_map: Option<PathBuf>,
 }
 
-/// The flags of `check`. `status` takes the defaults of those it lacks.
-#[derive(Default)]
-pub(crate) struct Check {
-    pub role: String,
-    pub coverage: bool,
-    pub plan: Option<String>,
-    pub all_plans: bool,
-    pub wps: Vec<String>,
-    pub(crate) base: String,
-    pub(crate) base_explicit: bool,
-    pub(crate) head_explicit: bool,
-    /// The head ref, or `None` for `WORKTREE`.
-    pub(crate) head: Option<String>,
-    pub(crate) allow_unconfigured: bool,
-    pub(crate) as_of: Option<String>,
-    pub(crate) format: Format,
-    pub(crate) governance_dir: Option<PathBuf>,
-    /// Each `--evidence CHECK=PATH` in order, `receipt` naming a receipt (EVID-01).
-    pub(crate) evidence: Vec<(String, PathBuf)>,
-    /// Whether `--run` runs the checks that the judgment names (RUN-01).
-    pub(crate) run: bool,
-    pub(crate) no_auto_receipts: bool,
-    pub(crate) evidence_map: Option<PathBuf>,
-    pub(crate) explain_receipt: Option<PathBuf>,
-    /// The `--report-dir`, which receives the report too (RUN-02).
-    pub(crate) report_dir: Option<PathBuf>,
+// Flag, usage, and description come from the same list used to parse the command.
+const COMMON: &[(&str, &str, &str)] = &[
+    (
+        "--base",
+        "--base REF",
+        "Required. Use the agreed baseline commit.",
+    ),
+    (
+        "--head",
+        "[--head REF]",
+        "Candidate commit. Defaults to HEAD, excluding local edits.",
+    ),
+    (
+        "--format",
+        "[--format text|json]",
+        "Print a text summary (default) or the full JSON report.",
+    ),
+];
+const EVIDENCE: &[(&str, &str, &str)] = &[
+    (
+        "--evidence",
+        "[--evidence CHECK=PATH]...",
+        "Supply a native report. Repeat for more checks or shards.",
+    ),
+    (
+        "--evidence-map",
+        "[--evidence-map FILE]",
+        "Match the commit, checks, report hashes and multiplicities.",
+    ),
+];
+
+fn options(check: bool) -> &'static [(&'static str, &'static str, &'static str)] {
+    if check { EVIDENCE } else { &[] }
 }
 
-#[derive(Default)]
-pub(crate) enum Format {
-    #[default]
-    Text,
-    Json,
-    Markdown,
+fn help(check: bool) -> String {
+    let name = if check { "check" } else { "impact" };
+    let mut usage = format!("Usage: keelume {name}");
+    let mut details = String::new();
+    for (flag, spec, description) in COMMON.iter().chain(options(check)) {
+        usage.push(' ');
+        usage.push_str(spec);
+        details.push_str(&format!("\n  {flag:<16} {description}"));
+    }
+    let comparison = "Use local commits, branches or tags. WORKTREE and path selectors are unsupported.\n\
+        Comparing a commit with itself checks only its current policy.";
+    let purpose = if check {
+        "Read JUnit, go test -json or CrateLens reports for the candidate's commitments.\n\
+         Only supplied reports count. No tests run and no results are saved. Without a map,\n\
+         imports are unbound. Verify the producer and final job result separately.\n\
+         JSON identifies the inputs for each requirement. Inspect failures even on exit 2.\n\
+         Exit 0: pass. 1: required failure. 2: missing, conflicting or review needed.\n\
+         Exit 3: no usable report. Never reuse a previous result.\n\n\
+         Example: keelume check --base HEAD --evidence unit=tests.xml --format json"
+    } else {
+        "List changes to commitments and required tests. Review removals and rewrites\n\
+         against the original Git diff. Exit 0 means the comparison completed.\n\
+         Exit 3 means the comparison was unavailable.\n\n\
+         Example: keelume impact --base HEAD~1"
+    };
+    format!("{usage}\n{details}\n\n{comparison}\n{purpose}")
 }
+
+const HELP: &str = "Keep track of what your software is supposed to do.\n\n\
+    Usage: keelume <command> [options]\n\n  \
+    impact    Compare commitments and required tests in two Git commits.\n  \
+    check     Show the same changes and check the supplied native reports.\n\n\
+    Use keelume <command> --help for options or --version for the version and target.\n\
+    To protect a behavior, commit .keelume/keelume.toml and\n\
+    .keelume/invariants/INV-*.toml. See the Keelume README for an example.";
 
 pub(crate) fn parse(args: &[&str]) -> Option<Command> {
-    let (&name, rest) = args.split_first()?;
-    match args {
-        ["-h" | "--help"] => return Some(Command::Help(usage::overview())),
+    let (check, rest) = match args {
+        ["-h" | "--help"] => return Some(Command::Help(HELP.to_owned())),
         ["-V" | "--version"] => return Some(Command::Version),
-        _ => (),
-    }
-    let page = usage::COMMANDS.iter().find(|p| p.name == name)?;
-    if matches!(rest, ["-h" | "--help"]) {
-        return Some(Command::Help(page.help()));
-    }
-    match (name, rest) {
-        ("doctor", []) => Some(Command::Doctor),
-        ("init", _) => match page.options(rest)?.as_slice() {
-            [] => Some(Command::Init(false, None)),
-            [("--in-repo", _)] => Some(Command::Init(true, None)),
-            [("--governance-dir", dir)] => Some(Command::Init(false, Some(PathBuf::from(dir)))),
-            _ => None,
-        },
-        ("status" | "check", _) => judgment(page.options(rest)?, name == "status"),
-        ("impact", [a, b, rest @ ..]) if is_value(a) && is_value(b) => {
-            let Command::Check(flags) = judgment(page.options(rest)?, false)? else {
-                return None;
-            };
-            Some(Command::Impact(a.to_string(), b.to_string(), flags))
-        }
-        ("review", _) => writer(None, page.options(rest)?),
-        ("decide", [action, rest @ ..]) if usage::ACTIONS.contains(action) => {
-            writer(Some(action), page.options(rest)?)
-        }
-        _ => None,
-    }
-}
-
-/// Parse once into the shared judgment, keeping the defaults for flags absent from `status`.
-fn judgment(options: Vec<(&str, &str)>, status: bool) -> Option<Command> {
-    let mut check = Check {
-        base: usage::BASE.to_owned(),
-        ..Check::default()
+        ["impact", rest @ ..] => (false, rest),
+        ["check", rest @ ..] => (true, rest),
+        _ => return None,
     };
-    let mut compact = false;
-    for (flag, value) in options {
+    if matches!(rest, ["--help" | "-h"]) {
+        return Some(Command::Help(help(check)));
+    }
+    let (mut base, mut head, mut json) = (None, "HEAD", false);
+    let mut evidence = Vec::new();
+    let mut evidence_map = None;
+    let mut seen = BTreeSet::new();
+    let (pairs, extra) = rest.as_chunks::<2>();
+    if !extra.is_empty() {
+        return None;
+    }
+    for &[flag, value] in pairs {
+        if value.is_empty()
+            || (flag != "--evidence" && value.starts_with('-'))
+            || !COMMON.iter().chain(options(check)).any(|s| s.0 == flag)
+            || (flag != "--evidence" && !seen.insert(flag))
+        {
+            return None;
+        }
         match flag {
-            "--wp" => check.wps.push(value.into()),
+            "--base" => base = Some(value),
+            "--head" => head = value,
+            "--format" if matches!(value, "text" | "json") => json = value == "json",
             "--evidence" => {
-                let (name, path) = value.split_once('=')?;
-                if name.is_empty() || path.is_empty() {
+                let (id, path) = value.split_once('=')?;
+                if id == "receipt" || !is_name(id) || path.is_empty() {
                     return None;
                 }
-                check.evidence.push((name.to_owned(), PathBuf::from(path)));
+                evidence.push((id.to_owned(), PathBuf::from(path)));
             }
-            "--governance-dir" => check.governance_dir = Some(value.into()),
-            "--plan" => check.plan = Some(value.into()),
-            "--all-plans" => check.all_plans = true,
-            "--as-of" if is_date(value) => check.as_of = Some(value.into()),
-            "--format" => {
-                check.format = match value {
-                    "text" => Format::Text,
-                    "json" => Format::Json,
-                    "markdown" => Format::Markdown,
-                    _ => return None,
-                };
-            }
-            "--compact" => compact = true,
-            "--coverage" => check.coverage = true,
-            "--role" => check.role = value.into(),
-            "--base" => {
-                check.base_explicit = true;
-                check.base = value.to_owned();
-            }
-            "--head" => {
-                check.head_explicit = true;
-                check.head = (value != usage::WORKTREE).then(|| value.to_owned());
-            }
-            "--allow-unconfigured" => check.allow_unconfigured = true,
-            "--run" => check.run = true,
-            "--no-auto-receipts" => check.no_auto_receipts = true,
-            "--evidence-map" => check.evidence_map = Some(value.into()),
-            "--explain-receipt" => check.explain_receipt = Some(value.into()),
-            "--report-dir" => check.report_dir = Some(value.into()),
+            "--evidence-map" => evidence_map = Some(PathBuf::from(value)),
             _ => return None,
         }
     }
-    if status && check.coverage && !compact {
+    if evidence_map.is_some() && evidence.is_empty() {
         return None;
     }
-    if check.all_plans && check.wps.is_empty() {
-        return None;
-    }
-    if check.explain_receipt.is_some() && (check.run || check.report_dir.is_some()) {
-        return None;
-    }
-    if check.evidence_map.is_some() {
-        if check.head.is_none()
-            || check.run
-            || check.evidence.is_empty()
-            || check.evidence.iter().any(|(id, _)| id == "receipt")
-        {
-            return None;
-        }
-        check.no_auto_receipts = true;
-    }
-    Some(if status {
-        Command::Status(check, compact)
-    } else {
-        Command::Check(check)
-    })
-}
-
-fn writer(action: Option<&str>, options: Vec<(&str, &str)>) -> Option<Command> {
-    let mut fields = std::collections::BTreeMap::new();
-    let mut findings = Vec::new();
-    let mut moves = Vec::new();
-    for (key, v) in options {
-        match key {
-            "--finding" if v.trim_start().starts_with('{') => {
-                findings.push(serde_json::from_str(v).ok()?)
-            }
-            "--rebind" => {
-                let (from, to) = v.split_once('=')?;
-                if !is_name(from) || !is_name(to) {
-                    return None;
-                }
-                moves.push(Rebind {
-                    from: from.into(),
-                    to: to.into(),
-                });
-            }
-            _ => {
-                fields.insert(key, v.to_string());
-            }
-        }
-    }
-    let dir = fields.remove("--governance-dir").map(Into::into);
-    let by = fields.remove("--by")?;
-    let record = if let Some(action) = action {
-        let action = serde_json::from_value::<Action>(action.into()).ok()?;
-        let valid_from = fields.remove("--valid-from");
-        let expires_on = fields.remove("--expires");
-        if ![&valid_from, &expires_on]
-            .into_iter()
-            .flatten()
-            .all(|d| is_date(d))
-        {
-            return None;
-        }
-        Record::Decision(Decision {
-            id: String::new(),
-            target_digest: String::new(),
-            target_revision: None,
-            by,
-            action,
-            valid_from,
-            expires_on,
-            target: fields.remove("--target")?,
-            reason: fields.remove("--reason")?,
-            scope: fields.remove("--scope"),
-            rebinds: (!moves.is_empty()).then_some(moves),
-        })
-    } else {
-        let wp = fields.contains_key("--wp");
-        let target = fields.remove("--wp").or_else(|| fields.remove("--plan"))?;
-        if !target.starts_with(if wp { "WP-" } else { "PLAN-" }) {
-            return None;
-        }
-        let candidate = fields.remove("--candidate");
-        let spec = fields.remove("--spec-only").is_some();
-        let implementation = !spec && (wp || candidate.is_some());
-        let r = Review {
-            target,
-            target_revision: 0,
-            target_digest: String::new(),
-            reviewer: by,
-            findings,
-            requirement_coverage: fields.remove("--requirement-coverage")?,
-            verification_sufficiency: fields.remove("--verification-sufficiency")?,
-            seat: fields.remove("--seat")?,
-            notes: fields.remove("--notes"),
-            scope: if implementation {
-                "implementation"
-            } else {
-                "spec"
-            }
-            .into(),
-            reviewed_tree_sha: None,
-            reviewed_scope_digest: None,
-            obligation_digests: Default::default(),
-        };
-        Record::Review(r, candidate)
-    };
-    fields
-        .is_empty()
-        .then(|| Command::Write(Box::new(record), dir))
+    Some(Command::Compare(Options {
+        check,
+        base: base?.to_owned(),
+        head: head.to_owned(),
+        json,
+        evidence,
+        evidence_map,
+    }))
 }

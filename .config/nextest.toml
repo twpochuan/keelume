@@ -1,4 +1,3 @@
-# The `ci` profile of the dogfood `tests` check in tests/fixtures/dogfood/keelume.toml: the default
-# profile plus a JUnit report at target/nextest/ci/junit.xml.
+# The Linux native job and PR advisory read this profile's original JUnit report.
 [profile.ci.junit]
 path = "junit.xml"

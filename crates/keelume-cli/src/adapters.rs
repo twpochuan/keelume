@@ -1,11 +1,7 @@
-//! Built-in adapters, grouped by the category of port or output they provide.
+//! Host operations and pure input and output formats.
 
 pub(crate) mod evidence {
     pub(crate) mod formats;
-}
-
-pub(crate) mod exec {
-    pub(crate) mod child;
 }
 
 pub(crate) mod render {

@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0034"
-action = "amend"
-target = "PLAN-evidence"
-target_revision = 5
-target_digest = "5f8782a3221aed020b0cb27c9f74f83aacede9dc3c3cc0221be43b8aff70015b"
-by = "evidence-agent"
-reason = "Add the owner-approved JUnit case identity requirement while preserving the four existing requirements and receipt rules."

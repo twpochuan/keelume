@@ -1,24 +1,18 @@
-//! Bind native reports to their expected check and commit before judging their cases.
+//! Check the producer's commit, check IDs, raw bytes and multiplicities before judging results.
 
-use super::fixture::{AS_OF, CHECK, Demo, INV, PROJECT, Run, edit, junit, put, write};
-use super::planned::{commit, planned};
-use super::{WITH_PASS, gaps, owed, reported, with_run};
+use super::fixture::*;
 use serde_json::json;
-use std::fs;
+use std::{fs, process::Command};
 
-const HEAD: [&str; 2] = ["--head", "HEAD"];
-const MAP: [&str; 2] = ["--evidence-map", "out/map.json"];
-const PASS: &str = WITH_PASS[1];
-const OK: &str = "unit=out/ok.xml";
+const MAP: [&str; 2] = ["--evidence-map", "out/keelume-path-canary.json"];
+const FULL: &str = PASS[1];
 
-/// Capture the producer's assignments independently of the subsequent CLI arguments.
-/// The pretty printing and final newline are part of the map's raw digest.
-fn write_map(demo: &Demo, expected: &[&str]) -> String {
-    let head = demo.scratch.git(&demo.dir, &["rev-parse", "HEAD"]);
+/// Keep the producer independent of both Keelume's digest and the receiver's arguments.
+fn write_map(repo: &Repo, specs: &[&str]) -> String {
+    let head = repo.git(&["rev-parse", "HEAD"]);
     let script = r#"
 import hashlib, json, sys
 from pathlib import Path
-
 inputs = []
 for spec in sys.argv[3:]:
     check, path = spec.split("=", 1)
@@ -29,307 +23,210 @@ raw = json.dumps(data, indent=2).encode() + b"\n"
 Path(sys.argv[2]).write_bytes(raw)
 print(hashlib.sha256(raw).hexdigest())
 "#;
-    let output = demo
-        .scratch
-        .command("python3", &demo.dir)
-        .args(["-c", script, head.trim(), MAP[1]])
-        .args(expected)
+    let output = Command::new(if cfg!(windows) { "python" } else { "python3" })
+        .current_dir(&repo.path)
+        .args(["-I", "-c", script, &head, MAP[1]])
+        .args(specs)
         .output()
-        .expect("python3 starts");
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn mapped(demo: &Demo, specs: &[&str]) -> Run {
-    let mut args = [AS_OF, HEAD, MAP].concat();
+fn mapped<'a>(specs: &[&'a str]) -> Vec<&'a str> {
+    let mut args = MAP.to_vec();
     for spec in specs {
         args.extend(["--evidence", spec]);
     }
-    demo.check(&args)
+    args
+}
+
+fn reject(repo: &Repo, specs: &[&str]) {
+    repo.run(3, &[&CHECK[..], &mapped(specs)].concat());
 }
 
 #[test]
 fn binds_each_check_on_a_shared_surface() {
-    let demo = Demo::new("map-pair", false, |files| {
-        files.get_mut(PROJECT).unwrap().push_str(
-            "\n[checks.release]\ncommand = [\"python3\", \"emit.py\"]\nformat = \"junit\"\n",
-        );
-        let both = "api = [\"unit:demo::ok\"]\nworker = [\"unit:demo::deny\"]";
-        edit(INV, both, "api = [\"unit\", \"release\"]")(files);
-        files.insert("out/release.xml", format!("{}\n", junit("")));
-    });
-    let release = "release=out/release.xml";
-    let digest = write_map(&demo, &[PASS, release]);
-    let swapped = ["unit=out/release.xml", "release=out/pass.xml"];
-    let plain = |[a, b]: [&str; 2]| {
-        demo.check(&[&AS_OF[..], &HEAD, &["--evidence", a, "--evidence", b]].concat())
-            .report(0)
-    };
-    let mut expected = plain([PASS, release]);
-    let extra_line = "0b8b1f24f985584deade3a668a5f871d895886d8150ca88c8ff9c4659bb349d3";
-    let rows = |a: &str, b: &str, source: &str| {
-        let row = |check: &str, digest: &str| {
-            json!({
-                "check_id": check, "raw_sha256": digest, "source": source, "receipt_relation": null,
-                "counts": {"passed": 2, "failed": 0, "skipped": 0}
-            })
-        };
-        json!([row("release", a), row("unit", b)])
-    };
-    assert_eq!(
-        expected["inputs"],
-        rows(extra_line, super::PASS_SHA256, "unbound_import")
+    let repo = Repo::new();
+    repo.write(PROJECT, &format!("{CONFIG}release = \"junit\"\n"));
+    repo.write(
+        INV,
+        &format!("{PROMISE}\n[verify.release]\ncheck = \"release\"\nall = true\n"),
     );
-    assert_eq!(expected["obligations"][0]["input_indices"], json!([0, 1]));
-    let bare = demo
-        .check(
-            &[
-                &["--coverage"][..],
-                &HEAD,
-                &WITH_PASS,
-                &["--evidence", release],
-            ]
-            .concat(),
-        )
-        .report(0);
-    assert_eq!(bare["obligations"][0]["cases"], json!([]));
-    expected["inputs"] = rows(super::PASS_SHA256, extra_line, "unbound_import");
-    assert_eq!(plain(swapped), expected);
-    expected["inputs"] = rows(extra_line, super::PASS_SHA256, "mapped_import");
-    expected["execution"]["auto_receipts_enabled"] = json!(false);
-    expected["evidence_map_sha256"] = json!(digest);
-    assert_eq!(mapped(&demo, &[PASS, release]).report(0), expected);
-    assert_eq!(mapped(&demo, &[release, PASS]).report(0), expected);
-    mapped(&demo, &swapped).config_error();
-    mapped(&demo, &[PASS]).config_error();
+    repo.commit("Require the release profile too");
+    let release = "release=out/release.xml";
+    repo.write("out/release.xml", &format!("{}\n", junit("")));
+    write_map(&repo, &[FULL, release]);
+    let report = repo.check(0, &mapped(&[release, FULL]));
+    assert_eq!(report, repo.check(0, &mapped(&[FULL, release])));
+    assert_eq!(report["inputs"][0]["check_id"], "release");
+    assert_eq!(report["inputs"][1]["check_id"], "unit");
+    let swapped = ["unit=out/release.xml", "release=out/pass.xml"];
+    repo.check(0, &["--evidence", swapped[0], "--evidence", swapped[1]]);
+    reject(&repo, &swapped);
+    reject(&repo, &[FULL]);
 
-    // Replacing the release report with the same cases but different bytes is a mismatch.
-    put(&demo, "out/release.xml", &junit(""));
-    mapped(&demo, &[PASS, release]).config_error();
-    // Two jobs may legitimately produce the same bytes when the producer expects both.
-    write_map(&demo, &[PASS, release]);
-    let report = mapped(&demo, &[release, PASS]).report(0);
-    assert_eq!(report["counts"]["passed"], 4);
-    mapped(&demo, &[PASS, PASS]).config_error();
+    // Identical test cases do not imply identical bytes. Equal bytes still need both check IDs.
+    repo.write("out/release.xml", &junit(""));
+    reject(&repo, &[FULL, release]);
+    write_map(&repo, &[FULL, release]);
+    let report = repo.check(0, &mapped(&[FULL, release]));
+    assert_eq!(report["inputs"].as_array().unwrap().len(), 2);
+    let requirements = report["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(), 3);
+    for row in requirements {
+        let index = row["matches"][0]["input_index"].as_u64().unwrap() as usize;
+        assert_eq!(row["check_id"], report["inputs"][index]["check_id"]);
+    }
+    reject(&repo, &[FULL, FULL]);
 }
 
 #[test]
 fn requires_the_resolved_commit_even_for_identical_trees() {
-    let demo = Demo::new("map-commit", false, |_| {});
-    write_map(&demo, &[PASS]);
-    commit(&demo);
-    demo.check(&[["--head", "HEAD^"], MAP, WITH_PASS].concat())
-        .report(0);
-    mapped(&demo, &[PASS]).config_error();
-}
-
-fn shards(name: &str) -> Demo {
-    let demo = Demo::new(name, false, |_| {});
-    for case in ["ok", "deny"] {
-        let xml = format!(r#"<testsuite><testcase classname="demo" name="{case}"/></testsuite>"#);
-        put(&demo, &format!("out/{case}.xml"), &xml);
-    }
-    demo
+    let repo = Repo::new();
+    write_map(&repo, &[FULL]);
+    repo.git(&["commit", "--allow-empty", "-qm", "Same tree"]);
+    repo.check(0, &[["--head", "HEAD^"], MAP, PASS].concat());
+    reject(&repo, &[FULL]);
 }
 
 #[test]
 fn matches_shard_multiplicity_before_deduplication() {
-    let demo = shards("map-shards");
+    let repo = Repo::new();
+    for case in ["ok", "deny"] {
+        let xml = format!(r#"<testsuite><testcase classname="demo" name="{case}"/></testsuite>"#);
+        repo.write(&format!("out/{case}.xml"), &xml);
+    }
+    let ok = "unit=out/ok.xml";
     let deny = "unit=out/deny.xml";
-    write_map(&demo, &[OK, OK, deny]);
-    let report = mapped(&demo, &[deny, OK, OK]).report(0);
-    assert_eq!(report["verdict"], "PASS");
-    assert_eq!(report["counts"]["passed"], 2);
-    let args = [
-        "--coverage",
-        "--evidence",
-        OK,
-        "--evidence",
-        deny,
-        "--evidence",
-        OK,
-    ];
-    let detail = demo.check(&[&HEAD[..], &MAP, &args].concat()).report(0);
-    assert_eq!(detail["inputs"], report["inputs"]);
-    // SHA-256 of each shard computed independently of Keelume.
-    for (index, case, hash) in [
+    write_map(&repo, &[ok, ok, deny]);
+    let report = repo.check(0, &mapped(&[ok, deny, ok]));
+    fs::copy(repo.path.join("out/ok.xml"), repo.path.join("out/copy.xml")).unwrap();
+    assert_eq!(
+        report,
+        repo.check(0, &mapped(&[deny, ok, "unit=out/copy.xml"]))
+    );
+    let inputs = report["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 2);
+    for (i, (case, digest)) in [
         (
-            0,
-            "ok",
-            "7150761435c24371e7f5805179e6050dfe907583f4571b8d1f1e8134531c7958",
-        ),
-        (
-            1,
             "deny",
             "6843a2a9ac139aa00030c8aa8ff6ee067d9e11f8a542ca0dde9b597b804125f2",
         ),
-    ] {
-        let row = &detail["obligations"][index]["cases"][0];
-        assert_eq!(row["id"], format!("unit:demo::{case}"));
-        let matches = row["matches"].as_array().unwrap();
-        assert_eq!(matches.len(), 1);
-        let i = matches[0]["input_index"].as_u64().unwrap() as usize;
-        assert_eq!(detail["inputs"][i]["source"], "mapped_import");
-        assert_eq!(detail["inputs"][i]["raw_sha256"], hash);
+        (
+            "ok",
+            "7150761435c24371e7f5805179e6050dfe907583f4571b8d1f1e8134531c7958",
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(inputs[i]["source"], "mapped_import");
+        assert_eq!(inputs[i]["raw_sha256"], *digest);
+        assert_eq!(inputs[i]["counts"]["passed"], 1);
+        let row = &report["requirements"][i];
+        assert_eq!(row["case"], json!(["demo", case]));
+        assert_eq!(
+            row["matches"],
+            json!([{"input_index": i, "outcome": "pass"}])
+        );
     }
-    mapped(&demo, &[OK, deny]).config_error();
-    mapped(&demo, &[OK, deny, deny]).config_error();
-    mapped(&demo, &[OK, OK, deny, OK]).config_error();
+    reject(&repo, &[ok, deny]);
+    reject(&repo, &[ok, deny, deny]);
+    reject(&repo, &[ok, ok, deny, ok]);
+
+    // The other shard still exists on disk but was not supplied.
+    write_map(&repo, &[ok]);
+    let missing = repo.check(2, &mapped(&[ok]));
+    assert_eq!(
+        missing["requirements"][0]["gaps"],
+        json!(["missing_required_id"])
+    );
 }
 
 #[test]
 fn preserves_failures_and_conflicts() {
-    let demo = Demo::new("map-verdicts", false, |_| {});
+    let repo = Repo::new();
+    repo.write("out/fail.xml", &junit("<failure/>"));
     let fail = "unit=out/fail.xml";
-    for (inputs, exit, verdict, reason) in [
-        (&[fail][..], 1, "VIOLATION", "failed_case unit:demo::ok"),
-        (
-            &[fail, PASS],
-            2,
-            "CONFLICT",
-            "contradictory_evidence unit:demo::ok",
-        ),
+    for (specs, code, verdict) in [
+        (&[fail][..], 1, "VIOLATION"),
+        (&[fail, FULL], 2, "CONFLICT"),
     ] {
-        write_map(&demo, inputs);
-        let report = mapped(&demo, inputs).report(exit);
+        write_map(&repo, specs);
+        let args = mapped(specs);
+        let report = repo.check(code, &args);
         assert_eq!(report["verdict"], verdict);
-        assert_eq!(gaps(&report)[0], owed(verdict, &[reason]));
+        assert_eq!(
+            report["requirements"],
+            repo.check(code, &args[2..])["requirements"]
+        );
     }
-}
-
-#[test]
-fn excludes_a_committed_receipt_that_would_fill_a_gap() {
-    let demo = shards("map-receipt");
-    with_run(&demo, &HEAD).report(0);
-    demo.scratch.git(&demo.dir, &["add", ".keelume/evidence"]);
-    demo.scratch
-        .git(&demo.dir, &["commit", "-qm", "Keep the receipt"]);
-    write_map(&demo, &[OK]);
-    let plain = demo
-        .check(&[&HEAD[..], &["--evidence", OK]].concat())
-        .report(0);
-    assert_eq!(plain["counts"]["passed"], 3);
-    let report = mapped(&demo, &[OK]).report(2);
-    assert_eq!(report["verdict"], "INCOMPLETE");
-    assert_eq!(report["counts"]["passed"], 1);
-    assert_eq!(
-        gaps(&report),
-        [
-            owed("PASS", &[]),
-            owed("INCOMPLETE", &["missing_required_id unit:demo::deny"]),
-        ]
-    );
 }
 
 #[test]
 fn reports_the_map_digest_and_mapped_assignments() {
-    let demo = planned("map-reports");
-    let digest = write_map(&demo, &[PASS]);
-    let plain = demo.check(&[AS_OF, HEAD, WITH_PASS].concat());
-    let mut expected = plain.report(0);
-    assert_eq!(expected["schema_version"], 2);
-    assert_eq!(expected["inputs"][0]["source"], "unbound_import");
-    assert_eq!(expected["execution"]["auto_receipts_enabled"], true);
-    expected["inputs"][0]["source"] = json!("mapped_import");
-    expected["execution"]["auto_receipts_enabled"] = json!(false);
-    expected["evidence_map_sha256"] = json!(digest);
-    let json = mapped(&demo, &[PASS]);
-    assert_eq!(json.report(0), expected);
-    let args = [&CHECK[..3], &AS_OF, &HEAD, &WITH_PASS].concat();
-    let dir = demo.dir.join("out/r");
-    for (format, bullet) in [("text", ""), ("markdown", "- ")] {
-        let args = [&args[..], &["--format", format]].concat();
-        let original = demo.keelume(&args);
-        assert_eq!(original.code, 0);
-        assert!(!original.stdout.contains("evidence_map_sha256"));
-        let run = demo.keelume(&[&args[..], &MAP, &["--report-dir", "out/r"]].concat());
-        assert_eq!(run.code, 0, "{run:?}");
-        let line = format!("{bullet}evidence_map_sha256: {digest}\n");
-        let mut opening = run
-            .stdout
-            .lines()
-            .skip_while(|s| !s.contains("evidence_inputs:"));
-        assert_eq!(opening.nth(1), Some(line.trim_end()), "{run:?}");
-        assert!(opening.next().unwrap().contains("selection: default"));
-        let mapped_text = original
-            .stdout
-            .replace("unbound_import", "mapped_import")
-            .replace(
-                r#""auto_receipts_enabled":true"#,
-                r#""auto_receipts_enabled":false"#,
-            );
-        assert_eq!(run.stdout.replacen(&line, "", 1), mapped_text);
-        assert_eq!(reported(&dir, "keelume-report.json"), json.stdout);
-        if format == "markdown" {
-            assert_eq!(reported(&dir, "keelume-report.md"), run.stdout);
-        }
+    let repo = Repo::new();
+    let digest = write_map(&repo, &[FULL]);
+    let path = repo.path.join(MAP[1]);
+    let original = fs::read_to_string(&path).unwrap();
+    let mut plain = repo.check(0, &PASS);
+    assert_eq!(plain["inputs"][0]["source"], "unbound_import");
+    assert!(plain["evidence_map_sha256"].is_null());
+    plain["inputs"][0]["source"] = json!("mapped_import");
+    plain["evidence_map_sha256"] = json!(digest);
+    let args = mapped(&[FULL]);
+    assert_eq!(repo.check(0, &args), plain);
+    for (extra, label) in [(&PASS[..], "Unbound reports"), (&args, "Mapped reports")] {
+        let out = repo.run(0, &[&CHECK[..3], extra].concat());
+        assert!(String::from_utf8(out.stdout).unwrap().contains(label));
     }
-    let raw = fs::read_to_string(demo.dir.join(MAP[1])).unwrap();
-    put(&demo, MAP[1], raw.trim_end());
-    let reformatted = mapped(&demo, &[PASS]).report(0);
-    assert_ne!(reformatted["evidence_map_sha256"], digest);
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
+    repo.write(MAP[1], original.trim_end());
+    assert_ne!(repo.check(0, &args)["evidence_map_sha256"], digest);
     assert_eq!(
-        reformatted["evidence_map_sha256"].as_str().unwrap().len(),
-        64
+        fs::read_to_string(repo.path.join("out/pass.xml")).unwrap(),
+        junit("")
     );
-    expected["evidence_map_sha256"] = reformatted["evidence_map_sha256"].clone();
-    assert_eq!(reformatted, expected);
 }
 
 #[test]
 fn evidence_map_requires_native_reports_and_a_commit() {
-    let demo = Demo::new("map-flags", false, |_| {});
-    let (tree, commit) = super::head(&demo);
-    write_map(&demo, &[PASS]);
-    let args = [MAP, WITH_PASS].concat();
-    let check = |more: &[&str]| demo.check(&[args.as_slice(), more].concat());
-    check(&["--head", "HEAD", "--no-auto-receipts"]).report(0);
-    check(&[]).config_error();
-    check(&["--head", "WORKTREE"]).config_error();
-    check(&["--run", "--head", "HEAD"]).config_error();
-    assert_eq!(super::taken(&demo), "");
-    assert!(super::receipts(&demo.dir.join(".keelume")).is_empty());
-    let receipt = super::receipt(&tree, &commit);
-    write(&demo.dir.join("out/receipt.json"), &receipt.to_string());
-    check(&["--head", "HEAD", "--evidence", "receipt=out/receipt.json"]).config_error();
-    write_map(&demo, &[]);
-    mapped(&demo, &[]).config_error();
+    let repo = Repo::new();
+    write_map(&repo, &[FULL]);
+    reject(&repo, &[]);
+    repo.run(3, &[&IMPACT[..], &MAP].concat());
+    let args = mapped(&[FULL]);
+    for extra in [["--head", "WORKTREE"], MAP] {
+        repo.run(3, &[&CHECK[..], &args, &extra].concat());
+    }
+    let unknown = "keelume-secret-canary=out/pass.xml";
+    write_map(&repo, &[unknown]);
+    reject(&repo, &[unknown]);
+    repo.run(3, &[&CHECK[..], &["--evidence", unknown]].concat());
+
+    // A stale CI assignment is invalid even when the baseline still names the check.
+    repo.write(PROJECT, &CONFIG.replace("unit =", "release ="));
+    repo.write(INV, &PROMISE.replace("unit", "release"));
+    repo.commit("Replace the unit check");
+    write_map(&repo, &[FULL]);
+    reject(&repo, &[FULL]);
+    let impact = repo.json(0, &IMPACT);
+    assert_eq!(impact["impact"]["removed"][0]["check_id"], "unit");
 }
 
 #[test]
 fn invalid_evidence_maps_preserve_reports_and_private_inputs() {
-    let demo = Demo::new("map-boundary", false, |_| {});
-    let (_, commit) = super::head(&demo);
-    let path = "out/keelume-path-canary.json";
-    let file = demo.dir.join(path);
-    let check = || {
-        demo.check(&[
-            "--head",
-            "HEAD",
-            "--evidence-map",
-            path,
-            "--evidence",
-            "unit=out/pass.xml",
-            "--report-dir",
-            "out/summary",
-        ])
-    };
-    let row = format!(
-        r#"{{"check_id":"unit","raw_sha256":"{}"}}"#,
-        super::PASS_SHA256
-    );
-    let map = format!(r#"{{"schema_version":1,"commit_sha":"{commit}","inputs":[{row}]}}"#);
+    let repo = Repo::new();
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    let digest = "a3427c838b9317c95c361a3e216c94b04ab4fab26364c1d8d3899db3c9bbee15";
+    let row = format!(r#"{{"check_id":"unit","raw_sha256":"{digest}"}}"#);
+    let map = format!(r#"{{"schema_version":1,"commit_sha":"{head}","inputs":[{row}]}}"#);
     let limit = 4 * 1024 * 1024;
     let padded = map.clone() + &" ".repeat(limit - map.len());
-    check().config_error();
-    write(&file, &padded);
-    check().report(0);
-    let saved = || {
-        ["json", "md"].map(|ext| {
-            fs::read(demo.dir.join(format!("out/summary/keelume-report.{ext}"))).unwrap()
-        })
-    };
-    let before = saved();
+    reject(&repo, &[FULL]);
+    repo.write(MAP[1], &padded);
+    repo.check(0, &mapped(&[FULL]));
     for bad in [
         format!("{padded} "),
         "keelume-secret-canary".into(),
@@ -338,16 +235,19 @@ fn invalid_evidence_maps_preserve_reports_and_private_inputs() {
         map.replace(":1,", r#":1,"schema_version":1,"#),
         map.replace(":1,", r#":1,"unknown":1,"#),
         map.replace(&row, ""),
-        map.replace(&row, &format!(r#"["unit","{}"]"#, super::PASS_SHA256)),
-        format!(r#"[1,"{commit}",[{row}]]"#),
+        map.replace(&row, &format!(r#"["unit","{digest}"]"#)),
+        format!(r#"[1,"{head}",[{row}]]"#),
         map.replace("\"unit\"", r#""unit","check_id":"unit""#),
         map.replace("\"unit\"", r#""unit","extra":"keelume-user-canary""#),
-        map.replace(super::PASS_SHA256, &super::PASS_SHA256.to_uppercase()),
+        map.replace(digest, &digest.to_uppercase()),
         map.replace("unit", "keelume-user-canary"),
     ] {
-        write(&file, &bad);
-        check().config_error();
-        assert_eq!(saved(), before);
+        repo.write(MAP[1], &bad);
+        reject(&repo, &[FULL]);
+        assert_eq!(fs::read_to_string(repo.path.join(MAP[1])).unwrap(), bad);
+        assert_eq!(
+            fs::read_to_string(repo.path.join("out/pass.xml")).unwrap(),
+            junit("")
+        );
     }
-    assert!(super::receipts(&demo.dir.join(".keelume")).is_empty());
 }

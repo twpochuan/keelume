@@ -1,8 +1,0 @@
-schema_version = 1
-id = "DEC-0027"
-action = "amend"
-target = "PLAN-evidence"
-target_revision = 3
-target_digest = "a9eaf6f478dcfc718ef5d2fa0ada2f334ba2e1ec502003ebadd71a3374b1a165"
-by = "receipt-agent"
-reason = "Explain one receipt against the candidate and the chosen product baseline while keeping all existing evidence and verdict rules."

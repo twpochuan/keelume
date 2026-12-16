@@ -1,12 +1,3 @@
-use serde::Serialize;
-
-/// The lowercase hex SHA-256 of a value's JSON. Struct fields keep their declared order and
-/// maps are sorted, so comments, key order, layout and line endings never change it.
-pub fn digest(value: &impl Serialize) -> String {
-    let json = serde_json::to_vec(value).expect("records and digests serialize to JSON");
-    sha256_hex(&json)
-}
-
 /// The lowercase hex SHA-256 of bytes, such as an evidence input's `raw_sha256` (EVID-01).
 pub fn sha256_hex(data: &[u8]) -> String {
     sha256(data)
@@ -74,4 +65,55 @@ fn sha256(data: &[u8]) -> [u32; 8] {
         }
     }
     state
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sha256_hex as hex;
+
+    #[test]
+    fn sha256_matches_the_fips_180_4_examples() {
+        let cases = [
+            (
+                &b""[..],
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            ),
+            (
+                b"abc",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+        ];
+        for (data, expected) in cases {
+            assert_eq!(hex(data), expected);
+        }
+        let million = vec![b'a'; 1_000_000];
+        let expected = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+        assert_eq!(hex(&million), expected);
+    }
+
+    #[test]
+    fn sha256_pads_every_length_around_a_block_boundary() {
+        // Lengths 55 and 56 put the length field in the first and second block.
+        let cases = [
+            (
+                55,
+                "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+            ),
+            (
+                56,
+                "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a",
+            ),
+            (
+                64,
+                "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+            ),
+        ];
+        for (length, expected) in cases {
+            assert_eq!(hex(&vec![b'a'; length]), expected, "{length}");
+        }
+    }
 }
