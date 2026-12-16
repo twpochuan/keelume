@@ -50,12 +50,15 @@ can hide a command failure, and a passing report can precede a failed step.
 
 Get `BASE` and `CANDIDATE` from the review record and `MAP` from that job's protected index.
 Never rebuild the map from the files you received. Set `XML` to the delivered report and
-`OUT` to a fresh private directory. In a checkout with both commits, run the following
-command and save its exit code before querying the output.
+`OUT` to a fresh private directory. In a checkout with both commits, run this as its own
+CI step in a separate shell. It saves the exit code and returns it to CI.
 
 ```sh
+check_exit=0
 keelume check --base "$BASE" --head "$CANDIDATE" --format json \
-  --evidence "unit=$XML" --evidence-map "$MAP" > "$OUT/check.json"
+  --evidence "unit=$XML" --evidence-map "$MAP" > "$OUT/check.json" || check_exit=$?
+printf '%s\n' "$check_exit" > "$OUT/check.exit"
+exit "$check_exit"
 ```
 
 On exit 3, inspect current stderr and discard the output. If the candidate dropped the check,
@@ -71,8 +74,9 @@ map. Verify their common run and attempt separately.
 
 ### Find the evidence for one intent
 
-This optional jq query reads the schema 3 report from the command above. Set `id` to an
-`INV-.../intent` to see its current cases, removed requirements and all matching inputs.
+Run this optional jq query in a separate shell after a `check` exit of 0, 1 or 2. Set `OUT`
+to the same directory. Set `id` to an `INV-.../intent` to see current cases, removals and
+all matching inputs. Keep the original step result even if the query succeeds.
 
 ```sh
 jq -sc --arg id 'INV-save/conflict' '
@@ -209,8 +213,9 @@ accept(result, protected_maps, expected_jobs=expected, exits=exits, base=base, h
        requirements=[("INV-boundary/" + key, key, fmt, None) for key, fmt in checks.items()])
 ```
 
-To use `accept()` with the editor, supply the protected JUnit map, one job tuple and both
-reviewed case tuples. A successful sibling job or a different retry cannot supply that result.
+For the editor, adapt the [single-job test](../tests/test_handoff.py) with the protected
+JUnit map, one job tuple and both reviewed case tuples. A successful sibling job or a
+different retry cannot supply that result.
 On exit 3 inspect current stderr and ignore saved reports. On 1 or 2 inspect the comparison and
 evidence gaps. Only accept the current schema 3 output when all independent checks succeed.
 
