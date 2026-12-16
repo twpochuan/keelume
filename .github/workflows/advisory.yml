@@ -96,7 +96,7 @@ jobs:
                   | "- Candidate evidence: \(.evidence_verdict) (\($passed | length)/\(.requirements | length) passed)",
                     "- Overall verdict: \(.verdict)",
                     "- Requirements with failures: \($failed | length)",
-                    "- Checks with unlisted failures: \(.unlisted_failures | length)"
+                    "- Checks with unlisted failures or errors: \(.unlisted_failures | length)"
                 end
             ' "$staging/$1.json"
           }

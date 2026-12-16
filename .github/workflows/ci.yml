@@ -157,7 +157,7 @@ jobs:
               "- Changed statements: \(.changed_statements | ids)",
               "- needs_review=\(.needs_review)",
               "- Inspect `git diff \(env.BASE) \(env.GITHUB_SHA) -- .keelume`"
-          ' "$report" >> "$GITHUB_STEP_SUMMARY"
+          ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
           if jq -e '.impact.needs_review' "$report" >/dev/null; then
             echo "::warning::Review removed requirements and changed statements before merging. This comparison grants no approval."
           fi
