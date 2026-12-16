@@ -158,17 +158,30 @@ release architecture and runs the compiled binary on the [fixture](tests/fixture
 Keep its hand-written TOML within 35 lines per file with no duplicate lists. Review changes to the
 pinned fixture digest independently. Each archive is checked after relocation outside the checkout.
 
-Linux x86_64 runs nextest and doc tests. The other hosts use Cargo. The Linux job requires the
-checked-out candidate's own promises to pass against that job's JUnit and CrateLens reports.
-This self-comparison cannot reveal a protection removed in that candidate. The independent
-[PR advisory](.github/workflows/advisory.yml) checks the actual PR base and head. Verify both
-producer exits, the diagnostics and final job outcomes, even when the workflow appears green.
-The advisory-reports artifact keeps diagnostics and the native reports the producers emitted.
-A nonzero producer exit or missing `check.json` leaves no usable advisory verdict, even when
-`outcomes.md` shows `check 0`. Use public test data only. The Linux job also uploads native-junit.
+Linux x86_64 runs nextest and doc tests and uploads native-junit. The other hosts use Cargo.
+For a full PR run, identify the event's target commit B, PR head H and test merge M.
 
-The [heldout gate](docs/CORPUS.md#heldout-gate) runs three pinned upstream projects and exactly
-three comparisons. Preserve commands, commits, versions and original report hashes. H-2 and H-3
+- **B to M.** [Linux x86_64](.github/workflows/ci.yml) verifies the checkout and both parents
+  in order, then runs the built CLI's `impact` once. An unavailable comparison fails the job.
+  Inspect the affected IDs in the summary and run `git diff B M -- .keelume` with the reported
+  SHAs. A completed comparison can have `needs_review=true`.
+  Review the loss and any replacement with the owner before merging. Success grants no approval.
+- **M to M.** The same job requires the merge candidate's own commitments to pass against its
+  JUnit and CrateLens reports. This self-comparison cannot reveal a removal.
+- **B to H.** The independent [PR advisory](.github/workflows/advisory.yml) uses H's own reports.
+  A target addition missing on H may survive in M. Check both comparisons again when a parent moves.
+
+Read the advisory's evidence verdict, overall verdict and review flag separately. Passing evidence
+with a pending review still exits 2. Keep that result after approval. Investigate missing or
+conflicting evidence, confirmed failures and unlisted failures even alongside a review flag.
+Check both producer exits and the final job outcomes after upload, even on a green workflow.
+The advisory-reports artifact keeps diagnostics and the native reports the producers emitted.
+A nonzero producer exit, inconsistent comparisons or missing `check.json` leave no usable
+advisory verdict, even when `outcomes.md` shows `check 0`. Use public test data only.
+
+The "Heldout gate and dogfood run" job runs the [heldout gate](docs/CORPUS.md#heldout-gate)
+and mapped JUnit handoff. The gate uses three pinned upstream projects and exactly three
+comparisons. Preserve commands, commits, versions and original report hashes. H-2 and H-3
 reuse some H-1 reports to exercise the readers. They do not establish freshness for a release.
 
 ## Architecture and limits
