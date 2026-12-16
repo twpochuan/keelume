@@ -41,19 +41,18 @@ fn passing_remaining_tests_cannot_hide_a_removed_negative_case() {
     let text = String::from_utf8(text.stdout).unwrap();
     for clue in [
         "INCOMPLETE",
-        "Candidate evidence: PASS",
+        "Candidate evidence: PASS (1/1 requirement passed)",
         "Review required",
         "deny",
     ] {
         assert!(text.contains(clue), "{text}");
     }
+    let missing = String::from_utf8(repo.run(2, &CHECK[..3]).stdout).unwrap();
+    assert!(missing.contains("Missing report: unit (1 requirement)"));
     // A self-comparison is useful for candidate evidence but does not certify the change.
     let current = repo.run(0, &["check", "--base", "HEAD", PASS[0], PASS[1]]);
-    assert!(
-        String::from_utf8(current.stdout)
-            .unwrap()
-            .contains("Same commit")
-    );
+    let current = String::from_utf8(current.stdout).unwrap();
+    assert!(current.contains("Same commit") && !current.contains("First policy"));
 }
 
 #[test]
@@ -195,6 +194,8 @@ fn absence_first_adoption_and_removal_do_not_share_a_verdict() {
     let removed = repo.check(2, &[]);
     assert_eq!(removed["comparison"]["head_configured"], false);
     assert_eq!(removed["impact"], empty["impact"]);
+    let missing = String::from_utf8(repo.run(2, &CHECK[..3]).stdout).unwrap();
+    assert!(missing.contains("No candidate policy") && !missing.contains("First policy"));
     repo.run(3, &[CHECK.as_slice(), &PASS].concat());
     let neither = repo.json(2, &["check", "--base", "HEAD", "--format", "json"]);
     assert_eq!(neither["comparison"]["project_id"], Value::Null);
@@ -209,6 +210,9 @@ fn absence_first_adoption_and_removal_do_not_share_a_verdict() {
     assert_eq!(first["comparison"]["head_configured"], true);
     assert_eq!(first["impact"]["added"], removed["impact"]["removed"]);
     assert_eq!(first["impact"]["needs_review"], false);
+    let adopted = repo.run(0, &["impact", "--base", "HEAD", "--head", "B"]);
+    let text = String::from_utf8(adopted.stdout).unwrap();
+    assert!(text.contains("First policy") && !text.contains("No candidate policy"));
 }
 
 #[test]
@@ -225,14 +229,22 @@ fn incomplete_evidence_and_review_do_not_hide_confirmed_failures() {
         json!(["missing_required_id"])
     );
     assert_eq!(mixed["requirements"][1]["verdict"], "VIOLATION");
+    let summary = || {
+        let out = repo.run(2, &[&CHECK[..3], &PASS].concat());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(text.lines().nth(1), Some("Requirements with failures: 1"));
+        text
+    };
+    assert!(summary().contains("missing_required_id"));
     repo.write(INV, &with_cases("['demo','ok']"));
     repo.commit("Remove the missing check");
     let review = repo.check(2, &PASS);
     assert_eq!(review["evidence_verdict"], "VIOLATION");
     assert_eq!(review["verdict"], "INCOMPLETE");
     assert_eq!(review["requirements"][0]["gaps"], json!(["failed_case"]));
-    let text = repo.run(2, &["check", "--base", "B", PASS[0], PASS[1]]);
-    let text = String::from_utf8(text.stdout).unwrap();
+    let text = summary();
+    let first = text.lines().next().unwrap();
+    assert!(first.contains("(0/1 requirement passed)"), "{first}");
     assert!(
         text.contains("failed_case") && text.contains("Review required"),
         "{text}"

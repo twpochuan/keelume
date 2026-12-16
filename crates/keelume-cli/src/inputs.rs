@@ -29,7 +29,9 @@ pub(crate) fn read(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EvidenceMap {
-    schema_version: u8,
+    // The version was checked before the v1 shape. Still reject duplicate keys here.
+    #[serde(rename = "schema_version")]
+    _version: u8,
     commit_sha: String,
     inputs: Vec<Assignment>,
 }
@@ -48,6 +50,11 @@ pub(super) fn verify_map(bytes: &[u8], commit: &str, inputs: &[Input]) -> Result
     // Structs also accept positional arrays. Check object shapes separately, then
     // decode the original bytes so duplicate fields cannot be lost.
     let shape: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| malformed)?;
+    match shape["schema_version"].as_u64() {
+        Some(1) => {}
+        Some(_) => return Err("unsupported evidence map version".into()),
+        None => return Err(malformed.into()),
+    }
     if !shape["inputs"]
         .as_array()
         .is_some_and(|a| !a.is_empty() && a.iter().all(|i| i.is_object()))
@@ -55,9 +62,6 @@ pub(super) fn verify_map(bytes: &[u8], commit: &str, inputs: &[Input]) -> Result
         return Err(malformed.into());
     }
     let map: EvidenceMap = serde_json::from_slice(bytes).map_err(|_| malformed)?;
-    if map.schema_version != 1 {
-        return Err("unsupported evidence map version".into());
-    }
     if map.commit_sha != commit {
         return Err("evidence map does not match the candidate commit".into());
     }

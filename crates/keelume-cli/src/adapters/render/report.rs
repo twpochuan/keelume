@@ -81,6 +81,14 @@ fn name(verdict: Verdict) -> &'static str {
     }
 }
 
+fn requirement_label(count: usize) -> &'static str {
+    if count == 1 {
+        "requirement"
+    } else {
+        "requirements"
+    }
+}
+
 pub(crate) fn check(report: &Report, json: bool) -> String {
     if json {
         return serde_json::to_string(report).expect("report serializes");
@@ -90,11 +98,12 @@ pub(crate) fn check(report: &Report, json: bool) -> String {
         .iter()
         .filter(|r| r.verdict == Verdict::Pass)
         .count();
+    let total = report.requirements.len();
+    let noun = requirement_label(total);
     let mut text = format!(
-        "{} | Candidate evidence: {} ({passed}/{} requirements passed)\n",
+        "{} | Candidate evidence: {} ({passed}/{total} {noun} passed)\n",
         name(report.verdict),
-        name(report.evidence_verdict),
-        report.requirements.len()
+        name(report.evidence_verdict)
     );
     let failed = report
         .requirements
@@ -133,7 +142,8 @@ pub(crate) fn check(report: &Report, json: bool) -> String {
         }
     }
     for (check, count) in absent {
-        writeln!(text, "Missing report: {check} ({count} requirements)").unwrap();
+        let noun = requirement_label(count);
+        writeln!(text, "Missing report: {check} ({count} {noun})").unwrap();
     }
     additions(&mut text, &report.change);
     text.trim_end().to_owned()

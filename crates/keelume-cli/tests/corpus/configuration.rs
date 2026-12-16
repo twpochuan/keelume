@@ -46,11 +46,15 @@ fn legacy_or_mixed_policy_is_never_an_empty_baseline() {
 #[test]
 fn records_need_named_fields_even_inside_tables_or_arrays() {
     let repo = Repo::new();
+    // Keep the referenced check and its format valid when testing additional IDs.
+    repo.write(PROJECT, &format!("{CONFIG}extra = 'junit'\n"));
+    repo.commit("Declare an unused check");
+    repo.run(0, &IMPACT);
     for (path, text) in [
         (PROJECT, CONFIG.replace("\"junit\"", "{junit = {}}")),
         (PROJECT, CONFIG.replace("\"junit\"", "\"other\"")),
-        (PROJECT, CONFIG.replace("unit", "receipt")),
-        (PROJECT, CONFIG.replace("unit", "'bad name'")),
+        (PROJECT, format!("{CONFIG}receipt = 'junit'\n")),
+        (PROJECT, format!("{CONFIG}'bad name' = 'junit'\n")),
         (PROJECT, CONFIG.replace("demo", "")),
         (PROJECT, CONFIG.replace("id =", "extra = 2\nid =")),
         (
@@ -113,7 +117,9 @@ fn exact_case_declarations_and_whole_checks_are_mutually_exclusive() {
 #[test]
 fn invalid_records_locate_the_side_and_line_without_quoting_private_text() {
     let repo = Repo::new();
+    repo.git(&["config", "core.autocrlf", "false"]);
     for (path, text, line) in [
+        (PROJECT, CONFIG.replace("\"demo\"", "42"), 2),
         (
             PROJECT,
             CONFIG.replace("id =", "keelume-secret-canary = 3\nid ="),
@@ -128,25 +134,27 @@ fn invalid_records_locate_the_side_and_line_without_quoting_private_text() {
     ] {
         repo.write(INV, PROMISE);
         repo.write(PROJECT, CONFIG);
-        repo.write(path, &text.replace('\n', "\r\n"));
-        repo.commit("Invalid field");
         let id = if path == PROJECT {
             "keelume.toml"
         } else {
             "INV-001"
         };
-        for (side, args) in [
-            ("head", &CHECK[..]),
-            ("base", &["impact", "--base", "HEAD", "--head", "B"]),
-        ] {
-            let out = repo.run(3, args);
-            let message = String::from_utf8(out.stderr).unwrap();
-            assert!(
-                message.contains(&format!(
-                    "{side}: {id}: invalid TOML record near line {line}"
-                )),
-                "{message}"
-            );
+        for ending in ["\n", "\r\n"] {
+            repo.write(path, &text.replace('\n', ending));
+            repo.commit("Invalid field");
+            for (side, args) in [
+                ("head", &CHECK[..]),
+                ("base", &["impact", "--base", "HEAD", "--head", "B"]),
+            ] {
+                let out = repo.run(3, args);
+                let message = String::from_utf8(out.stderr).unwrap();
+                assert!(
+                    message.trim_end().ends_with(&format!(
+                        "{side}: {id}: invalid TOML record near line {line}"
+                    )),
+                    "{message}"
+                );
+            }
         }
     }
     repo.write(INV, PROMISE);

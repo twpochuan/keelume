@@ -54,6 +54,7 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   If the candidate has no `unit`, supplying `pass` -> 3. A different project ID -> 3.
 - P08 (STORE-01, STORE-02) Read valid committed policy including a file padded to 4 MiB -> 0 on `impact`.
   One byte more, an unexpected file under `.keelume/`, orphan invariant, v1 config or mixed schemas -> 3.
+  Add an unused check with a valid ID and format -> 0. Name it `receipt` or `bad name` instead -> 3.
   Test an invariant stored as a symlink or gitlink and a symlink at `.keelume` itself -> 3.
 - P08a (STORE-01, GEN-03) Replace the project ID string with an integer on line 2 -> 3, the affected side,
   `keelume.toml` and line 2 for both LF and CRLF. Remove the entire ID field -> 3 without a guessed line.
@@ -75,7 +76,8 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
 
 - P04 (GEN-05, CHECK-09, CHECK-12) `check` with `pass` -> 0. JSON schema 3 gives one unbound input with
   two passes and two requirements with `input_index` 0. Text gives the same verdict and 2/2 passed.
-  Without evidence -> 2, empty inputs, `no_evidence` on both rows and one missing report summary.
+  With `skip` -> 2, text gives 1/2 passed. Without evidence -> 2, empty inputs, `no_evidence` on both rows,
+  0/2 passed and one missing report summary for two requirements.
 - P13 (EVID-01, CHECK-09) Supply `pass` twice and an equal copy with `=` in its filename -> 0, one
   `unbound_import` with the file's SHA-256. Repeat with `-unit` as the declared check ID in both commits.
   Pad valid XML to 16 MiB -> 0. A larger report, malformed large XML, missing file, directory or undeclared
@@ -86,6 +88,7 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   reverse order -> 0, `mapped_import` on both, raw map digest, mapped count in text. A same-tree commit with
   another ID, swapped reports, a missing assignment, extra field, repeated key, uppercase digest, positional
   row, empty inputs or a map without reports -> 3. Preserve the bytes of the map and reports.
+  A map with `schema_version` 2 and `files` instead of `inputs` -> 3, identify the version as unsupported.
   A valid map padded to 4 MiB succeeds. One byte more -> 3.
 - P13d (EVID-04, CHECK-09) Map `ok` twice and `deny` once in separate unit files. Supply the three assignments
   in any order -> 0, two effective inputs. Omit or add a copy or repeat `deny` instead -> 3.

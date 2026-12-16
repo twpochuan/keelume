@@ -216,6 +216,30 @@ fn evidence_map_requires_native_reports_and_a_commit() {
 }
 
 #[test]
+fn unsupported_map_versions_are_reported_before_v1_shape_errors() {
+    let repo = Repo::new();
+    let diagnostic = |map| {
+        repo.write(MAP[1], map);
+        let out = repo.run(3, &[&CHECK[..], &mapped(&[FULL])].concat());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    for future in [
+        r#"{"schema_version":2,"files":[]}"#,
+        r#"{"schema_version":256,"producer":"keelume-secret-canary"}"#,
+    ] {
+        assert!(diagnostic(future).contains("unsupported evidence map version"));
+    }
+    for invalid in [
+        "{}",
+        r#"{"schema_version":"2"}"#,
+        r#"{"schema_version":-1}"#,
+        r#"{"schema_version":1.5}"#,
+    ] {
+        assert!(diagnostic(invalid).contains("invalid evidence map"));
+    }
+}
+
+#[test]
 fn invalid_evidence_maps_preserve_reports_and_private_inputs() {
     let repo = Repo::new();
     let head = repo.git(&["rev-parse", "HEAD"]);
