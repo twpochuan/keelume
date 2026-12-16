@@ -72,35 +72,52 @@ jobs:
             echo "- Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
             echo "- Native exits: nextest $tests, CrateLens $architecture"
             echo "- Keelume exits: impact $impact, check $check"
-            echo "- Verify the final job outcomes and merge candidate separately."
+            echo "- Verify the final job outcomes after artifact upload and inspect the merge comparison separately."
           } | tee "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
 
           # Keep a valid impact even if an input prevents check from producing a report.
           validate() {
             jq -ser --arg kind "$1" --argjson code "$2" '
+              def valid_verdict: IN("PASS", "VIOLATION", "INCOMPLETE", "CONFLICT");
               select(length == 1) | .[0]
               | select(.schema_version == 3 and .comparison.base_sha == env.BASE
                        and .comparison.head_sha == env.CANDIDATE and (.impact.needs_review | type == "boolean"))
-              | if $kind == "impact" then select($code == 0) | "needs_review=\(.impact.needs_review)"
-                else .verdict | select(($code == 0 and . == "PASS") or ($code == 1 and . == "VIOLATION")
-                       or ($code == 2 and (. == "INCOMPLETE" or . == "CONFLICT"))) end
+              | if $kind == "impact" then .impact
+                  | select($code == 0 and all(.removed, .changed_statements; type == "array"))
+                  | "- Removed requirements: \(.removed | length). Changed statements: \(.changed_statements | length).",
+                    "- needs_review=\(.needs_review)"
+                else select(($code == 0 and .verdict == "PASS") or ($code == 1 and .verdict == "VIOLATION")
+                       or ($code == 2 and (.verdict == "INCOMPLETE" or .verdict == "CONFLICT")))
+                  | select((.evidence_verdict | valid_verdict) and (.unlisted_failures | type == "array")
+                           and (.requirements | type == "array")
+                           and all(.requirements[]; (.verdict | valid_verdict) and (.gaps | type == "array")))
+                  | [.requirements[] | select(.verdict == "PASS")] as $passed
+                  | [.requirements[] | select(.gaps | index("failed_case"))] as $failed
+                  | "- Candidate evidence: \(.evidence_verdict) (\($passed | length)/\(.requirements | length) passed)",
+                    "- Overall verdict: \(.verdict)",
+                    "- Requirements with failures: \($failed | length)",
+                    "- Checks with unlisted failures: \(.unlisted_failures | length)"
+                end
             ' "$staging/$1.json"
           }
           if review=$(validate impact "$impact"); then
             mv "$staging/impact.json" "$reports/impact.json"
-            echo "- Impact: $review" >> "$GITHUB_STEP_SUMMARY"
+            echo "$review" | tee -a "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
           fi
           if (( tests || architecture )) || [[ ! -s "$reports/impact.json" ]] ||
              ! jq -e '.execution.checked_sha == env.CANDIDATE' "$reports/cratelens.json" >/dev/null ||
-             ! verdict=$(validate check "$check"); then
-            echo "- Advisory verdict unavailable. Inspect the native exits and diagnostics." >> "$GITHUB_STEP_SUMMARY"
+             ! verdict=$(validate check "$check") ||
+             ! jq -se '.[0].comparison == .[1].comparison and .[0].impact == .[1].impact' \
+                 "$reports/impact.json" "$staging/check.json" >/dev/null; then
+            echo "- Advisory verdict unavailable. Inspect the native exits and diagnostics." |
+              tee -a "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
             echo "::warning::No usable PR head verdict. Impact exited $impact and check exited $check."
             exit 1
           fi
           mv "$staging/check.json" "$reports/check.json"
-          echo "- Check: $verdict" >> "$GITHUB_STEP_SUMMARY"
+          echo "$verdict" | tee -a "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
           if (( check )) || jq -e '.unlisted_failures | length > 0' "$reports/check.json" >/dev/null; then
-            echo "::warning::Review the PR head requirements and native failures."
+            echo "::warning::Inspect the PR head advisory and the final native job outcomes."
           fi
           exit "$check"
       - uses: actions/upload-artifact@v7

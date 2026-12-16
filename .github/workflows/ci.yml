@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@v6
         if: &full needs.english.outputs.docs_only != 'true'
         with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && matrix.host == 'x86_64-unknown-linux-gnu' && 2 || 1 }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         if: *full
@@ -125,6 +126,41 @@ jobs:
       - name: Build and package the native release binary
         if: *full
         run: python tools/distribution.py build ${{ matrix.host }} target/distribution
+      - name: Compare target commitments with the PR merge candidate
+        if: >-
+          github.event_name == 'pull_request' && needs.english.outputs.docs_only != 'true' &&
+          matrix.host == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          trap 'echo "Merge comparison unavailable. Check the PR parents and impact report." | tee -a "$GITHUB_STEP_SUMMARY"' ERR
+          test "$(git rev-list --parents -1 HEAD)" = "$GITHUB_SHA $BASE $PR_HEAD"
+          report="$RUNNER_TEMP/merge-impact.json"
+          target/x86_64-unknown-linux-gnu/release/keelume impact \
+            --base "$BASE" --head "$GITHUB_SHA" --format json > "$report"
+          jq -ser '
+            def ids: if length == 0 then "none" else unique | map("`\(.)`") | join(", ") end;
+            select(length == 1) | .[0]
+            | select(.schema_version == 3 and .comparison.base_sha == env.BASE
+                     and .comparison.head_sha == env.GITHUB_SHA)
+            | .impact
+            | select(all(.added_invariants, .removed_invariants, .added, .removed, .changed_statements; type == "array"))
+            | [.removed[].id] as $removed
+            | select(all($removed[]; test("^INV-[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$"))
+                     and all(.changed_statements[]; test("^INV-[A-Za-z0-9_-]+$"))
+                     and .needs_review == ($removed != [] or .changed_statements != []))
+            | "### Target to merge candidate \(env.BASE) -> \(env.GITHUB_SHA)",
+              "- Removed requirements: \($removed | length) (\($removed | ids))",
+              "- Changed statements: \(.changed_statements | ids)",
+              "- needs_review=\(.needs_review)",
+              "- Inspect `git diff \(env.BASE) \(env.GITHUB_SHA) -- .keelume`"
+          ' "$report" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.impact.needs_review' "$report" >/dev/null; then
+            echo "::warning::Review removed requirements and changed statements before merging. This comparison grants no approval."
+          fi
       # On a PR this checkout is the merge candidate. Its evidence belongs to that commit alone.
       - name: Verify the commitments at HEAD against this job's native reports
         if: *linux
