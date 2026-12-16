@@ -149,7 +149,7 @@ fn invalid_records_locate_the_side_and_line_without_quoting_private_text() {
                 let out = repo.run(3, args);
                 let message = String::from_utf8(out.stderr).unwrap();
                 assert!(
-                    message.contains(&format!(
+                    message.trim_end().ends_with(&format!(
                         "{side}: {id}: invalid TOML record near line {line}"
                     )),
                     "{message}"
