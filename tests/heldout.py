@@ -5,9 +5,10 @@ H-1 reports as unbound inputs. Each producer records its actual commit.
     python tests/heldout.py produce DIR          # compose DIR/work and run every producer
     python tests/heldout.py judge DIR KEELUME    # print the record, then make H-1, H-2 and H-3
 
-`produce` needs the network, Git, Rust 1.97.1 with cargo-nextest, CrateLens 0.2.0 on PATH,
-Rust 1.100.1 with rustc-dev and llvm-tools-preview for analysis, Go and the pytest of
-tests/fixtures/heldout/requirements.txt. It checks every precondition before it writes
+`produce` needs the network, Git, Rust 1.97.1 with cargo-nextest, Go and the pytest of
+tests/fixtures/heldout/requirements.txt. Put the extracted CrateLens 0.2.0 directory on PATH,
+including its driver and manifest.json. Analysis uses Rust 1.100.1 with rustc-dev and
+llvm-tools-preview. The producer checks every precondition before it writes
 DIR/work/target/heldout/record.json, so a failure there spends no Keelume call.
 
 Heldout commands discard inherited `GIT_*` and `KEELUME_DIR` settings. Run them in an
