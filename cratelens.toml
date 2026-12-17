@@ -44,7 +44,7 @@ from = "keelume_cli::adapters::evidence::formats::**"
 to = ["std::fs::**", "std::process::**", "std::env::**", "std::time::**", "std::io::**", "std::thread::**"]
 reason = "Read cases from bytes the caller supplies. The CLI reads the files."
 
-# Match both compiler paths for last_os_error across the Rust 1.97 and 1.100 toolchains.
+# Keep the former and current compiler paths for last_os_error.
 [[rules.forbid]]
 id = "pure-args"
 from = "keelume_cli::args::**"

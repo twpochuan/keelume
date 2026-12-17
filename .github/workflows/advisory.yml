@@ -56,7 +56,7 @@ jobs:
             --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail \
             > "$reports/nextest.log" 2>&1 || tests=$?
           if [[ -f "$xml" ]]; then cp "$xml" "$reports/junit.xml"; fi
-          timeout 15m rustup run 1.100.1 cratelens check --config cratelens.toml \
+          timeout 15m cratelens check --config cratelens.toml \
             --strict-waivers --scenario dev --scenario release --format json \
             > "$reports/cratelens.json" 2> "$reports/cratelens.stderr" || architecture=$?
 

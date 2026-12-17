@@ -26,8 +26,7 @@ runs:
         if [[ "$NEXTEST_ONLY" == true ]]; then exit 0; fi
         fetch "https://github.com/twpochuan/cratelens/releases/download/v0.2.0/cratelens-v0.2.0-x86_64-unknown-linux-gnu.tar.gz" \
           ad69be9a0a432898ccb1b41a8d30ef643f4b872068cb7b73cd9b751b9d78375d "$RUNNER_TEMP/cratelens"
-        # Keep Keelume on its workspace compiler. Only CrateLens uses the newer driver.
-        rustup toolchain install 1.97.1 --profile minimal --no-self-update \
-          --component clippy --component rustfmt
+        # Install the pinned driver and workspace components together before the first build.
         rustup toolchain install 1.100.1 --profile minimal --no-self-update \
-          --component rustc-dev --component llvm-tools-preview
+          --component rustc-dev --component llvm-tools-preview \
+          --component clippy --component rustfmt

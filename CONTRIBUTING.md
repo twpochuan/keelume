@@ -11,7 +11,7 @@ Choose the base from a trusted review or build record. Work in a separate checko
 Commit the candidate and use a clean build with controlled inputs. The CLI compares committed
 policy only. It cannot know that a local report came from the corresponding code.
 
-In a checkout with Git, Rust 1.97.1, cargo-nextest 0.9.152 and CrateLens 0.2.0, set `BASE`
+In a checkout with Git, Rust 1.100.1, cargo-nextest 0.9.152 and CrateLens 0.2.0, set `BASE`
 to the agreed commit. Run these commands from the repository root with a fresh output location.
 Keep the producer exits, stdout and stderr even on failure. Never reuse a leftover file.
 
@@ -24,7 +24,7 @@ cli=target/release/keelume
 "$cli" impact --base "$BASE" --head "$HEAD_SHA"
 cargo nextest run --workspace --locked --profile ci --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail
 cp target/nextest/ci/junit.xml "$out/tests.xml"
-rustup run 1.100.1 cratelens check --config cratelens.toml --strict-waivers \
+cratelens check --config cratelens.toml --strict-waivers \
   --scenario dev --scenario release --format json > "$out/architecture.json"
 "$cli" check --base "$BASE" --head "$HEAD_SHA" --format json \
   --evidence "tests=$out/tests.xml" --evidence "architecture=$out/architecture.json"
@@ -129,10 +129,12 @@ of production. Record the results and any untested risk in the PR.
 
 ## Checks
 
-Use the pinned workspace Rust 1.97.1 with `rustfmt` and `clippy` for the product and tests.
-Install the matching CrateLens launcher and driver together. For analysis only, run
-`rustup toolchain install 1.100.1 --profile minimal --component rustc-dev --component llvm-tools-preview`.
-Keep the workspace default unchanged. A mismatched analysis compiler can produce INCOMPLETE.
+Rust 1.100.1 is the minimum version for source builds. Use the pinned toolchain with
+`rustfmt` and `clippy` for development, CI and packaging.
+For architecture checks, run `rustup component add rustc-dev llvm-tools-preview` from the
+repository root. Put the extracted CrateLens 0.2.0 directory on `PATH` with its driver and
+`manifest.json`. Clear conflicting `RUSTUP_TOOLCHAIN`, `RUSTC` and `CARGO` overrides.
+A mismatched analysis compiler can produce INCOMPLETE.
 Use Python 3.12 for repository checks. Run the commands above for the native reports.
 For an ordinary local full check also run
 
