@@ -192,12 +192,15 @@ For a handoff, add `--format json`. Verify `comparison` against both expected SH
 | --- | --- |
 | `no_evidence` | Locate the missing report for that check. |
 | `missing_required_id` | A report arrived. Check the exact pair, selection, renames and missing shards. |
+| `ambiguous_case` | Check for repeated case identities within a single input. |
+| `no_cases` | An input for an `all = true` check contains no results. Inspect the original report. |
 | `not_executed` | Check for skips, errors, cached or unfinished runs. |
 | `failed_case` or conflicting results | Inspect the native failures and sources, even on exit 2. |
 | Passing evidence with review required | Read the Git diff for removed checks, replacements and changed promises. |
 
 In this checkout, text shows the first three examples when a check has more than ten
 `missing_required_id` gaps. Several requirements can name the same case. JSON keeps them all.
+The published 4.0.1 binary still lists each `missing_required_id` gap individually.
 
 Follow `requirements[].matches[].input_index` into `inputs` to locate the original report by
 check and digest. Check `unlisted_failures` and native outcomes even on exit 0. For reports

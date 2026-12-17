@@ -199,6 +199,10 @@ fn missing_case_threshold_applies_to_each_check() {
             format!(r#"missing_required_id: INV-gap{i:02}/web web (junit) ["demo", "shared"]"#);
         assert!(ten_each.contains(&gap) && eleven_and_ten.contains(&gap));
     }
+    repo.write("out/empty.xml", "<testsuite/>");
+    let empty = ["--evidence", "unit=out/empty.xml"];
+    let twelve = summary(&repo, &base, &[empty, docs, web].concat());
+    assert!(twelve.contains("missing_required_id: unit (12 requirements, showing 3)"));
 }
 
 #[test]

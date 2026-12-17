@@ -83,6 +83,7 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
 - P04a (CHECK-06, CHECK-12) Keep policy unchanged with missing named cases as the only gap. Supply two
   checks each missing 10 requirements. Show all 20. Raise one to 11 missing requirements that may share
   case names. Show its count and first three, and all 10 for the other check.
+  Supply an empty suite for the first check. Its summary now counts 12 missing requirements.
   In a separate comparison with 11 missing on each check, show both groups and one JSON hint. Preserve
   a missing report, a conflicting failure, an unlisted error, a removal and an addition. Reverse inputs
   for identical output. Keep every requirement in JSON.

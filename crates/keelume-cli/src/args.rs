@@ -64,11 +64,12 @@ fn help(check: bool) -> String {
         details.push_str(&format!("\n  {flag:<16} {description}"));
     }
     let comparison = "Use local commits, branches or tags. WORKTREE and path selectors are unsupported.\n\
-        Replace accepted and candidate below with the agreed base and tested commit.\n\
+        Replace accepted and candidate with the agreed base and the commit under review.\n\
         A base that predates a requirement cannot show its removal.\n\
         Comparing a commit with itself checks only its current policy.\n";
     let purpose = if check {
         "Read JUnit, go test -json or CrateLens reports for the candidate's commitments.\n\
+         For supplied reports, verify that the job tested the exact commit under review.\n\
          Supply execution reports only. A test listing can also pass.\n\
          Keelume runs no tests and saves no results.\n\
          Without a map, imports are unbound. Verify the producer and final job separately.\n\
