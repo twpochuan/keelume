@@ -112,11 +112,12 @@ cannot tell you which cases ran. Use [supported reports](docs/REQUIREMENTS.md#ev
 | Existing report | Value in `[checks]` | What to put in `[verify.INTENT]` alongside `check` |
 | --- | --- | --- |
 | JUnit XML | `"junit"` | `cases = [["editor.files", "test_save"]]` from the exact `classname` and `name` |
-| `go test -json` | `"go-test"` | `cases = [["example.org/editor", "TestSave/offline"]]` from `Package` and the full `Test` |
+| `go test -json` | `"go-test"` | `cases = [["example.org/editor", "TestSave/offline_draft"]]` from `Package` and the full `Test` |
 | CrateLens schema 2 JSON | `"cratelens-v2"` | `all = true` for the report. Check the expected rules and build in the native job. |
 
 Two classes may have a `test_save`. Copy both fields from the report, using `""` for an absent
-JUnit class. Check how the runner reports skips. A cached Go pass leaves a gap.
+JUnit class. Check how the runner reports skips. Copy Go subtest names as emitted
+(`offline draft` can become `offline_draft`). A cached Go pass leaves a gap.
 Name individual cases when omissions matter. `all = true` only checks what was reported.
 
 The editor calls its JUnit source `unit` in `.keelume/keelume.toml`.
@@ -158,8 +159,9 @@ Get two full commit IDs from the review and test records. Both must be available
 - **`TESTED`** is the commit the job actually checked out. A PR's test merge can differ from
   its head. Comparing a commit with itself shows current results only.
 
-Keep the native command's exit code and the job's final outcome. With the editor's original
-report at `unit.xml`, one command checks the results **and** compares the commitments.
+Use the original reports from the job that ran the tests on `TESTED`. Keep the native command's
+exit code and the job's final outcome. With the editor's report at `unit.xml`, one command
+checks the results **and** compares the commitments.
 
 ```sh
 keelume check --base "$BASE" --head "$TESTED" --evidence unit=unit.xml
@@ -191,12 +193,13 @@ For a handoff, add `--format json`. Verify `comparison` against both expected SH
 | `failed_case` or conflicting results | Inspect the native failures and sources, even on exit 2. |
 | Passing evidence with review required | Read the Git diff for removed checks, replacements and changed promises. |
 
-In this checkout, text shows three examples when a check lacks more than ten named requirements.
-The count includes each promise that needs the same case. JSON keeps every requirement.
+In this checkout, text shows the first three examples when a check has more than ten
+`missing_required_id` gaps. Several requirements can name the same case. JSON keeps them all.
 
 Follow `requirements[].matches[].input_index` into `inputs` to locate the original report by
 check and digest. Check `unlisted_failures` and native outcomes even on exit 0. For reports
 that could be mixed up, [verify the producer and bind the files](examples/README.md).
+A map can catch a later swap. It cannot detect a wrong build or report selected before hashing.
 
 `check` exits **0** for PASS, **1** for VIOLATION and **2** for incomplete or conflicting
 evidence or a pending review. **3** means no usable verdict. Keep the error,

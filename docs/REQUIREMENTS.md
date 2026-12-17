@@ -75,8 +75,8 @@ intent. A passing check covers only the declared requirements and the evidence p
   of format under the same check ID. Compare decoded strings and sets, ignoring comments and declaration order.
   Set `needs_review` if any requirement was removed or any retained statement changed. Pure additions do not
   require review. A successful comparison grants no approval.
-- CHECK-04 Text shows both full commit IDs and the committed scope. A self-comparison cannot show past removals.
-  On first adoption identify the missing policy at the selected base and request inspection of the new policy.
+- CHECK-04 Text shows both full commit IDs and the committed scope. Warn that self-comparison hides past removals.
+  When only the candidate has a policy, identify the missing policy at the selected base and request a full review.
   Identify a missing candidate policy when applicable. Show invariant and statement changes by ID, removed and added
   requirements with their exact identities, and whether the change requires review.
 
