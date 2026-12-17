@@ -56,7 +56,8 @@ jobs:
             --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail \
             > "$reports/nextest.log" 2>&1 || tests=$?
           if [[ -f "$xml" ]]; then cp "$xml" "$reports/junit.xml"; fi
-          timeout 15m cratelens check --strict-waivers --format json \
+          timeout 15m cratelens check --config cratelens.toml \
+            --strict-waivers --scenario dev --scenario release --format json \
             > "$reports/cratelens.json" 2> "$reports/cratelens.stderr" || architecture=$?
 
           pair=(--base "$BASE" --head "$CANDIDATE" --format json)
@@ -105,7 +106,7 @@ jobs:
             echo "$review" | tee -a "$reports/outcomes.md" >> "$GITHUB_STEP_SUMMARY"
           fi
           if (( tests || architecture )) || [[ ! -s "$reports/impact.json" ]] ||
-             ! jq -e '.execution.checked_sha == env.CANDIDATE' "$reports/cratelens.json" >/dev/null ||
+             ! REPORT_DIR="$reports" EXPECTED_SHA="$CANDIDATE" python3 -B tools/check_architecture.py x86_64-unknown-linux-gnu ||
              ! verdict=$(validate check "$check") ||
              ! jq -se '.[0].comparison == .[1].comparison and .[0].impact == .[1].impact' \
                  "$reports/impact.json" "$staging/check.json" >/dev/null; then

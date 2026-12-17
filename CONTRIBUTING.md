@@ -11,7 +11,7 @@ Choose the base from a trusted review or build record. Work in a separate checko
 Commit the candidate and use a clean build with controlled inputs. The CLI compares committed
 policy only. It cannot know that a local report came from the corresponding code.
 
-In a checkout with Git, Rust 1.97.1, cargo-nextest 0.9.152 and CrateLens 0.1.3, set `BASE`
+In a checkout with Git, Rust 1.100.1, cargo-nextest 0.9.152 and CrateLens 0.2.0, set `BASE`
 to the agreed commit. Run these commands from the repository root with a fresh output location.
 Keep the producer exits, stdout and stderr even on failure. Never reuse a leftover file.
 
@@ -24,7 +24,8 @@ cli=target/release/keelume
 "$cli" impact --base "$BASE" --head "$HEAD_SHA"
 cargo nextest run --workspace --locked --profile ci --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail
 cp target/nextest/ci/junit.xml "$out/tests.xml"
-cratelens check --strict-waivers --scenario dev --scenario release --format json > "$out/architecture.json"
+cratelens check --config cratelens.toml --strict-waivers \
+  --scenario dev --scenario release --format json > "$out/architecture.json"
 "$cli" check --base "$BASE" --head "$HEAD_SHA" --format json \
   --evidence "tests=$out/tests.xml" --evidence "architecture=$out/architecture.json"
 ```
@@ -118,6 +119,8 @@ Read separate NUL-delimited statuses and paths. Inspect both sides of moves. Loo
 assertions, fixtures, registration, workflow filters, architecture rules and waivers. For matched
 builds compare the original reports with `cratelens diff target.json merged.json --format markdown`.
 Exit zero means the diff completed. Check policy, scope and waivers even if both builds passed.
+CrateLens 0.2.0 changed Rust evidence keys. Review the declaration paths and any existing
+allowances. To isolate a policy change, compare both revisions with the same analyzer and compiler.
 
 For a changed assertion, run it against a known faulty implementation in an isolated checkout.
 For shared judgment, invert one rule temporarily and compare every affected command and format,
@@ -126,7 +129,12 @@ of production. Record the results and any untested risk in the PR.
 
 ## Checks
 
-Use the pinned Rust toolchain with `rustfmt`, `clippy`, `rustc-dev` and `llvm-tools-preview`.
+Rust 1.100.1 is the minimum version for source builds. Use the pinned toolchain with
+`rustfmt` and `clippy` for development, CI and packaging.
+For architecture checks, run `rustup component add rustc-dev llvm-tools-preview` from the
+repository root. Put the extracted CrateLens 0.2.0 directory on `PATH` with its driver and
+`manifest.json`. Clear conflicting `RUSTUP_TOOLCHAIN`, `RUSTC` and `CARGO` overrides.
+A mismatched analysis compiler can produce INCOMPLETE.
 Use Python 3.12 for repository checks. Run the commands above for the native reports.
 For an ordinary local full check also run
 
@@ -203,11 +211,15 @@ Use safe Rust. No runtime network access or telemetry. Keep `publish = false` in
 [CrateLens](cratelens.toml) requires production items to be reachable from `keelume::main`.
 Tests cannot keep them alive. Review fields, variants, extra inferred roots and newly allowed
 dependencies, including test modules. Review the resolved `last_os_error` targets after upgrades.
-CI verifies the actual compiler, target, default features, two profiles, entry point, reachability
-and the minimum pure-core and pure-model rules. Check actual compiled units and the network
-gateway in the native report. Inspect waivers, new target kinds and permissions manually.
-Linux also checks Cargo metadata for private packages and one binary. Keep library names distinct
-from `keelume`, `cli` and `corpus`.
+The argument and policy parsers also reject OS pipes but may use in-memory error values.
+Native CI and the head advisory verify the analyzer, Rust evidence version, compiler, target,
+default features, both profiles and the entry point. They enforce minimum rules for reachability,
+model and core purity, offline operation, unsafe code, FFI and file limits without waivers.
+Keep the 450-line warning for Rust under `crates/` and the 150-line error for the binary entry.
+Review new file overrides explicitly because the last match wins. Inspect compiled units,
+other policy changes and grants in the original reports.
+Linux x86_64 checks Cargo metadata for private packages and one binary built from
+`crates/keelume-cli/src/main.rs`. Keep library names distinct from `keelume`, `cli` and `corpus`.
 
 [The budget guard](tools/check-budgets.py) counts nonblank Rust lines other than `//` comments
 under `crates/`. It separates integration tests, files beginning with `#![cfg(test)]` and

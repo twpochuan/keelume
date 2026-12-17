@@ -24,9 +24,9 @@ runs:
         fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-$host.tar.gz" \
           d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a "$RUNNER_TEMP/nextest"
         if [[ "$NEXTEST_ONLY" == true ]]; then exit 0; fi
-        fetch "https://github.com/twpochuan/cratelens/releases/download/v0.1.3/cratelens-v0.1.3-x86_64-unknown-linux-gnu.tar.gz" \
-          37dbdf01f13abae3331ec3c8b4fdb39acc7d885b04d0f20430150097ab49ee86 "$RUNNER_TEMP/cratelens"
+        fetch "https://github.com/twpochuan/cratelens/releases/download/v0.2.0/cratelens-v0.2.0-x86_64-unknown-linux-gnu.tar.gz" \
+          ad69be9a0a432898ccb1b41a8d30ef643f4b872068cb7b73cd9b751b9d78375d "$RUNNER_TEMP/cratelens"
         # Install the pinned driver and workspace components together before the first build.
-        rustup toolchain install 1.97.1 --profile minimal --no-self-update \
+        rustup toolchain install 1.100.1 --profile minimal --no-self-update \
           --component rustc-dev --component llvm-tools-preview \
           --component clippy --component rustfmt
