@@ -135,3 +135,104 @@ fn whole_report_matches_are_summaries_not_conflict_witnesses() {
         assert_eq!(text.lines().nth(1), Some("Requirements with failures: 2"));
     }
 }
+
+const HINT: &str = "Use --format json for all requirements and gaps.";
+const FAILED: [&str; 2] = ["--evidence", "unit=out/failed.xml"];
+const SPARSE: [&str; 2] = ["--evidence", "unit=out/sparse.xml"];
+
+fn shared_cases() -> Repo {
+    let repo = Repo::new();
+    repo.write(PROJECT, &format!("{CONFIG}web='junit'\ndocs='junit'\n"));
+    // Ten independent promises share a missing test. Only pass.xml supplies the eleventh case.
+    let shared = r#"statement = "Protect both clients."
+verify.unit = { check = "unit", cases = [["demo", "shared"]] }
+verify.web = { check = "web", cases = [["demo", "shared"]] }
+"#;
+    for i in 1..=10 {
+        repo.write(&format!(".keelume/invariants/INV-gap{i:02}.toml"), shared);
+    }
+    repo.write(INV, &shared.replace("shared", "deny"));
+    repo.write(
+        ".keelume/invariants/INV-last.toml",
+        r#"statement = "Other gaps."
+verify.api = { check = "unit", cases = [["demo", "ok"]] }
+verify.docs = { check = "docs", all = true }
+"#,
+    );
+    repo.commit("Move the API checks and add shared cases");
+    repo.write("out/sparse.xml", &junit("").replace("deny", "other"));
+    repo.write(
+        "out/failed.xml",
+        r#"<testsuite><testcase classname="demo" name="ok"><failure/></testcase>
+        <testcase name="keelume-secret-canary"><error/></testcase></testsuite>"#,
+    );
+    repo
+}
+
+fn summary(repo: &Repo, args: &[&str]) -> String {
+    String::from_utf8(repo.run(2, &[&CHECK[..3], args].concat()).stdout).unwrap()
+}
+
+#[test]
+fn missing_case_threshold_applies_to_each_check() {
+    let repo = shared_cases();
+    let web = ["--evidence", "web=out/pass.xml"];
+    let ten_each = summary(&repo, &[PASS, FAILED, web].concat());
+    assert_eq!(ten_each.matches("missing_required_id:").count(), 20);
+    assert!(!ten_each.contains(HINT));
+    let eleven_and_ten = summary(&repo, &[SPARSE, FAILED, web].concat());
+    assert!(eleven_and_ten.contains("missing_required_id: unit (11 requirements, showing 3)"));
+    assert_eq!(eleven_and_ten.matches("missing_required_id:").count(), 14);
+    assert_eq!(eleven_and_ten.matches(HINT).count(), 1);
+    for i in 1..=10 {
+        let gap =
+            format!(r#"missing_required_id: INV-gap{i:02}/web web (junit) ["demo", "shared"]"#);
+        assert!(ten_each.contains(&gap) && eleven_and_ten.contains(&gap));
+    }
+}
+
+#[test]
+fn large_missing_groups_keep_other_gaps_and_complete_json() {
+    let repo = shared_cases();
+    let web = ["--evidence", "web=out/sparse.xml"];
+    let args = [SPARSE, FAILED, web].concat();
+    let text = summary(&repo, &args);
+    assert_eq!(text, summary(&repo, &[web, FAILED, SPARSE].concat()));
+    assert_eq!(text.matches(HINT).count(), 1);
+    assert_eq!(text.matches("missing_required_id:").count(), 8);
+    for check in ["unit", "web"] {
+        let header = format!("missing_required_id: {check} (11 requirements, showing 3)");
+        let mut lines = text.lines();
+        assert!(lines.any(|s| s.trim() == header), "{text}");
+        for (id, case) in [("001", "deny"), ("gap01", "shared"), ("gap02", "shared")] {
+            let gap = format!(
+                r#"missing_required_id: INV-{id}/{check} {check} (junit) ["demo", "{case}"]"#
+            );
+            assert!(
+                lines.any(|s| s.trim() == gap),
+                "{gap} out of order or missing from {text}"
+            );
+        }
+    }
+    for detail in [
+        "CONFLICT | Candidate evidence: CONFLICT (0/24 requirements passed)",
+        "Requirements with failures: 1",
+        "Unlisted failure or error in unit.",
+        "Review required",
+        r#"- INV-001/api unit (junit) ["demo", "ok"]"#,
+        r#"contradictory_evidence, failed_case: INV-last/api unit (junit) ["demo", "ok"]"#,
+        "Missing report: docs (1 requirement)",
+    ] {
+        assert!(text.contains(detail), "{detail} missing from {text}");
+    }
+    let report = repo.check(2, &args);
+    let rows = report["requirements"].as_array().unwrap();
+    assert_eq!(rows.len(), 24);
+    for row in &rows[..22] {
+        assert_eq!(row["gaps"], json!(["missing_required_id"]));
+    }
+    assert_eq!(rows[20]["id"], "INV-gap10/unit");
+    assert_eq!(rows[21]["id"], "INV-gap10/web");
+    assert_eq!(rows[22]["verdict"], "CONFLICT");
+    assert_eq!(rows[23]["gaps"], json!(["no_evidence"]));
+}

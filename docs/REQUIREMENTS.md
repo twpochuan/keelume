@@ -143,4 +143,6 @@ intent. A passing check covers only the declared requirements and the evidence p
   Count each such requirement once, including those with other gaps. Omit this line for zero.
   Also before change details, print `Unlisted failure or error in CHECK.` for each check in `unlisted_failures`.
   With inputs, report their count, whether mapped or unbound, and the need to verify native job outcomes
-  separately. Show specific gaps, grouping missing reports by check.
+  separately. Group missing reports by check. For each check with more than 10 requirements whose only
+  gap is `missing_required_id`, show their count and the first three in requirement order. Point once to
+  `--format json` for the full list. Show all other gaps individually. Do not abbreviate policy changes.

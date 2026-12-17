@@ -80,6 +80,11 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   two passes and two requirements with `input_index` 0. Text gives the same verdict and 2/2 passed.
   With `skip` -> 2, text gives 1/2 passed. Without evidence -> 2, empty inputs, `no_evidence` on both rows,
   0/2 passed and one missing report summary for two requirements.
+- P04a (CHECK-06, CHECK-12) Supply two checks each missing 10 named requirements. Show all 20. Raise one
+  check to 11 missing requirements that may share case names. Show its count and first three, and all 10
+  for the other check. Raise both to 11. Show both groups and one JSON hint. Preserve a separate missing
+  report, a conflicting failure, an unlisted error and a removal. Reverse inputs for identical output.
+  Keep every requirement in JSON.
 - P13 (EVID-01, CHECK-09) Supply `pass` twice and an equal copy with `=` in its filename -> 0, one
   `unbound_import` with the file's SHA-256. Repeat with `-unit` as the declared check ID in both commits.
   Pad valid XML to 16 MiB -> 0. A larger report, malformed large XML, missing file, directory or undeclared

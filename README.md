@@ -191,6 +191,9 @@ For a handoff, add `--format json`. Verify `comparison` against both expected SH
 | `failed_case` or conflicting results | Inspect the native failures and sources, even on exit 2. |
 | Passing evidence with review required | Read the Git diff for removed checks, replacements and changed promises. |
 
+In this checkout, text shows three examples when a check lacks more than ten named requirements.
+The count includes each promise that needs the same case. JSON keeps every requirement.
+
 Follow `requirements[].matches[].input_index` into `inputs` to locate the original report by
 check and digest. Check `unlisted_failures` and native outcomes even on exit 0. For reports
 that could be mixed up, [verify the producer and bind the files](examples/README.md).
