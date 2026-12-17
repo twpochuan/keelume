@@ -57,7 +57,8 @@ lists just one passing test for offline saving. What happened to the conflict te
 Keelume reports **INCOMPLETE** in both cases. The first needs a test result.
 The second needs a decision about which behavior the project should still protect.
 
-A test can keep its name and lose an important assertion. Review what the tests actually check.
+A test can keep its name while an assertion disappears or the expected value changes.
+Review the assertions. If clients depend on an exact output, keep a compatibility test for it.
 
 **Keep your workflow.** Use your own coding agent, test tools, CI and review process.
 Ordinary fixes need no new Keelume records.
@@ -102,8 +103,26 @@ transports so the process cannot retrieve objects from the source.
 
 ### Record a lasting behavior
 
-Start with one behavior worth protecting. In this editor, the test runner already produces
-JUnit reports. Name that source `unit` in `.keelume/keelume.toml`.
+Start with one regression that would hurt. Read the test inputs and assertions. In the editor,
+does the save test read back the offline draft? Which test would fail if sync overwrote an edit?
+If nothing checks that behavior yet, add the missing test in the project's own suite.
+
+Find those cases in an original UTF-8 **execution** report. Verify that the job ran the tests.
+A test listing can look like a passing report. Use [supported reports](docs/REQUIREMENTS.md#evidence) directly.
+
+| Existing report | Value in `[checks]` | What to put in `[verify.INTENT]` alongside `check` |
+| --- | --- | --- |
+| JUnit XML | `"junit"` | `cases = [["editor.files", "test_save"]]` from the exact `classname` and `name` |
+| `go test -json` | `"go-test"` | `cases = [["example.org/editor", "TestSave/offline_draft"]]` from `Package` and the full `Test` |
+| CrateLens schema 2 JSON | `"cratelens-v2"` | `all = true` for the report. Check the expected rules and build in the native job. |
+
+Two classes may have a `test_save`. Copy both fields from the report, using `""` for an absent
+JUnit class. Check how the runner reports skips. Copy Go subtest names as emitted
+(`offline draft` can become `offline_draft`). A cached Go pass leaves a gap.
+Name individual cases when omissions matter. Use public case IDs, since they appear in Git
+and reports. `all = true` only checks what was reported.
+
+The editor calls its JUnit source `unit` in `.keelume/keelume.toml`.
 
 ```toml
 schema_version = 2
@@ -131,35 +150,29 @@ Commit both files. Some projects ignore `.keelume/`, so run
 `git ls-tree -r --full-tree --name-only HEAD -- .keelume` and confirm the configuration
 and every intended invariant are listed. This [example](tests/fixtures/dogfood) runs in CI.
 
-Keelume reads [JUnit, `go test -json` and CrateLens reports](docs/REQUIREMENTS.md#evidence) in UTF-8.
-
 ### Check a change
 
-Set `BASE` to the full SHA of the agreed starting commit.
+Get two full commit IDs from the review and test records. Both must be available locally.
 
-- **First adoption.** Use the commit before the policy was added, if available. Review the whole new list.
-- **Later changes.** Use a trusted commit with the accepted policy. For the sync change, choose
-  one that required **both** tests.
+- **`BASE`** holds the last accepted protection for this change. Choose the version that
+  required **both** editor tests. An older policy that only required saving will miss the
+  loss of the conflict check. On first adoption, use the commit before the policy if available
+  and compare the entire new list with the behavior people already rely on.
+- **`TESTED`** is the commit the job actually checked out. Confirm it matches the exact candidate
+  the review requires. A PR head and its test merge can have identical files but different SHAs.
+  Comparing a commit with itself shows current results only.
 
-A base without a policy cannot reveal a dropped requirement. Comparing `HEAD` with itself
-only shows the current state.
-
-Both commands read committed policy. They ignore local edits, run no tests and save no reports.
-To see which promises or required cases changed before you have test results, run
-
-```sh
-keelume impact --base "$BASE" --head HEAD
-```
-
-Run the project's tests for the committed candidate. Keep the original reports and the job's
-final exit status. For each `--evidence CHECK=PATH`, use the check name from `[checks]` and
-the report from this run. The editor uses `unit` for its JUnit report at `unit.xml`.
+Use the original reports from the job that ran the tests on `TESTED`. Keep the native command's
+exit code and the job's final outcome. With the editor's report at `unit.xml`, one command
+checks the results **and** compares the commitments.
 
 ```sh
-keelume check --base "$BASE" --head HEAD --evidence unit=unit.xml
+keelume check --base "$BASE" --head "$TESTED" --evidence unit=unit.xml
 ```
 
-`check` includes the comparison, so you can skip `impact` when reports are ready.
+Supply each required source as `--evidence CHECK=PATH`. Repeat a check name for complementary
+files from the same run. Keep retries separate. Keelume reads committed policy, ignores local
+edits, runs no tests and saves no reports.
 
 Suppose the sync change removes `[verify.conflict]` and the offline test passes.
 This excerpt shows why `check` still exits 2.
@@ -172,17 +185,33 @@ Review required: an existing promise or verification changed.
 
 Review the removal with the project owner. Approval does not change the result for these two commits.
 
-Repeat `--evidence` for multiple reports from the same run. Add `--format json` to trace each
-requirement to the inputs that reported it.
+For a handoff, add `--format json`. Verify `comparison` against both expected SHAs. Read
+`impact.needs_review` alongside `evidence_verdict` and the overall `verdict`.
 
-- **0** means the declared requirements passed. For `impact` it only means the comparison ran.
-- **1** means a required result failed.
-- **2** means evidence is incomplete or conflicting, or a change needs review. Check for failures too.
-- **3** means there is no usable verdict. Read stderr and discard any older report.
+| What you see | What to do |
+| --- | --- |
+| `no_evidence` | Locate the missing report for that check. |
+| `missing_required_id` | A report arrived. Check the exact pair, selection, renames and missing shards. |
+| `ambiguous_case` | Check for repeated case identities within a single input. |
+| `no_cases` | An input for an `all = true` check contains no results. Inspect the original report. |
+| `not_executed` | Check for skips, errors, cached or unfinished runs. |
+| `failed_case` or conflicting results | Inspect the native failures and sources, even on exit 2. |
+| Passing evidence with review required | Read the Git diff for removed checks, replacements and changed promises. |
 
-A report alone cannot prove which revision ran or whether the whole job succeeded.
-For handoffs, verify the producing job and [bind its reports to a commit](examples/README.md).
-A map cannot repair a mistake made when the producer selected the inputs.
+In this checkout, text shows the first three examples when a check has more than ten
+`missing_required_id` gaps. Several requirements can name the same case. JSON keeps them all.
+The published 4.0.1 binary still lists each `missing_required_id` gap individually.
+
+Follow `requirements[].matches[].input_index` into `inputs` to locate the original report by
+check and digest. Check `unlisted_failures` and native outcomes even on exit 0. For reports
+that could be mixed up, [verify the producer and bind the files](examples/README.md).
+A map can catch a later swap. It cannot detect a wrong build or report selected before hashing.
+
+`check` exits **0** for PASS, **1** for VIOLATION and **2** for incomplete or conflicting
+evidence or a pending review. **3** means no usable verdict. Keep the error, discard old
+output and fix the input. To preview policy changes before testing, set `CANDIDATE` to the
+proposed commit and run `keelume impact --base "$BASE" --head "$CANDIDATE"`.
+Exit 0 means the comparison ran.
 
 [Command and report contract](docs/REQUIREMENTS.md) · [Acceptance cases](docs/CORPUS.md) ·
 [Contributing](CONTRIBUTING.md) · [Roadmap](docs/ROADMAP.md) · [Apache-2.0](LICENSE)

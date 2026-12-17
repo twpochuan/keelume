@@ -22,9 +22,9 @@ fn header(text: &mut String, change: &ComparisonReport) {
     let c = &change.comparison;
     writeln!(text, "Commits only: {} -> {}", c.base_sha, c.head_sha).unwrap();
     if c.base_sha == c.head_sha {
-        text.push_str("Same commit. Current policy only, no historical comparison.\n");
+        text.push_str("Same commit. Current policy only. Earlier removals cannot be detected.\n");
     } else if !c.base_configured && c.head_configured {
-        text.push_str("First policy. No earlier commitments to compare.\n");
+        text.push_str("No policy at the selected base. Review the full candidate policy.\n");
     }
     if !c.head_configured {
         text.push_str("No candidate policy.\n");
@@ -133,18 +133,55 @@ pub(crate) fn check(report: &Report, json: bool) -> String {
     if report.requirements.is_empty() {
         text.push_str("No active requirements to verify.\n");
     }
+    gaps(&mut text, report);
+    additions(&mut text, &report.change);
+    text.trim_end().to_owned()
+}
+
+fn gaps(text: &mut String, report: &Report) {
+    const DETAIL_LIMIT: usize = 10;
+    const EXAMPLES: usize = 3;
+
+    // A missing case may be required by several promises. Count each requirement once.
+    let mut groups = BTreeMap::new();
+    for row in &report.requirements {
+        if row.gaps == ["missing_required_id"] {
+            let (count, examples) = groups
+                .entry(&row.requirement.check_id)
+                .or_insert((0, Vec::new()));
+            *count += 1;
+            if examples.len() < EXAMPLES {
+                examples.push(&row.requirement);
+            }
+        }
+    }
+    groups.retain(|_, (count, _)| *count > DETAIL_LIMIT);
+
     let mut absent = BTreeMap::new();
     for row in &report.requirements {
-        if row.gaps == ["no_evidence"] {
-            *absent.entry(&row.requirement.check_id).or_insert(0) += 1;
-        } else if !row.gaps.is_empty() {
-            writeln!(text, "{}: {}", row.gaps.join(", "), label(&row.requirement)).unwrap();
+        let check = &row.requirement.check_id;
+        match row.gaps.as_slice() {
+            [] => {}
+            ["no_evidence"] => *absent.entry(check).or_insert(0) += 1,
+            ["missing_required_id"] if groups.contains_key(check) => {}
+            other => writeln!(text, "{}: {}", other.join(", "), label(&row.requirement)).unwrap(),
         }
     }
     for (check, count) in absent {
         let noun = requirement_label(count);
         writeln!(text, "Missing report: {check} ({count} {noun})").unwrap();
     }
-    additions(&mut text, &report.change);
-    text.trim_end().to_owned()
+    for (check, (count, examples)) in &groups {
+        writeln!(
+            text,
+            "missing_required_id: {check} ({count} requirements, showing {EXAMPLES})"
+        )
+        .unwrap();
+        for example in examples {
+            writeln!(text, "  missing_required_id: {}", label(example)).unwrap();
+        }
+    }
+    if !groups.is_empty() {
+        text.push_str("Use --format json for all requirements and gaps.\n");
+    }
 }

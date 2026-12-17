@@ -17,6 +17,8 @@ intent. A passing check covers only the declared requirements and the evidence p
   Either flag alone after a command shows its syntax and options, including the default candidate and format.
   A sole `--version` or `-V` prints `keelume VERSION` and `Target: TRIPLE` on separate lines.
   These pages work without Git, a project or a working network, even with `KEELUME_DIR` set. They exit 0.
+  Both command examples use separate refs for the accepted baseline and candidate. A base predating
+  a requirement cannot show its removal.
   Options take separate nonempty values in any order. Only `--evidence` can repeat. Arguments must be Unicode.
   Missing or unknown commands, positional arguments, malformed option pairs and extra flags exit 3 before
   Git runs. The sole diagnostic is `keelume: invalid arguments; see 'keelume --help'`.
@@ -73,8 +75,9 @@ intent. A passing check covers only the declared requirements and the evidence p
   of format under the same check ID. Compare decoded strings and sets, ignoring comments and declaration order.
   Set `needs_review` if any requirement was removed or any retained statement changed. Pure additions do not
   require review. A successful comparison grants no approval.
-- CHECK-04 Text shows both full commit IDs and the committed scope. Identify a self-comparison, first adoption
-  or missing candidate policy when applicable. Show invariant and statement changes by ID, removed and added
+- CHECK-04 Text shows both full commit IDs and the committed scope. Warn that self-comparison hides past removals.
+  When only the candidate has a policy, identify the missing policy at the selected base and request a full review.
+  Identify a missing candidate policy when applicable. Show invariant and statement changes by ID, removed and added
   requirements with their exact identities, and whether the change requires review.
 
 ## Evidence
@@ -140,4 +143,6 @@ intent. A passing check covers only the declared requirements and the evidence p
   Count each such requirement once, including those with other gaps. Omit this line for zero.
   Also before change details, print `Unlisted failure or error in CHECK.` for each check in `unlisted_failures`.
   With inputs, report their count, whether mapped or unbound, and the need to verify native job outcomes
-  separately. Show specific gaps, grouping missing reports by check.
+  separately. Group missing reports by check. For each check with more than 10 requirements whose only
+  gap is `missing_required_id`, show their count and the first three in requirement order. Point once to
+  `--format json` for the full list. Show all other gaps individually. Do not abbreviate policy changes.

@@ -19,5 +19,7 @@ cases = [
 check = "tests"
 cases = [
   ["keelume-cli::corpus", "evidence::whole_checks_require_results_from_every_shard"],
+  ["keelume-cli::corpus", "summary::missing_case_threshold_applies_to_each_check"],
+  ["keelume-cli::corpus", "summary::large_missing_groups_keep_other_gaps_and_complete_json"],
   ["keelume-cli::corpus", "impact::incomplete_evidence_and_review_do_not_hide_confirmed_failures"],
 ]

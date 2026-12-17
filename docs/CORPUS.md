@@ -29,6 +29,8 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   globally and after each command -> 0, identical pages per pair and exact usage. `help check` -> 3.
   Root help names `.keelume/keelume.toml` and `.keelume/invariants/INV-*.toml` and describes the version output.
   Both command pages give the defaults next to the matching options.
+  Run both examples with `accepted` and `candidate` pointing to different commits and HEAD at a third.
+  Dropping `deny` since `accepted` requires review even if an older configured commit also lacked it.
   Omitting `--head HEAD --format text` leaves both outputs unchanged.
   In the checkout, setting `KEELUME_DIR` on either product command -> 3.
 - P02 (GEN-01, GEN-03) On every native target, run `--version` and `-V` without Git -> 0, identical version
@@ -78,6 +80,13 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   two passes and two requirements with `input_index` 0. Text gives the same verdict and 2/2 passed.
   With `skip` -> 2, text gives 1/2 passed. Without evidence -> 2, empty inputs, `no_evidence` on both rows,
   0/2 passed and one missing report summary for two requirements.
+- P04a (CHECK-06, CHECK-12) Keep policy unchanged with missing named cases as the only gap. Supply two
+  checks each missing 10 requirements. Show all 20. Raise one to 11 missing requirements that may share
+  case names. Show its count and first three, and all 10 for the other check.
+  Supply an empty suite for the first check. Its summary now counts 12 missing requirements.
+  In a separate comparison with 11 missing on each check, show both groups and one JSON hint. Preserve
+  a missing report, a conflicting failure, an unlisted error, a removal and an addition. Reverse inputs
+  for identical output. Keep every requirement in JSON.
 - P13 (EVID-01, CHECK-09) Supply `pass` twice and an equal copy with `=` in its filename -> 0, one
   `unbound_import` with the file's SHA-256. Repeat with `-unit` as the declared check ID in both commits.
   Pad valid XML to 16 MiB -> 0. A larger report, malformed large XML, missing file, directory or undeclared
