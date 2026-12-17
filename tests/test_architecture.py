@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import call, patch
 
-from tools.check_architecture import __file__ as checker_path, check_metadata, check_report, main
+from tools.check_architecture import COMPILER, __file__ as checker_path, check_metadata, check_report, main
 
 if Path(checker_path).resolve() != Path(__file__).resolve().parents[1] / "tools/check_architecture.py":
     raise ImportError("Expected tools/check_architecture.py from this checkout")
@@ -18,6 +18,7 @@ HOST = "x86_64-pc-windows-msvc"
 SHA = "a" * 40
 RULE = "cli-reachable-only"
 ENTRY = "keelume::main"
+MAIN_RS = "crates/keelume-cli/src/main.rs"
 
 
 def report(host=HOST):
@@ -34,11 +35,23 @@ def report(host=HOST):
                    "std::time::**", "std::io::**", "std::thread::**"]
         settings = {"id": name, "from": f"keelume_{crate}::**", "to": targets}
         policy["rules"][name] = {"kind": "forbid", "settings": settings}
-    data = dict(passed(), schema_version=2, gating=True, policy_snapshot=policy, scenarios={})
+    for name, targets in [
+        ("no-unsafe", ["@unsafe", "@ffi"]),
+        ("offline-runtime", ["std::net::**", "std::os::unix::net::**",
+                             "std::os::linux::net::**", "std::os::windows::net::**"]),
+    ]:
+        settings = {"id": name, "only_from": [], "targets": targets}
+        policy["rules"][name] = {"kind": "gateway", "settings": settings}
+    policy["rules"]["limits.file_lines"] = {
+        "include": ["crates/**/*.rs"], "warn_file_lines": 450,
+        "files": [{"path": MAIN_RS, "max_lines": 150, "severity": "error"}],
+    }
+    data = dict(passed(), schema_version=2, gating=True, policy_snapshot=policy, scenarios={},
+                analyzer_version="0.2.0", rust_evidence_version=1)
     for name in ("dev", "release"):
         scenario = passed()
         scenario["execution"].update(
-            scenario=f"{name};target={host}", compiler={"host": host},
+            scenario=f"{name};target={host}", compiler=dict(COMPILER, host=host),
             configuration={"profile": name, "target": host, "requested_features": [],
                            "all_features": False, "no_default_features": False},
             usage_roots={RULE: {ENTRY: ["entry", "explicit: keelume::main"]}},
@@ -68,6 +81,9 @@ class ReportTest(unittest.TestCase):
         run = release["execution"]
         for row, key, value in [
             (data, "schema_version", 2.0), (data, "gating", 1),
+            (data, "analyzer_version", "0.1.3"), (data, "rust_evidence_version", True),
+            (data, "rust_evidence_version", 2), (run["compiler"], "release", "1.97.1"),
+            (run["compiler"], "commit", "b" * 40),
             (data, "scenarios", {"release": release}), (data["execution"], "checked_sha", None),
             (data["scenarios"]["dev"]["execution"], "checked_sha", "b" * 40),
             (data, "exit_code", False), (data["coverage"], "gaps", ["missing"]),
@@ -123,6 +139,53 @@ class ReportTest(unittest.TestCase):
             settings.update(to=["std::sync::**", *reversed(targets)], reason="Stricter boundary")
             check_report(data, HOST, SHA)
 
+    def test_gateways_keep_all_denials_without_exceptions(self):
+        for name in ("offline-runtime", "no-unsafe"):
+            data = report()
+            policy = data["policy_snapshot"]
+            rules = policy["rules"]
+            rule = rules[name]
+            settings = rule["settings"]
+            targets = settings["targets"]
+            with self.subTest(missing=name), patch.dict(rules), self.assertRaises(KeyError):
+                del rules[name]
+                check_report(data, HOST, SHA)
+            for row, key, value in [
+                (rule, "kind", "forbid"), (settings, "id", "other"),
+                (settings, "only_from", ["keelume_core::**"]),
+                (policy, "waivers", [{"rule": name}]), (settings, "targets", dict.fromkeys(targets)),
+            ]:
+                with self.subTest(rule=name, key=key), patch.dict(row, {key: value}), self.assertRaises(ValueError):
+                    check_report(data, HOST, SHA)
+            for target in targets:
+                with self.subTest(rule=name, missing=target), self.assertRaises(ValueError):
+                    with patch.dict(settings, targets=[t for t in targets if t != target]):
+                        check_report(data, HOST, SHA)
+            settings["targets"] = ["extra::**", *reversed(targets)]
+            check_report(data, HOST, SHA)
+
+    def test_limits_allow_tightening_but_not_silent_overrides(self):
+        data = report()
+        policy = data["policy_snapshot"]
+        rules = policy["rules"]
+        limits = rules["limits.file_lines"]
+        entry, = limits["files"]
+        with patch.dict(rules), self.assertRaises(KeyError):
+            del rules["limits.file_lines"]
+            check_report(data, HOST, SHA)
+        for row, key, value in [
+            (limits, "include", ["craets/**/*.rs"]), (limits, "include", "crates/**/*.rs"),
+            (limits, "warn_file_lines", 451), (limits, "warn_file_lines", False),
+            (limits, "files", []), (limits, "files", [entry, dict(entry, path="crates/**/*.rs", max_lines=900)]),
+            (entry, "max_lines", 151), (entry, "max_lines", True), (entry, "severity", "warn"),
+            (entry, "path", "src/main.rs"), (policy, "waivers", [{"rule": "limits.file_lines"}]),
+        ]:
+            with self.subTest(key=key, value=value), patch.dict(row, {key: value}), self.assertRaises(ValueError):
+                check_report(data, HOST, SHA)
+        limits["warn_file_lines"] = 400
+        entry["max_lines"] = 140
+        check_report(data, HOST, SHA)
+
     def test_reject_weaker_reachability_or_waivers(self):
         for field, value in [
             ("id", "other"), ("from", "keelume::**"), ("include_tests", 0), ("include_tests", True),
@@ -141,10 +204,10 @@ class ReportTest(unittest.TestCase):
 
 class MetadataTest(unittest.TestCase):
     def setUp(self):
-        self.binary = {"kind": ["bin"], "name": "keelume"}
+        self.binary = {"kind": ["bin"], "name": "keelume", "src_path": str(Path("workspace") / MAIN_RS)}
         self.cli = {"id": "a", "name": "keelume-cli", "publish": [], "targets": [self.binary]}
         self.core = {"id": "b", "name": "core", "publish": [], "targets": [{"kind": ["lib"], "name": "core"}]}
-        self.data = {"workspace_members": ["b", "a"], "packages": [self.cli, self.core]}
+        self.data = {"workspace_root": "workspace", "workspace_members": ["b", "a"], "packages": [self.cli, self.core]}
 
     def test_private_members_and_packages_match_exactly_once(self):
         check_metadata(self.data)
@@ -167,6 +230,9 @@ class MetadataTest(unittest.TestCase):
                 check_metadata(self.data)
                 with patch.dict(self.core["targets"][0], name=name), self.assertRaises(ValueError):
                     check_metadata(self.data)
+        other = Path(self.binary["src_path"]).with_name("alternate.rs")
+        with patch.dict(self.binary, src_path=str(other)), self.assertRaisesRegex(ValueError, "main.rs"):
+            check_metadata(self.data)
         with patch.dict(self.cli, name="other"), self.assertRaises(ValueError):
             check_metadata(self.data)
         for targets in ([], [self.binary, self.binary], [dict(self.binary, name="other")],
@@ -192,7 +258,7 @@ class MetadataTest(unittest.TestCase):
                 self.core["publish"] = publish
                 replies = [f"{SHA}\n{event}\n", json.dumps(self.data).encode()]
                 with (
-                    patch.dict("os.environ", REPORT_DIR=directory, GITHUB_SHA=event),
+                    patch.dict("os.environ", REPORT_DIR=directory, EXPECTED_SHA=event, GITHUB_SHA="c" * 40),
                     patch("subprocess.check_output", side_effect=replies) as command,
                     contextlib.redirect_stdout(io.StringIO()),
                 ):

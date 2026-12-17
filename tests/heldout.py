@@ -5,9 +5,9 @@ H-1 reports as unbound inputs. Each producer records its actual commit.
     python tests/heldout.py produce DIR          # compose DIR/work and run every producer
     python tests/heldout.py judge DIR KEELUME    # print the record, then make H-1, H-2 and H-3
 
-`produce` needs the network, Git, Rust 1.97.1 with cargo-nextest and the rustc-dev and
-llvm-tools components, CrateLens on PATH, the pytest of tests/fixtures/heldout/requirements.txt
-and Go. It checks every precondition of the three calls before it writes
+`produce` needs the network, Git, Rust 1.97.1 with cargo-nextest, CrateLens 0.2.0 on PATH,
+Rust 1.100.1 with rustc-dev and llvm-tools-preview for analysis, Go and the pytest of
+tests/fixtures/heldout/requirements.txt. It checks every precondition before it writes
 DIR/work/target/heldout/record.json, so a failure there spends no Keelume call.
 
 Heldout commands discard inherited `GIT_*` and `KEELUME_DIR` settings. Run them in an
@@ -44,7 +44,7 @@ PROJECTS = [
      "9ec74ab2f7a7161664182fd4e5e292fccffbc75f", "d1e9afc3a43b5f99b0af832f58373b34659d3d6f"),
 ]
 # Every producer runs at the top of the work tree with these on top of the job's environment:
-# the pinned Rust toolchain, markupsafe from its source tree without third-party pytest plugins,
+# the workspace toolchain (CrateLens selects its own via rustup run), local markupsafe without plugins,
 # and Go without cgo.
 PRODUCER_ENV = {"RUSTUP_TOOLCHAIN": "1.97.1", "PYTHONPATH": "python/markupsafe/src",
                 "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "CGO_ENABLED": "0"}
@@ -203,7 +203,8 @@ def produce(top):
 
     nextest = ["cargo", "nextest", "run", "--locked", "--config-file", "../nextest.toml",
                "--profile", "heldout"]
-    lens = ["cratelens", "check", "--config", "../hexyl-policy.toml", "--format", "json"]
+    lens = ["rustup", "run", "1.100.1", "cratelens", "check", "--config", "../hexyl-policy.toml",
+            "--format", "json"]
     pytest = ["python", "-m", "pytest", f"--junitxml={OUT}/pytest.xml", "python/markupsafe/tests"]
     go = ["go", "-C", "go/humanize", "test", "-json"]
     uncached = [*go, "-count=1", "./..."]
