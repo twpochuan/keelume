@@ -169,18 +169,28 @@ verify.docs = { check = "docs", all = true }
     repo
 }
 
-fn summary(repo: &Repo, args: &[&str]) -> String {
-    String::from_utf8(repo.run(2, &[&CHECK[..3], args].concat()).stdout).unwrap()
+fn summary(repo: &Repo, base: &str, args: &[&str]) -> String {
+    let command = ["check", "--base", base];
+    String::from_utf8(repo.run(2, &[command.as_slice(), args].concat()).stdout).unwrap()
 }
 
 #[test]
 fn missing_case_threshold_applies_to_each_check() {
     let repo = shared_cases();
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("readme.txt", "No change to required cases.");
+    repo.commit("Edit documentation");
     let web = ["--evidence", "web=out/pass.xml"];
-    let ten_each = summary(&repo, &[PASS, FAILED, web].concat());
+    let docs = ["--evidence", "docs=out/pass.xml"];
+    let ten_each = summary(&repo, &base, &[PASS, docs, web].concat());
     assert_eq!(ten_each.matches("missing_required_id:").count(), 20);
     assert!(!ten_each.contains(HINT));
-    let eleven_and_ten = summary(&repo, &[SPARSE, FAILED, web].concat());
+    let eleven_and_ten = summary(&repo, &base, &[SPARSE, docs, web].concat());
+    assert!(
+        eleven_and_ten
+            .starts_with("INCOMPLETE | Candidate evidence: INCOMPLETE (3/24 requirements passed)")
+    );
+    assert!(eleven_and_ten.contains("No changes to declared commitments."));
     assert!(eleven_and_ten.contains("missing_required_id: unit (11 requirements, showing 3)"));
     assert_eq!(eleven_and_ten.matches("missing_required_id:").count(), 14);
     assert_eq!(eleven_and_ten.matches(HINT).count(), 1);
@@ -196,8 +206,8 @@ fn large_missing_groups_keep_other_gaps_and_complete_json() {
     let repo = shared_cases();
     let web = ["--evidence", "web=out/sparse.xml"];
     let args = [SPARSE, FAILED, web].concat();
-    let text = summary(&repo, &args);
-    assert_eq!(text, summary(&repo, &[web, FAILED, SPARSE].concat()));
+    let text = summary(&repo, "B", &args);
+    assert_eq!(text, summary(&repo, "B", &[web, FAILED, SPARSE].concat()));
     assert_eq!(text.matches(HINT).count(), 1);
     assert_eq!(text.matches("missing_required_id:").count(), 8);
     for check in ["unit", "web"] {
@@ -208,10 +218,7 @@ fn large_missing_groups_keep_other_gaps_and_complete_json() {
             let gap = format!(
                 r#"missing_required_id: INV-{id}/{check} {check} (junit) ["demo", "{case}"]"#
             );
-            assert!(
-                lines.any(|s| s.trim() == gap),
-                "{gap} out of order or missing from {text}"
-            );
+            assert_eq!(lines.next().map(str::trim), Some(gap.as_str()), "{text}");
         }
     }
     for detail in [
@@ -220,6 +227,7 @@ fn large_missing_groups_keep_other_gaps_and_complete_json() {
         "Unlisted failure or error in unit.",
         "Review required",
         r#"- INV-001/api unit (junit) ["demo", "ok"]"#,
+        r#"+ INV-last/api unit (junit) ["demo", "ok"]"#,
         r#"contradictory_evidence, failed_case: INV-last/api unit (junit) ["demo", "ok"]"#,
         "Missing report: docs (1 requirement)",
     ] {

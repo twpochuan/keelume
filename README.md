@@ -57,7 +57,8 @@ lists just one passing test for offline saving. What happened to the conflict te
 Keelume reports **INCOMPLETE** in both cases. The first needs a test result.
 The second needs a decision about which behavior the project should still protect.
 
-A test can keep its name and lose an important assertion. Review what the tests actually check.
+A test can keep its name while an assertion disappears or the expected value changes.
+Review the assertions. If clients depend on an exact output, keep a compatibility test for it.
 
 **Keep your workflow.** Use your own coding agent, test tools, CI and review process.
 Ordinary fixes need no new Keelume records.
@@ -204,9 +205,10 @@ that could be mixed up, [verify the producer and bind the files](examples/README
 A map can catch a later swap. It cannot detect a wrong build or report selected before hashing.
 
 `check` exits **0** for PASS, **1** for VIOLATION and **2** for incomplete or conflicting
-evidence or a pending review. **3** means no usable verdict. Keep the error,
-discard old output and fix the input. To inspect policy changes separately, including before
-tests run, use `keelume impact --base "$BASE" --head "$TESTED"`. Its exit 0 means the comparison ran.
+evidence or a pending review. **3** means no usable verdict. Keep the error, discard old
+output and fix the input. To preview policy changes before testing, set `CANDIDATE` to the
+proposed commit and run `keelume impact --base "$BASE" --head "$CANDIDATE"`.
+Exit 0 means the comparison ran.
 
 [Command and report contract](docs/REQUIREMENTS.md) · [Acceptance cases](docs/CORPUS.md) ·
 [Contributing](CONTRIBUTING.md) · [Roadmap](docs/ROADMAP.md) · [Apache-2.0](LICENSE)
