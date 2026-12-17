@@ -29,6 +29,8 @@ pairs. `fail`, `skip` and `error` change `ok` by adding a `failure`, `skipped` o
   globally and after each command -> 0, identical pages per pair and exact usage. `help check` -> 3.
   Root help names `.keelume/keelume.toml` and `.keelume/invariants/INV-*.toml` and describes the version output.
   Both command pages give the defaults next to the matching options.
+  Run both examples with `accepted` and `candidate` pointing to different commits and HEAD at a third.
+  Dropping `deny` since `accepted` requires review even if an older configured commit also lacked it.
   Omitting `--head HEAD --format text` leaves both outputs unchanged.
   In the checkout, setting `KEELUME_DIR` on either product command -> 3.
 - P02 (GEN-01, GEN-03) On every native target, run `--version` and `-V` without Git -> 0, identical version

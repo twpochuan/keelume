@@ -24,7 +24,7 @@ const COMMON: &[(&str, &str, &str)] = &[
     (
         "--base",
         "--base REF",
-        "Required. Use the agreed baseline commit.",
+        "Required. Use the commit with the last accepted safeguards.",
     ),
     (
         "--head",
@@ -64,20 +64,22 @@ fn help(check: bool) -> String {
         details.push_str(&format!("\n  {flag:<16} {description}"));
     }
     let comparison = "Use local commits, branches or tags. WORKTREE and path selectors are unsupported.\n\
-        Comparing a commit with itself checks only its current policy.";
+        Replace accepted and candidate below with the agreed base and tested commit.\n\
+        A base that predates a requirement cannot show its removal.\n\
+        Comparing a commit with itself checks only its current policy.\n";
     let purpose = if check {
         "Read JUnit, go test -json or CrateLens reports for the candidate's commitments.\n\
-         Only supplied reports count. No tests run and no results are saved. Without a map,\n\
-         imports are unbound. Verify the producer and final job result separately.\n\
-         JSON identifies the inputs for each requirement. Inspect failures even on exit 2.\n\
+         Only supplied execution reports count. No tests run and no results are saved.\n\
+         Without a map, imports are unbound. Verify the producer and final job separately.\n\
+         JSON includes impact and the inputs for each requirement. Check failures on exit 2.\n\
          Exit 0: pass. 1: required failure. 2: missing, conflicting or review needed.\n\
-         Exit 3: no usable report. Never reuse a previous result.\n\n\
-         Example: keelume check --base HEAD --evidence unit=tests.xml --format json"
+         Exit 3: no usable report. Discard old results. Try impact for policy changes.\n\n\
+         Example: keelume check --base accepted --head candidate --evidence unit=tests.xml --format json"
     } else {
         "List changes to commitments and required tests. Review removals and rewrites\n\
          against the original Git diff. Exit 0 means the comparison completed.\n\
          Exit 3 means the comparison was unavailable.\n\n\
-         Example: keelume impact --base HEAD~1"
+         Example: keelume impact --base accepted --head candidate"
     };
     format!("{usage}\n{details}\n\n{comparison}\n{purpose}")
 }

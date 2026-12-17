@@ -52,7 +52,10 @@ fn passing_remaining_tests_cannot_hide_a_removed_negative_case() {
     // A self-comparison is useful for candidate evidence but does not certify the change.
     let current = repo.run(0, &["check", "--base", "HEAD", PASS[0], PASS[1]]);
     let current = String::from_utf8(current.stdout).unwrap();
-    assert!(current.contains("Same commit") && !current.contains("First policy"));
+    assert!(
+        current.contains("Same commit") && current.contains("Earlier removals cannot be detected")
+    );
+    assert!(!current.contains("No policy at the selected base"));
 }
 
 #[test]
@@ -195,7 +198,10 @@ fn absence_first_adoption_and_removal_do_not_share_a_verdict() {
     assert_eq!(removed["comparison"]["head_configured"], false);
     assert_eq!(removed["impact"], empty["impact"]);
     let missing = String::from_utf8(repo.run(2, &CHECK[..3]).stdout).unwrap();
-    assert!(missing.contains("No candidate policy") && !missing.contains("First policy"));
+    assert!(
+        missing.contains("No candidate policy")
+            && !missing.contains("No policy at the selected base")
+    );
     repo.run(3, &[CHECK.as_slice(), &PASS].concat());
     let neither = repo.json(2, &["check", "--base", "HEAD", "--format", "json"]);
     assert_eq!(neither["comparison"]["project_id"], Value::Null);
@@ -212,7 +218,8 @@ fn absence_first_adoption_and_removal_do_not_share_a_verdict() {
     assert_eq!(first["impact"]["needs_review"], false);
     let adopted = repo.run(0, &["impact", "--base", "HEAD", "--head", "B"]);
     let text = String::from_utf8(adopted.stdout).unwrap();
-    assert!(text.contains("First policy") && !text.contains("No candidate policy"));
+    assert!(text.contains("No policy at the selected base. Review the full candidate policy."));
+    assert!(!text.contains("No candidate policy"));
 }
 
 #[test]

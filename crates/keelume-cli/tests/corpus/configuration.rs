@@ -236,8 +236,19 @@ fn local_edits_original_reports_and_the_index_are_left_alone() {
 #[test]
 fn help_examples_compare_the_previous_commit_and_require_the_named_cases() {
     let repo = Repo::new();
+    repo.write(".gitignore", "out/\ntests.xml\n");
+    let reduced = PROMISE.replace(", [\"demo\", \"deny\"]", "");
+    repo.write(INV, &reduced);
+    let early = repo.commit("Initially require only the positive case");
+    repo.write(INV, PROMISE);
+    let accepted = repo.commit("Accept both cases");
+    repo.git(&["tag", "accepted"]);
     repo.write("readme.txt", "A product edit outside the policy.\n");
-    repo.commit("Update the documentation");
+    let candidate = repo.commit("Update the documentation");
+    repo.git(&["branch", "candidate"]);
+    // Neither the default head nor its parent is the accepted base.
+    repo.write("readme.txt", "Unrelated later work.\n");
+    let other = repo.commit("Move HEAD past the tested commit");
     let example = |command: &str, code| {
         let page = String::from_utf8(repo.run(0, &[command, "--help"]).stdout).unwrap();
         let line = page
@@ -249,9 +260,7 @@ fn help_examples_compare_the_previous_commit_and_require_the_named_cases() {
         String::from_utf8(repo.run(code, &args).stdout).unwrap()
     };
     let impact = example("impact", 0);
-    for position in ["B", "HEAD"] {
-        assert!(impact.contains(&repo.git(&["rev-parse", position])));
-    }
+    assert!(impact.contains(&format!("{accepted} -> {candidate}")));
     for (command, code) in [("impact", 0), ("check", 2)] {
         let default = repo.run(code, &[command, "--base", "B"]);
         let explicit = repo.run(
@@ -264,13 +273,37 @@ fn help_examples_compare_the_previous_commit_and_require_the_named_cases() {
     repo.write("tests.xml", &junit(""));
     let pass: serde_json::Value = serde_json::from_str(&example("check", 0)).unwrap();
     assert_eq!(pass["verdict"], "PASS");
-    assert_eq!(
-        pass["comparison"]["base_sha"],
-        repo.git(&["rev-parse", "HEAD"])
-    );
+    assert_eq!(pass["comparison"]["base_sha"], accepted);
+    assert_eq!(pass["comparison"]["head_sha"], candidate);
     repo.write("tests.xml", &junit("").replace("deny", "some-other-test"));
     let gap: serde_json::Value = serde_json::from_str(&example("check", 2)).unwrap();
     assert_eq!(gap["requirements"][0]["gaps"][0], "missing_required_id");
+
+    // Same passing subset, but the requirement itself has now disappeared.
+    repo.git(&["checkout", "-q", "candidate"]);
+    repo.write(INV, &reduced);
+    let dropped = repo.commit("Remove the negative case");
+    repo.git(&["checkout", "-q", "--detach", &other]);
+    assert!(example("impact", 0).contains("Review required"));
+    let loss: serde_json::Value = serde_json::from_str(&example("check", 2)).unwrap();
+    assert_eq!(loss["evidence_verdict"], "PASS");
+    assert_eq!(loss["impact"]["removed"][0]["case"][1], "deny");
+    let premature = repo.json(
+        0,
+        &[
+            "check",
+            "--base",
+            &early,
+            "--head",
+            &dropped,
+            "--evidence",
+            "unit=tests.xml",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(premature["comparison"]["base_configured"], true);
+    assert_eq!(premature["impact"]["needs_review"], false);
 }
 
 #[test]

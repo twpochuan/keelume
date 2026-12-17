@@ -22,9 +22,9 @@ fn header(text: &mut String, change: &ComparisonReport) {
     let c = &change.comparison;
     writeln!(text, "Commits only: {} -> {}", c.base_sha, c.head_sha).unwrap();
     if c.base_sha == c.head_sha {
-        text.push_str("Same commit. Current policy only, no historical comparison.\n");
+        text.push_str("Same commit. Current policy only. Earlier removals cannot be detected.\n");
     } else if !c.base_configured && c.head_configured {
-        text.push_str("First policy. No earlier commitments to compare.\n");
+        text.push_str("No policy at the selected base. Review the full candidate policy.\n");
     }
     if !c.head_configured {
         text.push_str("No candidate policy.\n");
