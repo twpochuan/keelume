@@ -106,8 +106,8 @@ Start with one regression that would hurt. Read the test inputs and assertions. 
 does the save test read back the offline draft? Which test would fail if sync overwrote an edit?
 If nothing checks that behavior yet, add the missing test in the project's own suite.
 
-Find those cases in an original UTF-8 **execution** report. A test listing or a green job
-cannot tell you which cases ran. Use [supported reports](docs/REQUIREMENTS.md#evidence) directly.
+Find those cases in an original UTF-8 **execution** report. Verify that the job ran the tests.
+A test listing can look like a passing report. Use [supported reports](docs/REQUIREMENTS.md#evidence) directly.
 
 | Existing report | Value in `[checks]` | What to put in `[verify.INTENT]` alongside `check` |
 | --- | --- | --- |
@@ -118,7 +118,8 @@ cannot tell you which cases ran. Use [supported reports](docs/REQUIREMENTS.md#ev
 Two classes may have a `test_save`. Copy both fields from the report, using `""` for an absent
 JUnit class. Check how the runner reports skips. Copy Go subtest names as emitted
 (`offline draft` can become `offline_draft`). A cached Go pass leaves a gap.
-Name individual cases when omissions matter. `all = true` only checks what was reported.
+Name individual cases when omissions matter. Use public case IDs, since they appear in Git
+and reports. `all = true` only checks what was reported.
 
 The editor calls its JUnit source `unit` in `.keelume/keelume.toml`.
 
@@ -156,8 +157,9 @@ Get two full commit IDs from the review and test records. Both must be available
   required **both** editor tests. An older policy that only required saving will miss the
   loss of the conflict check. On first adoption, use the commit before the policy if available
   and compare the entire new list with the behavior people already rely on.
-- **`TESTED`** is the commit the job actually checked out. A PR's test merge can differ from
-  its head. Comparing a commit with itself shows current results only.
+- **`TESTED`** is the commit the job actually checked out. Confirm it matches the exact candidate
+  the review requires. A PR head and its test merge can have identical files but different SHAs.
+  Comparing a commit with itself shows current results only.
 
 Use the original reports from the job that ran the tests on `TESTED`. Keep the native command's
 exit code and the job's final outcome. With the editor's report at `unit.xml`, one command

@@ -69,7 +69,8 @@ fn help(check: bool) -> String {
         Comparing a commit with itself checks only its current policy.\n";
     let purpose = if check {
         "Read JUnit, go test -json or CrateLens reports for the candidate's commitments.\n\
-         Only supplied execution reports count. No tests run and no results are saved.\n\
+         Supply execution reports only. A test listing can also pass.\n\
+         Keelume runs no tests and saves no results.\n\
          Without a map, imports are unbound. Verify the producer and final job separately.\n\
          JSON includes impact and the inputs for each requirement. Check failures on exit 2.\n\
          Exit 0: pass. 1: required failure. 2: missing, conflicting or review needed.\n\
