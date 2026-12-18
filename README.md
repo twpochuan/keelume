@@ -114,7 +114,7 @@ A test listing can look like a passing report. Use [supported reports](docs/REQU
 | --- | --- | --- |
 | JUnit XML | `"junit"` | `cases = [["editor.files", "test_save"]]` from the exact `classname` and `name` |
 | `go test -json` | `"go-test"` | `cases = [["example.org/editor", "TestSave/offline_draft"]]` from `Package` and the full `Test` |
-| CrateLens schema 2 JSON | `"cratelens-v2"` | `all = true` for the report. Check the expected rules and build in the native job. |
+| CrateLens schema 2 JSON | `"cratelens-v2"` | `all = true` requires a gating PASS. Verify the commit, build settings, rules and waivers in the native job. |
 
 Two classes may have a `test_save`. Copy both fields from the report, using `""` for an absent
 JUnit class. Check how the runner reports skips. Copy Go subtest names as emitted
@@ -162,6 +162,10 @@ Get two full commit IDs from the review and test records. Both must be available
   the review requires. A PR head and its test merge can have identical files but different SHAs.
   Comparing a commit with itself shows current results only.
 
+For a GitHub PR test merge, check that the first parent of `TESTED` is the expected target
+commit and the second is the submitted head. Resolve mismatches before accepting the reports.
+The review record still determines `BASE`.
+
 Use the original reports from the job that ran the tests on `TESTED`. Keep the native command's
 exit code and the job's final outcome. With the editor's report at `unit.xml`, one command
 checks the results **and** compares the commitments.
@@ -191,7 +195,7 @@ For a handoff, add `--format json`. Verify `comparison` against both expected SH
 | What you see | What to do |
 | --- | --- |
 | `no_evidence` | Locate the missing report for that check. |
-| `missing_required_id` | A report arrived. Check the exact pair, selection, renames and missing shards. |
+| `missing_required_id` | A report arrived but `matches` is empty. Check the exact pair, selection, renames and missing shards. |
 | `ambiguous_case` | Check for repeated case identities within a single input. |
 | `no_cases` | An input for an `all = true` check contains no results. Inspect the original report. |
 | `not_executed` | Check for skips, errors, cached or unfinished runs. |
@@ -200,11 +204,16 @@ For a handoff, add `--format json`. Verify `comparison` against both expected SH
 
 Starting in Keelume 4.1.0, if more than ten requirements in one check have only the
 `missing_required_id` gap, text output shows their count and the first three examples.
-Several requirements can name the same case. Use `--format json` for the full list.
+Use `--format json` for the full list.
 
-Follow `requirements[].matches[].input_index` into `inputs` to locate the original report by
-check and digest. Check `unlisted_failures` and native outcomes even on exit 0. For reports
-that could be mixed up, [verify the producer and bind the files](examples/README.md).
+**One missing case can affect eleven requirements.** In a single JSON report, group
+`requirements` with `gaps == ["missing_required_id"]` by `[check_id, case]`. Keep the full
+`[group, name]` pair and every affected `id`. The same pair under another check counts
+separately. Inspect `inputs` for that check to see which reports arrived.
+
+For matched results, follow `requirements[].matches[].input_index` into `inputs` to find the
+report by check and digest. Check `unlisted_failures` and native outcomes even on exit 0.
+For reports that could be mixed up, [verify the producer and bind the files](examples/README.md).
 A map can catch a later swap. It cannot detect a wrong build or report selected before hashing.
 
 `check` exits **0** for PASS, **1** for VIOLATION and **2** for incomplete or conflicting

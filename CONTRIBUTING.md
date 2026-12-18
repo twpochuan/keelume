@@ -11,8 +11,9 @@ Choose the base from a trusted review or build record. Work in a separate checko
 Commit the candidate and use a clean build with controlled inputs. The CLI compares committed
 policy only. It cannot know that a local report came from the corresponding code.
 
-In a checkout with Git, Rust 1.100.1, cargo-nextest 0.9.152 and CrateLens 0.2.0, set `BASE`
-to the agreed commit. Run these commands from the repository root with a fresh output location.
+Use Git, Python 3.12, Rust 1.100.1, cargo-nextest 0.9.152 and CrateLens 0.2.0.
+Set `BASE` to the agreed commit and confirm `HEAD` is the intended candidate.
+Run these commands from the repository root with a fresh output location.
 Keep the producer exits, stdout and stderr even on failure. Never reuse a leftover file.
 
 ```sh
@@ -25,10 +26,16 @@ cli=target/release/keelume
 cargo nextest run --workspace --locked --profile ci --ignore-default-filter --retries 0 --no-fail-fast --no-tests fail
 cp target/nextest/ci/junit.xml "$out/tests.xml"
 cratelens check --config cratelens.toml --strict-waivers \
-  --scenario dev --scenario release --format json > "$out/architecture.json"
+  --scenario dev --scenario release --format json > "$out/cratelens.json"
+host=$(rustc --print host-tuple)
+REPORT_DIR="$out" EXPECTED_SHA="$HEAD_SHA" python3 -B tools/check_architecture.py "$host"
 "$cli" check --base "$BASE" --head "$HEAD_SHA" --format json \
-  --evidence "tests=$out/tests.xml" --evidence "architecture=$out/architecture.json"
+  --evidence "tests=$out/tests.xml" --evidence "architecture=$out/cratelens.json"
 ```
+
+The [repository checker](tools/check_architecture.py) verifies the commit, native build
+settings and a [minimum set of architecture rules](#architecture-and-limits).
+[Review the full policy diff](#reviewing-protection) for changes to other rules, scope and waivers.
 
 This local example stops on a nonzero exit. CI also saves diagnostics. Run a failing command in
 a fresh location to investigate. Avoid redirecting output to a source file. A shell can truncate
